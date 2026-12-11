@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download } from './core.js';
-import { join } from './sync.js';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download } from './core.js?v=3';
+import { join } from './sync.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };

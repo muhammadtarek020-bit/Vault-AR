@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
-  checksJSON, checksCSV, download } from './core.js';
-import { host } from './sync.js';
+  checksJSON, checksCSV, download } from './core.js?v=3';
+import { host } from './sync.js?v=3';
 
 const $ = id => document.getElementById(id);
 const data = await loadData();
