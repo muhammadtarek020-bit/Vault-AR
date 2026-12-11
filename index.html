@@ -7,20 +7,24 @@
 <style>
   html, body { margin: 0; height: 100%; background: #1d2126; color: #e8e8e8; font: 15px/1.45 system-ui, sans-serif; overflow: hidden; }
   canvas { display: block; }
-  #panel { position: absolute; top: 12px; left: 12px; width: 340px; max-height: calc(100% - 24px); overflow: auto;
-           background: rgba(20, 24, 28, .92); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
+  #panel { position: absolute; top: 12px; left: 12px; width: 400px; max-height: calc(100% - 24px); overflow: auto;
+           background: rgba(20, 24, 28, .93); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
   h1 { font-size: 17px; margin: 0 0 6px; }
-  .row { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
+  h2 { font-size: 15px; margin: 16px 0 6px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
   button.ui { background: #2f3640; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
   button.ui:hover { background: #3a434f; }
   #rowLabel { min-width: 92px; text-align: center; font-weight: 600; }
+  #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
+                   margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
   ol { padding-left: 18px; margin: 6px 0; }
   li { margin: 3px 0; }
   .muted { color: #9aa3ad; font-size: 13px; }
   #status { margin-top: 8px; padding: 6px 8px; background: #262c33; border-radius: 6px; font-size: 13px; }
-  #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
-                   margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
   kbd { background: #333a42; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+  th, td { padding: 3px 4px; border-bottom: 1px solid #333a42; text-align: left; vertical-align: top; }
+  tr.OK td:nth-child(2) { color: #2ee66b; } tr.CHECK td:nth-child(2) { color: #ffb020; } tr.FIX td:nth-child(2) { color: #ff5a4f; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -32,25 +36,49 @@
 <body>
 <div id="panel">
   <h1>Catalan vault – AR guidelines</h1>
-  <div class="muted">1800 × 1190 × 1200 mm · 92 flat tiles · 12 rows · real scale</div>
+  <div class="muted">1800 × 1190 × 1200 mm · 92 flat tiles · 12 rows · v2</div>
   <div class="row">
     <button class="ui" id="prev">◀ Row</button>
     <span id="rowLabel">Row 1 / 12</span>
     <button class="ui" id="next">Row ▶</button>
     <button class="ui" id="all">Show all</button>
+    <button class="ui" id="scaleBtn">Scale 1:1</button>
   </div>
   <div id="arSlot"></div>
   <div id="status">Loading…</div>
-  <h1 style="margin-top:14px">On site</h1>
+
+  <h2>Before you start (once)</h2>
   <ol>
-    <li>Tape crosses on the floor at <b>A</b> and <b>D</b> (diagonal corners of the base). Check with a tape: A–D = <span id="adDist"></span> mm.</li>
-    <li>Put on the Quest, open this page, press <b>Enter AR</b>.</li>
-    <li>Press <kbd>A</kbd> on the right controller, then put the <b>tip ball</b> of the controller on mark <b>A</b> and pull the <b>trigger</b>; then the same on mark <b>D</b>.</li>
-    <li>The vault snaps to the marks and stays fixed (it is saved as an anchor, so next time it comes back by itself). Press <kbd>A</kbd> again any time to re-align.</li>
+    <li>On the Quest: <b>Settings → Physical Space → Space Setup</b> – draw your walls and floor. The page then shows your room outline and uses that floor.</li>
+    <li>Tape crosses on the floor at <b>A</b> and <b>D</b> (diagonal corners of the base): A–D = <span id="adDist"></span> mm.</li>
+  </ol>
+  <h2>Place the vault</h2>
+  <ol>
+    <li>Press <b>Enter AR</b>. A blue <b>floor grid</b> shows where the Quest thinks the floor is.</li>
+    <li>If the grid is above or below the real floor: menu <b>Set floor (touch)</b> and touch the floor with the yellow tip ball.</li>
+    <li><b>Align A–D</b> (or <kbd>A</kbd>): touch mark A, trigger; touch mark D, trigger. The vault sits on the floor at real size.</li>
+    <li>Two <b>anchors</b> (green poles at A and D) hold it in place and are saved – next time it comes back by itself. Green = tracked, orange = tracking lost.</li>
+  </ol>
+  <h2>Check a laid tile</h2>
+  <ol>
+    <li><b>Check tile</b> (or <kbd>B</kbd>): touch one top corner of the tile, trigger; then the other top corner on the <b>same side edge</b>, trigger.</li>
+    <li>The page finds the tile and shows the deviation from Rhino (X along the span, Y across, Z height, angle) and how to fix it. OK ≤ 5 mm / 1°, CHECK ≤ 10 mm / 2°, otherwise FIX.</li>
   </ol>
   <div class="muted">
-    Right stick ◀ ▶ : previous / next row · <kbd>B</kbd> : show all rows · Left stick : nudge the vault (step on <kbd>X</kbd>: 1/5/10 mm) · Left grip + stick ◀ ▶ : rotate 0.1° · <kbd>Y</kbd> : labels on/off
+    Menu: on your left controller, point with the right controller and pull the trigger.<br>
+    Right stick ◀ ▶ rows · Left stick nudge (<kbd>X</kbd> step 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels.<br>
+    Scale 1:2 / 1:5 / 1:10 is for previewing only (checks are disabled).
   </div>
+
+  <h2>Tile checks (<span id="resCount">0</span>)</h2>
+  <div class="row">
+    <button class="ui" id="csvBtn">Download CSV</button>
+    <button class="ui" id="clearBtn">Clear all</button>
+  </div>
+  <table>
+    <thead><tr><th>Tile</th><th>Status</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th>Δ°</th><th>Fix</th></tr></thead>
+    <tbody id="results"></tbody>
+  </table>
 </div>
 <script type="module" src="app.js"></script>
 </body>
