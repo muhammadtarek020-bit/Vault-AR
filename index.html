@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalan Vault – AR Guidelines</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d2126; color: #e8e8e8; font: 15px/1.45 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #panel { position: absolute; top: 12px; left: 12px; width: 340px; max-height: calc(100% - 24px); overflow: auto;
+           background: rgba(20, 24, 28, .92); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
+  h1 { font-size: 17px; margin: 0 0 6px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
+  button.ui { background: #2f3640; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  button.ui:hover { background: #3a434f; }
+  #rowLabel { min-width: 92px; text-align: center; font-weight: 600; }
+  ol { padding-left: 18px; margin: 6px 0; }
+  li { margin: 3px 0; }
+  .muted { color: #9aa3ad; font-size: 13px; }
+  #status { margin-top: 8px; padding: 6px 8px; background: #262c33; border-radius: 6px; font-size: 13px; }
+  #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
+                   margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
+  kbd { background: #333a42; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="panel">
+  <h1>Catalan vault – AR guidelines</h1>
+  <div class="muted">1800 × 1190 × 1200 mm · 92 flat tiles · 12 rows · real scale</div>
+  <div class="row">
+    <button class="ui" id="prev">◀ Row</button>
+    <span id="rowLabel">Row 1 / 12</span>
+    <button class="ui" id="next">Row ▶</button>
+    <button class="ui" id="all">Show all</button>
+  </div>
+  <div id="arSlot"></div>
+  <div id="status">Loading…</div>
+  <h1 style="margin-top:14px">On site</h1>
+  <ol>
+    <li>Tape crosses on the floor at <b>A</b> and <b>D</b> (diagonal corners of the base). Check with a tape: A–D = <span id="adDist"></span> mm.</li>
+    <li>Put on the Quest, open this page, press <b>Enter AR</b>.</li>
+    <li>Press <kbd>A</kbd> on the right controller, then put the <b>tip ball</b> of the controller on mark <b>A</b> and pull the <b>trigger</b>; then the same on mark <b>D</b>.</li>
+    <li>The vault snaps to the marks and stays fixed (it is saved as an anchor, so next time it comes back by itself). Press <kbd>A</kbd> again any time to re-align.</li>
+  </ol>
+  <div class="muted">
+    Right stick ◀ ▶ : previous / next row · <kbd>B</kbd> : show all rows · Left stick : nudge the vault (step on <kbd>X</kbd>: 1/5/10 mm) · Left grip + stick ◀ ▶ : rotate 0.1° · <kbd>Y</kbd> : labels on/off
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
