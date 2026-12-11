@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalan Vault AR</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-512.png">
+<meta name="theme-color" content="#14181d">
+<style>
+  :root { --bg: #0f1216; --panel: #171b21; --card: #1d232a; --line: #2c343d; --text: #e7ecf1; --mute: #8d99a6;
+          --accent: #3d8bfd; --ok: #2ee66b; --check: #ffb020; --fix: #ff4b3e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  header { height: 54px; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #3d8bfd, #2ee66b); display: grid; place-items: center; font-weight: 800; color: #0b0e12; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .sub { color: var(--mute); font-size: 12.5px; }
+  header .spacer { flex: 1; }
+  .pill { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: #2a3138; color: var(--mute); white-space: nowrap; }
+  .pill.on { background: rgba(46, 230, 107, .14); color: var(--ok); }
+  .pill.warn { background: rgba(255, 176, 32, .14); color: var(--check); }
+  .pill.bad { background: rgba(255, 75, 62, .14); color: var(--fix); }
+  main { display: grid; grid-template-columns: 320px 1fr 400px; height: calc(100% - 54px); }
+  aside { overflow: auto; padding: 12px; background: var(--panel); }
+  aside.left { border-right: 1px solid var(--line); } aside.right { border-left: 1px solid var(--line); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--mute); margin: 0 0 10px; font-weight: 600; }
+  .code { font: 700 30px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 4px; margin: 4px 0 8px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv b { font-weight: 600; } .kv span { color: var(--mute); }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button { background: #2a323b; color: var(--text); border: 1px solid #3a444f; border-radius: 7px; padding: 7px 11px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: #34404b; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #5a9cff; }
+  button.danger { color: #ffb4ad; }
+  button:disabled { opacity: .4; cursor: default; }
+  .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; justify-content: center; margin: 8px 0; }
+  .pad button { padding: 8px 0; }
+  select, input[type=number] { background: #11151a; color: var(--text); border: 1px solid #3a444f; border-radius: 6px; padding: 5px 6px; font: inherit; width: 100%; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label.f { font-size: 12px; color: var(--mute); display: block; }
+  .msg { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 13px; margin-top: 8px; min-height: 38px; }
+  #view { position: relative; overflow: hidden; }
+  #view canvas { display: block; }
+  #legend3d { position: absolute; left: 12px; bottom: 12px; background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  #legend3d i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  #rowbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+            background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+  #rowbar b { min-width: 86px; text-align: center; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 12px; }
+  .badge.OK { background: rgba(46, 230, 107, .16); color: var(--ok); } .badge.CHECK { background: rgba(255, 176, 32, .16); color: var(--check); }
+  .badge.FIX { background: rgba(255, 75, 62, .16); color: var(--fix); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .stat { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .stat span { display: block; font-size: 11px; color: var(--mute); } .stat b { font-size: 15px; }
+  #heat { width: 100%; border-radius: 8px; background: #12161b; border: 1px solid var(--line); margin-top: 10px; }
+  .advice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #12161b; border-left: 3px solid var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--mute); font-weight: 600; padding: 4px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); }
+  td { padding: 4px; border-bottom: 1px solid #232a31; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: #222a32; } tbody tr.sel { background: #26364a; }
+  .tablewrap { max-height: 260px; overflow: auto; }
+  .empty { color: var(--mute); font-size: 13px; padding: 10px 0; }
+  .x { background: none; border: none; color: var(--mute); padding: 0 4px; } .x:hover { color: var(--fix); background: none; }
+  #toast { position: fixed; right: 18px; bottom: 18px; background: #1f2a36; border: 1px solid #355070; padding: 10px 14px; border-radius: 10px; max-width: 420px; display: none; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  .hint { font-size: 12px; color: var(--mute); margin-top: 6px; }
+  @media (max-width: 1250px) { main { grid-template-columns: 280px 1fr 350px; } }
+  @media (max-width: 980px) {
+    html, body { overflow: auto; } header { flex-wrap: wrap; height: auto; padding: 8px 12px; }
+    main { display: block; height: auto; } #view { height: 55vh; } aside { overflow: visible; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <div class="logo">CV</div>
+  <div><h1>Catalan Vault AR</h1><div class="sub">1800 × 1190 × 1200 mm · 92 tiles · laptop control</div></div>
+  <div class="spacer"></div>
+  <span class="pill" id="linkPill">starting…</span>
+  <span class="pill" id="xrPill">headset: –</span>
+  <span class="pill" id="lockPill">placement: –</span>
+</header>
+<main>
+  <aside class="left">
+    <div class="card">
+      <h2>Headset link</h2>
+      <div>Code for the Quest page</div>
+      <div class="code" id="code">------</div>
+      <div class="hint">On the Quest, open the AR page, type this code in <b>Laptop code</b> and press <b>Connect</b>. It reconnects by itself next time.</div>
+      <div class="btns"><button id="newCode">New code</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Placement</h2>
+      <div class="kv">
+        <b>In AR</b><span id="sXR">–</span>
+        <b>Aligned</b><span id="sAligned">–</span>
+        <b>Anchors</b><span id="sAnchors">–</span>
+        <b>Fit error</b><span id="sRes">–</span>
+        <b>Mode</b><span id="sMode">–</span>
+      </div>
+      <div class="msg" id="sMsg">Waiting for the headset…</div>
+      <div class="btns">
+        <button class="primary r" data-act="align">Align A·B·C·D</button>
+        <button class="r" id="lockBtn" data-act="lock">Lock</button>
+        <button class="r" data-act="tip">Calibrate tip</button>
+        <button class="r" data-act="cancel">Cancel</button>
+      </div>
+      <div style="margin-top:10px" class="grid2">
+        <div><label class="f">Nudge step</label><select id="step"><option>1</option><option selected>5</option><option>10</option></select></div>
+        <div><label class="f">Rotate step</label><select id="rstep"><option>0.1</option><option selected>0.5</option><option>1</option></select></div>
+      </div>
+      <div class="pad">
+        <button class="r" data-rot="1" title="rotate anticlockwise">⟲</button><button class="r" data-nudge="0,-1" title="toward the B–D side (+Y)">▲</button><button class="r" data-rot="-1" title="rotate clockwise">⟳</button>
+        <button class="r" data-nudge="-1,0" title="toward the A–B foot (−X)">◀</button><button class="r" data-act2="resetNudge" title="reset nudges">⌂</button><button class="r" data-nudge="1,0" title="toward the C–D foot (+X)">▶</button>
+        <span></span><button class="r" data-nudge="0,1" title="toward the A–C side (−Y)">▼</button><span></span>
+      </div>
+      <div class="hint">▲▼ across the width (Y), ◀▶ along the span (X), in mm. Disabled while locked.</div>
+    </div>
+
+    <div class="card">
+      <h2>Build</h2>
+      <div class="btns">
+        <button class="primary r" data-act="measure">Check tile</button>
+        <button class="r" data-act="all" id="allBtn">Show all rows</button>
+        <button class="r" data-act="labels" id="labelsBtn">Labels</button>
+        <button class="r" data-act="grid" id="gridBtn">Floor grid</button>
+        <button class="r" data-act="scale" id="scaleBtn">Scale 1:1</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="grid2">
+        <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
+        <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
+        <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="okDeg" step="0.1"></div>
+        <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="warnDeg" step="0.1"></div>
+        <div><label class="f">Point-cloud spacing (mm)</label><input type="number" id="cloudMM" step="1" min="2"></div>
+        <div><label class="f">Max hand jitter (mm)</label><input type="number" id="holdMM" step="0.5"></div>
+        <div><label class="f">Frames averaged per touch</label><input type="number" id="captureFrames" step="1" min="5"></div>
+      </div>
+      <div class="btns"><button class="primary" id="saveSettings">Save &amp; send to headset</button></div>
+      <div class="hint" id="tipInfo"></div>
+    </div>
+  </aside>
+
+  <section id="view">
+    <div id="rowbar"><button id="rowPrev">◀</button><b id="rowLabel">Row 1 / 12</b><button id="rowNext">▶</button></div>
+    <div id="legend3d">Status<i style="background:#2ee66b"></i>OK<i style="background:#ffb020"></i>CHECK<i style="background:#ff4b3e"></i>FIX<i style="background:#3d8bfd"></i>current row<i style="background:#6b7580"></i>not checked</div>
+  </section>
+
+  <aside class="right">
+    <div class="card" id="detail">
+      <h2>Tile check</h2>
+      <div class="empty" id="detailEmpty">No check selected. Click a tile in the 3D view or a row in the list.</div>
+      <div id="detailBody" style="display:none">
+        <div style="display:flex;align-items:center;gap:10px"><b style="font-size:18px" id="dTile"></b><span class="badge" id="dStatus"></span><span class="hint" id="dTime" style="margin:0 0 0 auto"></span></div>
+        <canvas id="heat" width="740" height="420"></canvas>
+        <div class="stats">
+          <div class="stat"><span>ΔX span</span><b id="dX"></b></div>
+          <div class="stat"><span>ΔY width</span><b id="dY"></b></div>
+          <div class="stat"><span>ΔZ height</span><b id="dZ"></b></div>
+          <div class="stat"><span>Angle design</span><b id="aD"></b></div>
+          <div class="stat"><span>Angle laid</span><b id="aM"></b></div>
+          <div class="stat"><span>Δ angle / twist</span><b id="aDelta"></b></div>
+          <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
+          <div class="stat"><span>RMS all points</span><b id="dRms"></b></div>
+          <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
+        </div>
+        <div class="advice" id="dAdvice"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>All checks (<span id="nChecks">0</span>)</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Tile</th><th>Status</th><th>max</th><th>Δ°</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th></th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table></div>
+      <div class="btns">
+        <button class="primary" id="exportJson">Export for Rhino</button>
+        <button id="exportCsv">CSV</button>
+        <button id="importJson">Import…</button>
+        <button class="danger" id="clearAll">Clear all</button>
+        <input type="file" id="file" accept=".json" hidden>
+      </div>
+    </div>
+  </aside>
+</main>
+<div id="toast"></div>
+<script type="module" src="control.js"></script>
+</body>
+</html>

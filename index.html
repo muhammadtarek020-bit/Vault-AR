@@ -7,20 +7,21 @@
 <style>
   html, body { margin: 0; height: 100%; background: #1d2126; color: #e8e8e8; font: 15px/1.45 system-ui, sans-serif; overflow: hidden; }
   canvas { display: block; }
-  #panel { position: absolute; top: 12px; left: 12px; width: 400px; max-height: calc(100% - 24px); overflow: auto;
-           background: rgba(20, 24, 28, .93); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
+  #panel { position: absolute; top: 12px; left: 12px; width: 420px; max-height: calc(100% - 24px); overflow: auto;
+           background: rgba(20, 24, 28, .94); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
   h1 { font-size: 17px; margin: 0 0 6px; }
   h2 { font-size: 15px; margin: 16px 0 6px; }
   .row { display: flex; gap: 6px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
   button.ui { background: #2f3640; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
   button.ui:hover { background: #3a434f; }
+  input { background: #11151a; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 10px; font-size: 16px; width: 110px; letter-spacing: 2px; }
   #rowLabel { min-width: 92px; text-align: center; font-weight: 600; }
   #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
                    margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
-  ol { padding-left: 18px; margin: 6px 0; }
-  li { margin: 3px 0; }
+  ol { padding-left: 18px; margin: 6px 0; } li { margin: 3px 0; }
   .muted { color: #9aa3ad; font-size: 13px; }
   #status { margin-top: 8px; padding: 6px 8px; background: #262c33; border-radius: 6px; font-size: 13px; }
+  #linkStatus { font-size: 13px; color: #ffb020; } #linkStatus.ok { color: #2ee66b; }
   kbd { background: #333a42; border-radius: 4px; padding: 0 5px; font-size: 12px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
   th, td { padding: 3px 4px; border-bottom: 1px solid #333a42; text-align: left; vertical-align: top; }
@@ -36,7 +37,7 @@
 <body>
 <div id="panel">
   <h1>Catalan vault – AR guidelines</h1>
-  <div class="muted">1800 × 1190 × 1200 mm · 92 flat tiles · 12 rows · v2</div>
+  <div class="muted">1800 × 1190 × 1200 mm · 92 flat tiles · 12 rows · <span id="ver"></span></div>
   <div class="row">
     <button class="ui" id="prev">◀ Row</button>
     <span id="rowLabel">Row 1 / 12</span>
@@ -44,39 +45,43 @@
     <button class="ui" id="all">Show all</button>
     <button class="ui" id="scaleBtn">Scale 1:1</button>
   </div>
+  <div class="row">
+    <span>Laptop code</span><input id="linkCode" inputmode="numeric" maxlength="6" placeholder="000000">
+    <button class="ui" id="linkBtn">Connect</button> <span id="linkStatus">not connected</span>
+  </div>
   <div id="arSlot"></div>
   <div id="status">Loading…</div>
 
   <h2>Before you start (once)</h2>
   <ol>
-    <li>On the Quest: <b>Settings → Physical Space → Space Setup</b> – draw your walls and floor. The page then shows your room outline and uses that floor.</li>
-    <li>Tape crosses on the floor at <b>A</b> and <b>D</b> (diagonal corners of the base): A–D = <span id="adDist"></span> mm.</li>
+    <li>Tape 4 crosses on the floor: <b>A, B</b> = the first foot line, <b>C, D</b> = the second (C opposite A).<br>
+      <span class="muted" id="dims"></span></li>
+    <li>Optional, for best accuracy: tape a pencil or a pointed stick to the right controller, then use <b>Calibrate tip</b>
+      (tip on a tape cross, trigger, tilt the controller around the tip for 6 s). Touch everything with that physical tip.</li>
   </ol>
-  <h2>Place the vault</h2>
+  <h2>Place and lock the vault</h2>
   <ol>
-    <li>Press <b>Enter AR</b>. A blue <b>floor grid</b> shows where the Quest thinks the floor is.</li>
-    <li>If the grid is above or below the real floor: menu <b>Set floor (touch)</b> and touch the floor with the yellow tip ball.</li>
-    <li><b>Align A–D</b> (or <kbd>A</kbd>): touch mark A, trigger; touch mark D, trigger. The vault sits on the floor at real size.</li>
-    <li>Two <b>anchors</b> (green poles at A and D) hold it in place and are saved – next time it comes back by itself. Green = tracked, orange = tracking lost.</li>
+    <li>Press <b>Enter AR</b>. Menu on the left controller: point with the right controller, trigger.</li>
+    <li><b>Align A·B·C·D</b> (or <kbd>A</kbd>): touch A, B, C, D in order – hold still, trigger (each touch is averaged over ~0.3 s).
+      The vault is fitted to all 4 marks on the flat floor; the fit error per mark is shown.</li>
+    <li>4 anchors (poles at A–D) hold it and are saved. <b>Lock placement</b> freezes it – aligning and nudging are then disabled.</li>
   </ol>
   <h2>Check a laid tile</h2>
   <ol>
-    <li><b>Check tile</b> (or <kbd>B</kbd>): touch one top corner of the tile, trigger; then the other top corner on the <b>same side edge</b>, trigger.</li>
-    <li>The page finds the tile and shows the deviation from Rhino (X along the span, Y across, Z height, angle) and how to fix it. OK ≤ 5 mm / 1°, CHECK ≤ 10 mm / 2°, otherwise FIX.</li>
+    <li><b>Check tile</b> (or <kbd>B</kbd>): touch any <b>3 top corners</b> of the tile, trigger each.</li>
+    <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
+      X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
   </ol>
-  <div class="muted">
-    Menu: on your left controller, point with the right controller and pull the trigger.<br>
-    Right stick ◀ ▶ rows · Left stick nudge (<kbd>X</kbd> step 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels.<br>
-    Scale 1:2 / 1:5 / 1:10 is for previewing only (checks are disabled).
-  </div>
+  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
   <h2>Tile checks (<span id="resCount">0</span>)</h2>
   <div class="row">
-    <button class="ui" id="csvBtn">Download CSV</button>
+    <button class="ui" id="jsonBtn">Download for Rhino (JSON)</button>
+    <button class="ui" id="csvBtn">CSV</button>
     <button class="ui" id="clearBtn">Clear all</button>
   </div>
   <table>
-    <thead><tr><th>Tile</th><th>Status</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th>Δ°</th><th>Fix</th></tr></thead>
+    <thead><tr><th>Tile</th><th>Status</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th>Δ°</th><th>max</th><th>Fix</th></tr></thead>
     <tbody id="results"></tbody>
   </table>
 </div>

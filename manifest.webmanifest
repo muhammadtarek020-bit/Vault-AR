@@ -1,0 +1,10 @@
+{
+  "name": "Catalan Vault AR",
+  "short_name": "Catalan Vault AR",
+  "start_url": "control.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1216",
+  "theme_color": "#14181d",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

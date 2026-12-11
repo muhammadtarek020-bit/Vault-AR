@@ -1,0 +1,286 @@
+// Catalan Vault AR – laptop control app.
+// Live link to the Quest page (6-digit code), remote control of placement/rows/checks,
+// settings editor, 3D overview of the vault with check status, per-tile deviation heat map,
+// results list and exports for Rhino.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
+  checksJSON, checksCSV, download } from './core.js';
+import { host } from './sync.js';
+
+const $ = id => document.getElementById(id);
+const data = await loadData();
+let settings = loadSettings();
+let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
+let hs = null, selected = null, localRow = 1, gotSettings = false;
+const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
+
+// ---------- link ----------
+let code = localStorage.getItem('vaultAR.desk.code');
+if (!/^\d{6}$/.test(code || '')) { code = String(Math.floor(100000 + Math.random() * 900000)); localStorage.setItem('vaultAR.desk.code', code); }
+$('code').textContent = code.slice(0, 3) + ' ' + code.slice(3);
+$('newCode').onclick = () => {
+  if (!confirm('Make a new code? The Quest will need the new code to connect.')) return;
+  localStorage.removeItem('vaultAR.desk.code'); location.reload();
+};
+let link = null;
+function linkStatus(s) {
+  const p = $('linkPill');
+  const txt = { waiting: 'waiting for headset', connected: 'headset connected', reconnecting: 'reconnecting…',
+    'code-in-use': 'code already in use – another window open?', error: 'link error – retrying' }[s] || s;
+  p.textContent = txt; p.className = 'pill ' + (s === 'connected' ? 'on' : s === 'waiting' ? 'warn' : s === 'reconnecting' ? 'warn' : 'bad');
+  if (s !== 'connected') { hs = null; gotSettings = false; renderState(); }
+}
+try {
+  link = await host(code, {
+    onStatus: linkStatus,
+    onJoin: c => c.send({ type: 'hello' }),
+    onMessage: m => {
+      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; } renderState(); }
+      if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
+      if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
+    },
+  });
+} catch (e) { linkStatus('error'); }
+const send = m => link?.send(m);
+const connected = () => !!link?.connected;
+
+// ---------- 3D view ----------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x12161b);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
+camera.position.set(2.6, 2.0, 2.2);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.5, -0.6); controls.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4048, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 3); scene.add(sun);
+const grid = new THREE.GridHelper(4, 40, 0x2c343d, 0x222930); grid.position.set(0, 0, -0.595); scene.add(grid);
+function sprite(text, color, h = 0.07) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = color; g.font = 'bold 96px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.scale.set(h, h, 1); return sp;
+}
+for (const [k, p] of Object.entries(data.setoutV)) {
+  const s = sprite(k, '#ff6b60'); s.position.copy(p).add(new THREE.Vector3(0, 0.06, 0)); scene.add(s);
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.03, 24), new THREE.MeshBasicMaterial({ color: 0xff4b3e, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.copy(p).setY(0.001); scene.add(m);
+}
+const footMat = new THREE.LineBasicMaterial({ color: 0xff4b3e });
+for (const [a, b] of [['A', 'B'], ['C', 'D']]) scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([data.setoutV[a], data.setoutV[b]]), footMat));
+
+const FACES = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];
+const tileMeshes = new Map();
+for (const t of data.tiles) {
+  const p = t.c.map(toV), pos = [];
+  for (const [a, b, c, d] of FACES) pos.push(...[p[a], p[b], p[c], p[a], p[c], p[d]].flatMap(v => v.toArray()));
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6b7580, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x9aa5b1, transparent: true, opacity: 0.5 }));
+  mesh.add(edges); mesh.userData = { tile: t, edges }; scene.add(mesh); tileMeshes.set(t.name, mesh);
+}
+const heatGroup = new THREE.Group(); scene.add(heatGroup);
+
+function colorTiles() {
+  const row = hs?.row ?? localRow;
+  const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
+  for (const [name, mesh] of tileMeshes) {
+    const t = mesh.userData.tile, r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
+    if (r) { mat.color.set(STATUS_COLOR[r.status]); mat.opacity = 0.35; }
+    else if (t.row === row) { mat.color.set(0x3d8bfd); mat.opacity = 0.55; }
+    else if (t.row < row) { mat.color.set(0x8a95a1); mat.opacity = 0.45; }
+    else { mat.color.set(0x6b7580); mat.opacity = 0.12; }
+    const sel = name === selected;
+    em.color.set(sel ? 0xffffff : 0x9aa5b1); em.opacity = sel ? 1 : (t.row <= row || r ? 0.5 : 0.15);
+  }
+  heatGroup.clear();
+  for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
+}
+// picking
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera);
+  const hit = ray.intersectObjects([...tileMeshes.values()], false)[0];
+  if (hit) select(hit.object.userData.tile.name);
+});
+new ResizeObserver(() => {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}).observe(view);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ---------- heat map (2D) ----------
+const STOPS = () => [[0, [46, 230, 107]], [settings.okMM, [255, 214, 10]], [settings.warnMM, [255, 140, 0]], [settings.warnMM * 2, [255, 59, 48]]];
+function heatRGB(mm, stops) {
+  mm = Math.abs(mm);
+  for (let i = 1; i < stops.length; i++) if (mm <= stops[i][0]) {
+    const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (mm - a) / (b - a || 1);
+    return ca.map((v, k) => v + (cb[k] - v) * f);
+  }
+  return stops[stops.length - 1][1];
+}
+function drawHeat(r) {
+  const cv = $('heat'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const t = data.byName[r.tile], info = tileInfo(t);
+  const flipU = info.c[0].z > info.c[1].z;           // left = lower end
+  const flipV = info.c[0].y > info.c[3].y;           // bottom = A–C side
+  const x0 = 70, y0 = 40, w = W - 110, h = Math.min(H - 130, w * (r.nv - 1) / (r.nu - 1) * 1.6);
+  const stops = STOPS(), img = g.createImageData(w, h);
+  const val = (i, j) => r.dev[j * r.nu + i];
+  for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+    let u = px / (w - 1), v = 1 - py / (h - 1);
+    if (flipU) u = 1 - u; if (flipV) v = 1 - v;
+    const fi = u * (r.nu - 1), fj = v * (r.nv - 1), i = Math.min(r.nu - 2, Math.floor(fi)), j = Math.min(r.nv - 2, Math.floor(fj));
+    const a = fi - i, b = fj - j;
+    const d = val(i, j) * (1 - a) * (1 - b) + val(i + 1, j) * a * (1 - b) + val(i + 1, j + 1) * a * b + val(i, j + 1) * (1 - a) * b;
+    const c = heatRGB(d, stops), k = (py * w + px) * 4;
+    img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, x0, y0);
+  // 50 mm grid
+  g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1;
+  const L = (r.nu - 1) * r.spacing, Wd = (r.nv - 1) * r.spacing;
+  for (let s = 50; s < L; s += 50) { const x = x0 + w * s / L; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + h); g.stroke(); }
+  for (let s = 50; s < Wd; s += 50) { const y = y0 + h * s / Wd; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke(); }
+  g.strokeStyle = '#e7ecf1'; g.lineWidth = 2; g.strokeRect(x0, y0, w, h);
+  // worst point
+  let mk = 0; r.dev.forEach((d, k) => { if (d > r.dev[mk]) mk = k; });
+  let mu = (mk % r.nu) / (r.nu - 1), mv = Math.floor(mk / r.nu) / (r.nv - 1);
+  if (flipU) mu = 1 - mu; if (flipV) mv = 1 - mv;
+  const wx = x0 + mu * w, wy = y0 + (1 - mv) * h;
+  g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(wx, wy, 11, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#fff'; g.font = '600 20px Segoe UI'; g.textAlign = wx > x0 + w / 2 ? 'right' : 'left';
+  g.fillText(`${r.maxMM} mm`, wx + (wx > x0 + w / 2 ? -16 : 16), wy - 14);
+  // corner values (signed: + = above the design surface)
+  g.font = '600 17px Segoe UI'; g.fillStyle = '#0b0e12';
+  const corner = (i, j, x, y, al) => { const k = j * r.nu + i; g.textAlign = al; g.fillText(fmt(r.devN[k]), x, y); };
+  const I = u => (flipU ? 1 - u : u) * (r.nu - 1), J = v => (flipV ? 1 - v : v) * (r.nv - 1);
+  corner(I(0), J(1), x0 + 6, y0 + 22, 'left'); corner(I(1), J(1), x0 + w - 6, y0 + 22, 'right');
+  corner(I(0), J(0), x0 + 6, y0 + h - 8, 'left'); corner(I(1), J(0), x0 + w - 6, y0 + h - 8, 'right');
+  // labels
+  g.fillStyle = '#8d99a6'; g.font = '16px Segoe UI'; g.textAlign = 'center';
+  g.fillText('B–D side', x0 + w / 2, y0 - 12); g.fillText('A–C side', x0 + w / 2, y0 + h + 22);
+  g.save(); g.translate(x0 - 18, y0 + h / 2); g.rotate(-Math.PI / 2); g.fillText('lower end', 0, 0); g.restore();
+  g.save(); g.translate(x0 + w + 22, y0 + h / 2); g.rotate(Math.PI / 2); g.fillText('upper end', 0, 0); g.restore();
+  // legend
+  const ly = y0 + h + 46, lw = w, max = settings.warnMM * 2;
+  for (let px = 0; px < lw; px++) { const c = heatRGB(px / lw * max, stops); g.fillStyle = `rgb(${c.join(',')})`; g.fillRect(x0 + px, ly, 1, 14); }
+  g.fillStyle = '#8d99a6'; g.font = '14px Segoe UI'; g.textAlign = 'center';
+  for (const v of [0, settings.okMM, settings.warnMM, max]) g.fillText(v + ' mm', x0 + lw * v / max, ly + 32);
+  g.textAlign = 'left'; g.fillText('deviation from design (numbers at corners: + above / − below the design face)', x0, ly + 52);
+}
+
+// ---------- panels ----------
+function select(name) { selected = name; refreshAll(); }
+function renderDetail() {
+  const r = results.find(x => x.tile === selected);
+  $('detailEmpty').style.display = r ? 'none' : ''; $('detailBody').style.display = r ? '' : 'none';
+  if (!r) {
+    if (selected) $('detailEmpty').textContent = `${selected}: not checked yet.`;
+    return;
+  }
+  $('dTile').textContent = r.tile; $('dStatus').textContent = r.status; $('dStatus').className = 'badge ' + r.status;
+  $('dTime').textContent = new Date(r.time).toLocaleString();
+  $('dX').textContent = fmt(r.dx) + ' mm'; $('dY').textContent = fmt(r.dy) + ' mm'; $('dZ').textContent = fmt(r.dz) + ' mm';
+  $('aD').textContent = r.angleDesign.toFixed(1) + '°'; $('aM').textContent = r.angleMeasured.toFixed(1) + '°';
+  $('aDelta').textContent = `${fmt(r.dAngle)}° / ${fmt(r.dTwist)}°`;
+  $('dMax').textContent = r.maxMM + ' mm'; $('dRms').textContent = r.rmsMM + ' mm';
+  $('dTouch').textContent = (r.touchMM <= 4 ? 'good ' : 'poor ') + '±' + r.touchMM + ' mm';
+  $('dAdvice').innerHTML = r.status === 'OK'
+    ? `<b style="color:var(--ok)">No correction needed.</b> ${r.next ? 'Continue with <b>' + r.next + '</b>.' : ''}`
+    : `<b style="color:${r.status === 'FIX' ? 'var(--fix)' : 'var(--check)'}">Fix:</b> ${r.advice}.<br><span class="hint">Worst point: ${r.where}.</span>`;
+  drawHeat(r);
+}
+function renderTable() {
+  $('nChecks').textContent = results.length;
+  const rows = results.slice().sort((a, b) => a.row - b.row || a.col - b.col);
+  $('tbody').innerHTML = rows.length ? rows.map(r => `<tr data-t="${r.tile}" class="${r.tile === selected ? 'sel' : ''}"><td>${r.tile}</td>` +
+    `<td><span class="badge ${r.status}">${r.status}</span></td><td>${r.maxMM}</td><td>${fmt(r.dAngle)}</td><td>${fmt(r.dx, 0)}</td><td>${fmt(r.dy, 0)}</td><td>${fmt(r.dz, 0)}</td>` +
+    `<td><button class="x" data-del="${r.id}" title="delete">✕</button></td></tr>`).join('')
+    : '<tr><td colspan="8" class="empty">No tile checks yet.</td></tr>';
+}
+$('tbody').onclick = e => {
+  const del = e.target.closest('[data-del]');
+  if (del) { const id = del.dataset.del; results = results.filter(r => r.id !== id); saveLocal(); send({ type: 'delete', id }); refreshAll(); return; }
+  const tr = e.target.closest('tr[data-t]'); if (tr) select(tr.dataset.t);
+};
+function renderState() {
+  const on = connected() && hs;
+  document.querySelectorAll('button.r').forEach(b => { b.disabled = !on; });
+  $('xrPill').textContent = 'headset: ' + (on ? (hs.inXR ? 'in AR' : 'page open') : '–'); $('xrPill').className = 'pill ' + (on && hs.inXR ? 'on' : '');
+  $('lockPill').textContent = 'placement: ' + (on ? (hs.locked ? 'LOCKED' : hs.aligned ? 'aligned, unlocked' : 'not aligned') : '–');
+  $('lockPill').className = 'pill ' + (on ? (hs.locked ? 'on' : hs.aligned ? 'warn' : 'bad') : '');
+  $('sXR').textContent = on ? (hs.inXR ? 'yes' : 'no – press Enter AR on the Quest') : '–';
+  $('sAligned').textContent = on ? (hs.aligned ? (hs.locked ? 'yes, locked' : 'yes') : 'no') : '–';
+  $('sAnchors').textContent = on ? `${hs.tracked} / ${hs.anchors || 4} tracked` : '–';
+  $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
+  $('sMode').textContent = on ? hs.mode : '–';
+  $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
+  $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';
+  $('allBtn').textContent = on && hs.showAll ? 'Hide later rows' : 'Show all rows';
+  $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
+  $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
+  $('scaleBtn').textContent = 'Scale 1:' + (on ? hs.scale : 1);
+  const row = hs?.row ?? localRow;
+  $('rowLabel').textContent = `Row ${row} / ${data.rows}`;
+  $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
+  colorTiles();
+}
+function refreshAll() { renderTable(); renderDetail(); colorTiles(); }
+
+document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => send({ type: 'act', id: b.dataset.act }));
+document.querySelectorAll('[data-act2]').forEach(b => b.onclick = () => send({ type: b.dataset.act2 }));
+document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
+  const [sx, sy] = b.dataset.nudge.split(',').map(Number), st = +$('step').value;
+  send({ type: 'nudge', dx: sx * st, dz: sy * st });
+});
+document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => send({ type: 'nudge', rot: +b.dataset.rot * +$('rstep').value }));
+const setRow = r => { r = Math.max(1, Math.min(data.rows, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
+$('rowPrev').onclick = () => setRow((hs?.row ?? localRow) - 1);
+$('rowNext').onclick = () => setRow((hs?.row ?? localRow) + 1);
+
+// settings
+const FIELDS = ['okMM', 'warnMM', 'okDeg', 'warnDeg', 'cloudMM', 'holdMM', 'captureFrames'];
+function fillSettings() { FIELDS.forEach(f => { $(f).value = settings[f]; }); }
+$('saveSettings').onclick = () => {
+  FIELDS.forEach(f => { const v = parseFloat($(f).value); if (isFinite(v) && v > 0) settings[f] = v; });
+  if (settings.warnMM < settings.okMM) settings.warnMM = settings.okMM;
+  if (settings.warnDeg < settings.okDeg) settings.warnDeg = settings.okDeg;
+  saveSettings(settings); fillSettings();
+  const { tip, ...rest } = settings;
+  send({ type: 'settings', settings: rest });
+  toast(connected() ? 'Settings saved and sent to the headset.' : 'Settings saved here. They are sent when the headset connects.');
+  refreshAll();
+};
+
+// results storage / files
+function saveLocal() { localStorage.setItem('vaultAR.desk.checks', JSON.stringify(results)); }
+$('exportJson').onclick = () => download('vault_checks.json', checksJSON(data, results, settings));
+$('exportCsv').onclick = () => download('vault_checks.csv', checksCSV(results), 'text/csv');
+$('importJson').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    results = (j.checks || []).map(({ design_corners, ...r }) => r); saveLocal(); selected = null; refreshAll();
+    toast(`Imported ${results.length} checks from ${f.name}.`);
+  } catch (err) { toast('Could not read that file: ' + err.message); }
+  e.target.value = '';
+};
+$('clearAll').onclick = () => {
+  if (!confirm('Delete all tile checks here' + (connected() ? ' and on the headset' : '') + '?')) return;
+  results = []; saveLocal(); send({ type: 'clear' }); selected = null; refreshAll();
+};
+
+let toastT = null;
+function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
+
+fillSettings(); renderState(); refreshAll();
+window.__desk = { data, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
