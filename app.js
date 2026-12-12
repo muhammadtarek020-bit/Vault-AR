@@ -169,7 +169,7 @@ function nextUnchecked() {
   return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
 }
 function voiceMark() {
-  if ((S.mode !== 'align' && S.mode !== 'check') || S.cap) return;      // a stray "mark" does nothing
+  if (!['align', 'check', 'place', 'floor'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
   if (!c) return;
   S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
@@ -458,6 +458,15 @@ function act(id) {
       msg(S.locked ? 'LOCKED. The vault stays on the 4 anchors; aligning and nudging are disabled.' : 'Unlocked – you can align and nudge again.');
       break;
     case 'cancel': S.mode = 'idle'; S.tmp = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
+    case 'auto': autoPlace(); break;
+    case 'place':
+      if (blockedIfLocked()) break;
+      if (!S.inXR) { msg('Enter AR first.'); break; }
+      S.mode = 'place'; S.tmp = []; msg('PLACE: touch the floor where the middle of the vault should go and pull the trigger. It will face you.'); break;
+    case 'floor':
+      if (!S.inXR) { msg('Enter AR first.'); break; }
+      if (S.locked) { blockedIfLocked(); break; }
+      S.mode = 'floor'; S.tmp = []; msg('FLOOR LEVEL: touch the real floor with the controller tip and pull the trigger.'); break;
     case 'scale':
       S.scaleIdx = (S.scaleIdx + 1) % SCALES.length; localStorage.setItem(K.scale, SCALES[S.scaleIdx]);
       msg(SCALES[S.scaleIdx] === 1 ? 'Scale 1:1 – real size, for building.' : `PREVIEW 1:${SCALES[S.scaleIdx]} – not for building or checking.`);
@@ -473,8 +482,9 @@ function act(id) {
       break;
   }
 }
-function nudge(dx, dz, rotDeg = 0) {
+function nudge(dx, dz, rotDeg = 0, dy = 0) {
   if (!S.fit || blockedIfLocked()) return;
+  if (dy) { adjust.premultiply(new THREE.Matrix4().makeTranslation(0, dy, 0)); saveAdjust(); msg(`Height ${heightMM() > 0 ? '+' : ''}${heightMM()} mm above the floor.`); dirty = true; return; }
   let d;
   if (rotDeg) d = new THREE.Matrix4().makeTranslation(mMid.x, 0, mMid.z).multiply(new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(rotDeg)))
     .multiply(new THREE.Matrix4().makeTranslation(-mMid.x, 0, -mMid.z));
@@ -483,8 +493,36 @@ function nudge(dx, dz, rotDeg = 0) {
   msg(rotDeg ? `Rotated ${rotDeg > 0 ? '+' : ''}${rotDeg}°.` : `Moved ${(Math.hypot(dx, dz) * 1000).toFixed(0)} mm.`);
 }
 
+const heightMM = () => Math.round(adjust.elements[13] * 1000);
+// put the vault's floor centre at `centre` (world), turned so you look across its width (you see the arch from the side)
+function placeAt(centre, how) {
+  if (blockedIfLocked()) return;
+  const cam = renderer.xr.getCamera(), dir = new THREE.Vector3();
+  cam.getWorldDirection(dir); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1); dir.normalize();
+  const R = new THREE.Matrix4().makeRotationY(Math.atan2(-dir.x, -dir.z));
+  S.world = {};
+  for (const k of SETOUT_KEYS) { const v = mS[k].clone().sub(mMid).applyMatrix4(R).add(centre); v.y = centre.y; S.world[k] = v; }
+  refit();
+  for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
+  anchors = {}; adjust.identity(); saveAdjust();
+  S.mode = 'idle'; S.tmp = []; pendingAnchors = { ...S.world };
+  msg(`Placed ${how}. Turn and move it with the laptop if needed, then Lock. For building, align to the 4 taped marks.`);
+  speak(['aligned']);
+}
+function autoPlace() {
+  if (!S.inXR) { msg('Enter AR first.'); return; }
+  const cam = renderer.xr.getCamera(), p = new THREE.Vector3(), dir = new THREE.Vector3();
+  cam.getWorldPosition(p); cam.getWorldDirection(dir); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1); dir.normalize();
+  placeAt(p.add(dir.multiplyScalar(1.8)).setY(S.floorY ?? 0), 'automatically, 1.8 m in front of you');
+}
 // called with an averaged tip position (world space)
 function capture(p) {
+  if (S.mode === 'place') { S.floorY = p.y; placeAt(p.clone(), 'where you touched the floor'); return; }
+  if (S.mode === 'floor') {
+    S.floorY = p.y; S.mode = 'idle'; S.tmp = [];
+    if (S.fit) { adjust.elements[13] = p.y - S.fit.floorY; saveAdjust(); }
+    msg(`Floor level set to the point you touched${S.fit ? ' – the vault now stands on it' : ''}.`); speak(['ok']); dirty = true; return;
+  }
   if (S.mode === 'align') {
     S.tmp.push(p.clone());
     const n = S.tmp.length;
@@ -747,7 +785,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
@@ -757,7 +795,9 @@ function onLinkMessage(m) {
     case 'hello': link.send({ type: 'state', state: state() }); link.send({ type: 'results', results }); break;
     case 'act': act(m.id); break;
     case 'row': S.row = Math.min(NROWS, Math.max(1, m.row)); applyRows(); break;
-    case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0); break;
+    case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0, (m.dy || 0) / 1000); break;
+    case 'setScale': { const i = SCALES.indexOf(+m.scale); if (i >= 0 && i !== S.scaleIdx) { S.scaleIdx = (i - 1 + SCALES.length) % SCALES.length; act('scale'); } break; }
+    case 'resetHeight': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;
     case 'settings':
       settings = { ...settings, ...m.settings, tip: settings.tip }; saveSettings(settings); drawHeat();
       msg('Settings updated from the laptop.'); break;

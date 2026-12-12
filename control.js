@@ -8,6 +8,7 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
   checksJSON, checksCSV, download } from './core.js?v=3';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=10';
+import * as AN from './analysis.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -16,6 +17,8 @@ let settings = loadSettings();
 let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
+const geo = AN.geometry(data);                                   // unrolled surface + arch section
+let shown = localStorage.getItem('vaultAR.desk.show') || 'status';   // what the right strip shows
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -31,6 +34,7 @@ function linkStatus(s) {
   const txt = { waiting: 'waiting for headset', connected: 'headset connected', reconnecting: 'reconnecting…',
     'code-in-use': 'code already in use – another window open?', error: 'link error – retrying' }[s] || s;
   p.textContent = txt; p.className = 'pill ' + (s === 'connected' ? 'on' : s === 'waiting' ? 'warn' : s === 'reconnecting' ? 'warn' : 'bad');
+  const tag = $('linkTag'); if (tag) { tag.textContent = s === 'connected' ? 'connected' : s === 'waiting' ? 'waiting' : s; tag.className = 'tag ' + p.className; }
   if (s !== 'connected') { hs = null; gotSettings = false; renderState(); }
 }
 try {
@@ -120,20 +124,47 @@ for (const t of data.tiles) {
 }
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
+const networkGroup = new THREE.Group(); scene.add(networkGroup);
+let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
+  const mapMode = tintTiles && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
+  const structural = shown === 'tna' || shown === 'load';
   for (const [name, mesh] of tileMeshes) {
     const t = mesh.userData.tile, r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
-    if (r) { mat.color.set(STATUS_COLOR[r.status]); mat.opacity = 0.35; }
+    if (structural) { mat.color.set(0x8a95a1); mat.opacity = 0.16; }
+    else if (mapMode && r) {
+      const c = mapMode === 'status' ? AN.STATUS_RGB[r.status] : mapMode === 'colour' ? AN.divRGB(r.devN.reduce((a, v) => a + v, 0) / r.devN.length, settings)
+        : AN.heatRGB(mapMode === 'magnitude' ? AN.magnitude(r) : r.maxMM, settings);
+      mat.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 0.9;
+    }
+    else if (mapMode) { mat.color.set(0x4a535d); mat.opacity = 0.25; }
+    else if (r) { mat.color.set(STATUS_COLOR[r.status]); mat.opacity = 0.35; }
     else if (t.row === row) { mat.color.set(0x3d8bfd); mat.opacity = 0.55; }
     else if (t.row < row) { mat.color.set(0x8a95a1); mat.opacity = 0.45; }
     else { mat.color.set(0x6b7580); mat.opacity = 0.12; }
     const sel = name === selected;
-    em.color.set(sel ? 0xffffff : 0x9aa5b1); em.opacity = sel ? 1 : (t.row <= row || r ? 0.5 : 0.15);
+    em.color.set(sel ? 0xffffff : 0x9aa5b1); em.opacity = sel ? 1 : (mapMode || structural || t.row <= row || r ? 0.5 : 0.15);
   }
   heatGroup.clear();
-  for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
+  if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
+  heatGroup.visible = !structural;
+  $('legend3d').style.display = mapMode || structural ? 'none' : '';
+  const badge = $('mapBadge');
+  badge.style.display = mapMode || structural ? 'block' : 'none';
+  badge.textContent = mapMode ? AN.MAPS[mapMode].title + ' on the tiles' : structural ? 'Thrust network: lines of thrust in every strip of the vault' : '';
+}
+// thrust network in 3D: the line of thrust repeated across the width + cross ties
+function drawNetwork(line, col = 0xffd60a) {
+  networkGroup.clear();
+  if (!line) return;
+  const ys = Array.from({ length: 8 }, (_, i) => geo.yMin + geo.width * i / 7);
+  const mat = new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 });
+  const tie = new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.35 });
+  for (const y of ys) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(line.pts.map(p => toV([p[0], y, p[1]]))), mat));
+  for (let k = 0; k < line.pts.length; k += 5) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ys.map(y => toV([line.pts[k][0], y, line.pts[k][1]]))), tie));
+  networkGroup.renderOrder = 5;
 }
 // picking
 let down = null;
@@ -151,6 +182,12 @@ new ResizeObserver(() => {
   renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
 }).observe(view);
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+// view buttons
+const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
+function setView(k) { const [p, t] = VIEWS[k]; camera.position.set(...p); controls.target.set(...t); controls.update(); }
+$('viewReset').onclick = () => setView('home'); $('viewSide').onclick = () => setView('side'); $('viewTop').onclick = () => setView('top');
+$('viewMap').classList.toggle('on', tintTiles);
+$('viewMap').onclick = () => { tintTiles = !tintTiles; localStorage.setItem('vaultAR.desk.tint', tintTiles ? '1' : '0'); $('viewMap').classList.toggle('on', tintTiles); colorTiles(); };
 
 // ---------- heat map (2D) ----------
 const STOPS = () => [[0, [46, 230, 107]], [settings.okMM, [255, 214, 10]], [settings.warnMM, [255, 140, 0]], [settings.warnMM * 2, [255, 59, 48]]];
@@ -216,6 +253,114 @@ function drawHeat(r) {
 
 // ---------- panels ----------
 function select(name) { selected = name; refreshAll(); }
+
+// ---------- right strip: what is shown ----------
+const MAP_MODES = ['status', 'heat', 'colour', 'magnitude'];
+function show(what) {
+  shown = what; localStorage.setItem('vaultAR.desk.show', what);
+  const pane = MAP_MODES.includes(what) ? 'map' : what;
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === pane));
+  document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
+  $('viewMap').style.display = MAP_MODES.includes(what) ? '' : 'none';
+  if (what === 'tna' || what === 'load') structure(); else drawNetwork(null);
+  refreshAll();
+}
+document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
+
+// surface maps
+let hits = [];
+function renderMap() {
+  if (!MAP_MODES.includes(shown)) return;
+  const m = AN.MAPS[shown]; $('mapTitle').textContent = m.title; $('mapWhat').textContent = m.what;
+  hits = AN.drawMap($('mapCanvas'), geo, shown, results, settings, selected);
+  const st = AN.mapStats(results, data, shown);
+  const cells = shown === 'status' ? [['Tiles checked', st.checked], ['OK', st.OK], ['CHECK', st.CHECK], ['FIX', st.FIX], ['Mean deviation', st.meanDev], ['Worst', st.maxDev]]
+    : shown === 'heat' ? [['Tiles checked', st.checked], ['Mean deviation', st.meanDev], ['Worst', st.maxDev]]
+    : shown === 'colour' ? [['Tiles checked', st.checked], ['Highest above', st.above], ['Deepest below', st.below]]
+    : [['Tiles checked', st.checked], ['Mean displacement', st.meanMag], ['Largest', st.maxMag]];
+  $('mapStats').innerHTML = cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  const v = $('mapVerdict');
+  if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch 3 top corners of a laid tile – it appears here in colour.'; }
+  else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `<b>${st.FIX} tile${st.FIX > 1 ? 's need' : ' needs'} fixing</b> – click one to see what to do.`; }
+  else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `<b>${st.CHECK} tile${st.CHECK > 1 ? 's are' : ' is'} close to the limit</b>, the rest are within tolerance.`; }
+  else { v.className = 'verdict good'; v.innerHTML = '<b>All checked tiles are within tolerance.</b>'; }
+}
+const mapCv = $('mapCanvas');
+mapCv.onclick = e => { const r = mapCv.getBoundingClientRect(), n = AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top); if (n) select(n); };
+mapCv.onmousemove = e => {
+  const r = mapCv.getBoundingClientRect(), n = AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top);
+  const c = n && results.find(x => x.tile === n);
+  $('mapHover').innerHTML = !n ? 'The vault surface unrolled flat: left = A–B foot, right = C–D foot, crown in the middle. Click a tile to see it.'
+    : c ? `<b>${n}</b> · <span class="badge ${c.status}">${c.status}</span> worst ${c.maxMM} mm · moved ${AN.magnitude(c).toFixed(1)} mm (X ${fmt(c.dx)} Y ${fmt(c.dy)} Z ${fmt(c.dz)}) · ${c.advice}`
+    : `<b>${n}</b> · not checked yet`;
+};
+
+// thrust network + load
+const STRUCT = JSON.parse(localStorage.getItem('vaultAR.desk.struct') || 'null') || { layers: 1, thick: +(geo.thick * 1000).toFixed(1), density: 1800, loadRow: 3, loadKg: 5 };
+$('loadRow').innerHTML = Array.from({ length: data.rows }, (_, i) => `<option value="${i + 1}">row ${i + 1}</option>`).join('');
+const fillStruct = () => { $('layers').value = String(STRUCT.layers); $('thick').value = STRUCT.thick; $('density').value = STRUCT.density; $('loadRow').value = STRUCT.loadRow; $('loadKg').value = STRUCT.loadKg; };
+fillStruct();
+const saveStruct = () => { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; if (shown === 'tna' || shown === 'load') structure(); };
+$('layers').onchange = () => { STRUCT.layers = +$('layers').value; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * geo.thick * 1000).toFixed(1); fillStruct(); saveStruct(); };
+$('thick').onchange = () => { const v = +$('thick').value; if (v >= 3) { STRUCT.thick = v; STRUCT.layers = 0; } fillStruct(); saveStruct(); };
+$('density').onchange = () => { const v = +$('density').value; if (v >= 200) STRUCT.density = v; fillStruct(); saveStruct(); };
+$('loadRow').onchange = () => { STRUCT.loadRow = +$('loadRow').value; saveStruct(); };
+$('loadKg').onchange = () => { const v = +$('loadKg').value; if (v >= 0) STRUCT.loadKg = v; fillStruct(); saveStruct(); };
+let capCache = null;
+const kg = N => N * geo.width / 9.81;                            // N per m strip -> kg over the full width
+const statHTML = cells => cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+function structure() {
+  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density });
+  const self = AN.analyse(A);
+  if (shown === 'tna') {
+    AN.drawSection($('tnaCanvas'), A, self, { height: 290 });
+    AN.drawForce($('forceCanvas'), A, self);
+    const L = self.best || self.crit;
+    $('tnaStats').innerHTML = statHTML([
+      ['Thickness', STRUCT.thick + ' mm'], ['Self-weight', kg(A.Wself).toFixed(0) + ' kg'], ['Safety factor', self.gsf.toFixed(2)],
+      ['Thrust H min', self.minH ? (self.minH.H * geo.width / 1000).toFixed(2) + ' kN' : '–'], ['Thrust H max', self.maxH ? (self.maxH.H * geo.width / 1000).toFixed(2) + ' kN' : '–'],
+      ['Needs at least', self.tMinMM.toFixed(1) + ' mm'],
+      ['Push on each foot', L ? (L.H * geo.width / 1000).toFixed(2) + ' kN sideways' : '–'], ['Weight on each foot', L ? (L.V * geo.width / 1000).toFixed(2) + ' kN' : '–'],
+      ['Stress (average)', self.maxStressKPa ? self.maxStressKPa.toFixed(0) + ' kPa' : '–'],
+    ]);
+    const v = $('tnaVerdict');
+    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>No line of thrust fits inside ${STRUCT.thick} mm.</b> By pure limit analysis this arch shape needs at least <b>${self.tMinMM.toFixed(1)} mm</b> (safety factor ${self.gsf.toFixed(2)}). The red line is the best possible one – where it leaves the tiles, the vault relies on the plaster/mortar bond (tension). Use ${Math.ceil(self.tMinMM * 2 / (geo.thick * 1000))} layers for a safety factor of about 2, or set the real thickness on the left.`; }
+    else if (self.gsf < 2) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands, but with little margin</b> (safety factor ${self.gsf.toFixed(2)}; about 2 or more is usual for masonry). Lines of thrust fit between the green (lowest thrust) and red (highest thrust) dashed lines.`; }
+    else { v.className = 'verdict good'; v.innerHTML = `<b>Safe under its own weight</b> – safety factor ${self.gsf.toFixed(2)}. Any line between the green and red dashed lines is in equilibrium inside the tiles.`; }
+    drawNetwork(L, self.safe ? 0xffd60a : 0xff4b3e);
+  }
+  if (shown === 'load') {
+    if (!capCache) capCache = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1); if (k == null) return null; const foot = k <= 2 || k >= A.N - 2; return { row: i + 1, k, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; }).filter(Boolean);
+    AN.drawCapacity($('capCanvas'), capCache, STRUCT.loadRow);
+    const k = AN.jointOfRow(A, data, STRUCT.loadRow), W = STRUCT.loadKg * 9.81 / geo.width;
+    const res = AN.analyse(A, { k, W });
+    AN.drawSection($('loadCanvas'), A, res, { height: 260, point: { k, label: `${STRUCT.loadKg} kg on row ${STRUCT.loadRow}` }, showRange: false });
+    const capHere = capCache.find(c => c.row === STRUCT.loadRow)?.kg ?? 0, weakest = capCache.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null), onFoot = capCache.find(c => c.row === STRUCT.loadRow)?.foot;
+    $('loadStats').innerHTML = statHTML([
+      ['Test load', STRUCT.loadKg + ' kg'], ['Most on row ' + STRUCT.loadRow, onFoot ? 'on the foot' : capHere.toFixed(1) + ' kg'], ['Weakest row', weakest ? `row ${weakest.row}: ${weakest.kg.toFixed(1)} kg` : '–'],
+      ['Self-weight', kg(A.Wself).toFixed(0) + ' kg'], ['Thickness', STRUCT.thick + ' mm'], ['Safety factor now', res.gsf.toFixed(2)],
+    ]);
+    const v = $('loadVerdict');
+    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> at ${STRUCT.thick} mm (it needs ${self.tMinMM.toFixed(1)} mm), so by limit analysis it has no spare capacity for extra load. Increase the thickness / layers on the left to see the load it could carry.`; }
+    else if (onFoot) { v.className = 'verdict good'; v.innerHTML = `<b>Row ${STRUCT.loadRow} sits on the foot</b> – a load there goes straight into the floor and does not bend the arch. Put the test load on a row higher up.`; }
+    else if (res.safe) { v.className = 'verdict ' + (STRUCT.loadKg <= capHere / 2 ? 'good' : 'warn'); v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is carried</b> – a line of thrust still fits (yellow). It would collapse at about <b>${capHere.toFixed(1)} kg</b> there${STRUCT.loadKg > capHere / 2 ? '; that is less than a safety factor of 2 – keep loads smaller' : ''}.`; }
+    else { v.className = 'verdict bad'; v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is too much</b> – no line of thrust fits any more (the red line leaves the tiles), so a hinge mechanism would form. Limit there: about <b>${capHere.toFixed(1)} kg</b>.`; }
+    drawNetwork(res.best || res.crit, res.safe ? 0xffd60a : 0xff4b3e);
+  }
+}
+$('capCanvas').onclick = e => {
+  if (!capCache?.length) return;
+  const r = $('capCanvas').getBoundingClientRect(), bw = (r.width - 50) / capCache.length, i = Math.floor((e.clientX - r.left - 40) / bw);
+  if (capCache[i]) { STRUCT.loadRow = capCache[i].row; fillStruct(); localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); structure(); }
+};
+new ResizeObserver(() => { if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('aside.right'));
+
+// left strip: remember which sections are open
+const OPEN = JSON.parse(localStorage.getItem('vaultAR.desk.open') || '{}');
+document.querySelectorAll('details[data-sec]').forEach(d => {
+  if (d.dataset.sec in OPEN) d.open = OPEN[d.dataset.sec];
+  d.ontoggle = () => { OPEN[d.dataset.sec] = d.open; localStorage.setItem('vaultAR.desk.open', JSON.stringify(OPEN)); };
+});
 function renderDetail() {
   const r = results.find(x => x.tile === selected);
   $('detailEmpty').style.display = r ? 'none' : ''; $('detailBody').style.display = r ? '' : 'none';
@@ -260,19 +405,20 @@ function renderState() {
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';
   $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + (hs.tts === 'laptop' ? 'natural (from this laptop)' : hs.tts === 'none' ? 'waiting for the natural voice on this laptop' : hs.tts) : '') + (hs.claudeModel ? ' · model: ' + (MODELS[hs.claudeModel]?.label.split(' –')[0] || hs.claudeModel) : '') + (hs.claudeModel === 'opus' && hs.claudeFast === false ? ' · fast mode not available on this key' : '') + (hs.music ? ' · music ' + hs.music : '') + (hs.ttsError ? ' · last voice problem: ' + hs.ttsError : '') : 'Headset: not connected';
-  $('sVoice').textContent = on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–';
+  $('sVoice').textContent = 'Voice: ' + (on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–');
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';
   $('allBtn').textContent = on && hs.showAll ? 'Hide later rows' : 'Show all rows';
   $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
-  $('scaleBtn').textContent = 'Scale 1:' + (on ? hs.scale : 1);
+  if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
+  $('sHeight').textContent = on && hs.height != null ? (hs.height > 0 ? '+' : '') + hs.height + ' mm' : on ? 'update the Quest page' : '–';
   const row = hs?.row ?? localRow;
   $('rowLabel').textContent = `Row ${row} / ${data.rows}`;
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
 }
-function refreshAll() { renderTable(); renderDetail(); colorTiles(); }
+function refreshAll() { renderTable(); renderDetail(); colorTiles(); renderMap(); }
 
 document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => send({ type: 'act', id: b.dataset.act }));
 document.querySelectorAll('[data-act2]').forEach(b => b.onclick = () => send({ type: b.dataset.act2 }));
@@ -281,6 +427,8 @@ document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
   send({ type: 'nudge', dx: sx * st, dz: sy * st });
 });
 document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => send({ type: 'nudge', rot: +b.dataset.rot * +$('rstep').value }));
+document.querySelectorAll('[data-hgt]').forEach(b => b.onclick = () => send({ type: 'nudge', dy: +b.dataset.hgt * +$('step').value }));
+$('scalePick').onchange = () => send({ type: 'setScale', scale: +$('scalePick').value });
 const setRow = r => { r = Math.max(1, Math.min(data.rows, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
 $('rowPrev').onclick = () => setRow((hs?.row ?? localRow) - 1);
 $('rowNext').onclick = () => setRow((hs?.row ?? localRow) + 1);
@@ -321,5 +469,5 @@ $('clearAll').onclick = () => {
 let toastT = null;
 function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
 
-fillSettings(); renderState(); refreshAll();
-window.__desk = { data, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+fillSettings(); renderState(); show(shown);
+window.__desk = { data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

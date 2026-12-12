@@ -13,7 +13,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
   header { height: 54px; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  header .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #3d8bfd, #2ee66b); display: grid; place-items: center; font-weight: 800; color: #0b0e12; }
+  header .logo { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
   header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
   header .sub { color: var(--mute); font-size: 12.5px; }
   header .spacer { flex: 1; }
@@ -21,13 +21,21 @@
   .pill.on { background: rgba(46, 230, 107, .14); color: var(--ok); }
   .pill.warn { background: rgba(255, 176, 32, .14); color: var(--check); }
   .pill.bad { background: rgba(255, 75, 62, .14); color: var(--fix); }
-  main { display: grid; grid-template-columns: 320px 1fr 400px; height: calc(100% - 54px); }
-  aside { overflow: auto; padding: 12px; background: var(--panel); }
+  /* left strip | vault | right strip */
+  main { display: grid; grid-template-columns: 340px minmax(0, 1fr) 450px; grid-template-rows: minmax(0, 1fr); height: calc(100% - 54px); }
+  aside { overflow: auto; padding: 12px; background: var(--panel); min-height: 0; }
   aside.left { border-right: 1px solid var(--line); } aside.right { border-left: 1px solid var(--line); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--mute); margin: 0 0 10px; font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; margin-bottom: 10px; }
+  details.card > summary { list-style: none; cursor: pointer; padding: 11px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--mute); font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: '▸'; font-size: 11px; transition: transform .15s; }
+  details.card[open] > summary::before { transform: rotate(90deg); }
+  details.card[open] > summary { padding-bottom: 8px; }
+  details.card > .body { padding-bottom: 12px; }
+  summary .tag { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .card h3 { font-size: 12.5px; margin: 12px 0 6px; color: #c9d1da; font-weight: 600; }
   .code { font: 700 30px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 4px; margin: 4px 0 8px; }
-  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; }
   .kv b { font-weight: 600; } .kv span { color: var(--mute); }
   .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   button { background: #2a323b; color: var(--text); border: 1px solid #3a444f; border-radius: 7px; padding: 7px 11px; font: inherit; cursor: pointer; }
@@ -36,25 +44,50 @@
   button.primary:hover:not(:disabled) { background: #5a9cff; }
   button.danger { color: #ffb4ad; }
   button:disabled { opacity: .4; cursor: default; }
-  .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; justify-content: center; margin: 8px 0; }
+  button.wide { flex: 1 1 100%; text-align: left; }
+  .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; justify-content: center; margin: 8px 0 2px; }
   .pad button { padding: 8px 0; }
-  select, input[type=number] { background: #11151a; color: var(--text); border: 1px solid #3a444f; border-radius: 6px; padding: 5px 6px; font: inherit; width: 100%; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  select, input[type=number], input[type=text], input[type=password], input:not([type]) { background: #11151a; color: var(--text); border: 1px solid #3a444f; border-radius: 6px; padding: 5px 6px; font: inherit; width: 100%; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
   label.f { font-size: 12px; color: var(--mute); display: block; }
   .msg { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 13px; margin-top: 8px; min-height: 38px; }
-  #view { position: relative; overflow: hidden; }
+  .hint { font-size: 12px; color: var(--mute); margin-top: 6px; }
+  .row { display: flex; align-items: center; gap: 8px; } .row > * { flex: 1; }
+  .big { font: 650 18px/1.2 "Segoe UI"; }
+  /* analysis picker */
+  .alist { display: grid; gap: 6px; }
+  .alist button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; }
+  .alist button i { width: 22px; height: 22px; border-radius: 6px; flex: none; }
+  .alist button small { display: block; color: var(--mute); font-size: 11.5px; line-height: 1.3; }
+  .alist button.sel { border-color: var(--accent); background: #22344a; }
+  /* centre */
+  #view { position: relative; overflow: hidden; min-width: 0; }
   #view canvas { display: block; }
   #legend3d { position: absolute; left: 12px; bottom: 12px; background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
   #legend3d i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
   #rowbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
             background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
   #rowbar b { min-width: 86px; text-align: center; }
+  #viewTools { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+  #viewTools button { background: rgba(15, 18, 22, .85); padding: 5px 9px; font-size: 12.5px; }
+  #viewTools button.on { border-color: var(--accent); color: #9cc3ff; }
+  #mapBadge { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; display: none; }
+  /* right strip */
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; position: sticky; top: -12px; background: var(--panel); padding: 12px 0 8px; margin-top: -12px; z-index: 2; }
+  .tabs button { padding: 4px 9px; font-size: 12.5px; border-radius: 999px; }
+  .tabs button.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pane { display: none; } .pane.sel { display: block; }
+  .pane > .card { padding: 12px; }
+  .pane h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  canvas.map { width: 100%; display: block; border-radius: 8px; background: #12161b; border: 1px solid var(--line); margin-top: 8px; cursor: crosshair; }
   .badge { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 12px; }
   .badge.OK { background: rgba(46, 230, 107, .16); color: var(--ok); } .badge.CHECK { background: rgba(255, 176, 32, .16); color: var(--check); }
   .badge.FIX { background: rgba(255, 75, 62, .16); color: var(--fix); }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
   .stat { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
-  .stat span { display: block; font-size: 11px; color: var(--mute); } .stat b { font-size: 15px; }
+  .stat span { display: block; font-size: 11px; color: var(--mute); } .stat b { font-size: 14.5px; }
+  .verdict { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: #12161b; border-left: 3px solid var(--accent); font-size: 13px; }
+  .verdict.good { border-left-color: var(--ok); } .verdict.bad { border-left-color: var(--fix); } .verdict.warn { border-left-color: var(--check); }
   #heat { width: 100%; border-radius: 8px; background: #12161b; border: 1px solid var(--line); margin-top: 10px; }
   .advice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #12161b; border-left: 3px solid var(--accent); }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -64,12 +97,12 @@
   .tablewrap { max-height: 260px; overflow: auto; }
   .empty { color: var(--mute); font-size: 13px; padding: 10px 0; }
   .x { background: none; border: none; color: var(--mute); padding: 0 4px; } .x:hover { color: var(--fix); background: none; }
-  #toast { position: fixed; right: 18px; bottom: 18px; background: #1f2a36; border: 1px solid #355070; padding: 10px 14px; border-radius: 10px; max-width: 420px; display: none; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
-  .hint { font-size: 12px; color: var(--mute); margin-top: 6px; }
-  @media (max-width: 1250px) { main { grid-template-columns: 280px 1fr 350px; } }
-  @media (max-width: 980px) {
+  #toast { position: fixed; right: 18px; bottom: 18px; background: #1f2a36; border: 1px solid #355070; padding: 10px 14px; border-radius: 10px; max-width: 420px; display: none; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 10; }
+  details.more { margin-top: 8px; font-size: 12.5px; color: var(--mute); } details.more summary { cursor: pointer; }
+  @media (max-width: 1400px) { main { grid-template-columns: 300px minmax(0, 1fr) 400px; } }
+  @media (max-width: 1050px) {
     html, body { overflow: auto; } header { flex-wrap: wrap; height: auto; padding: 8px 12px; }
-    main { display: block; height: auto; } #view { height: 55vh; } aside { overflow: visible; }
+    main { display: block; height: auto; } #view { height: 60vh; } aside { overflow: visible; }
   }
 </style>
 <script type="importmap">
@@ -81,7 +114,7 @@
 </head>
 <body>
 <header>
-  <div class="logo">CV</div>
+  <img class="logo" src="icon-192.png?v=2" alt="">
   <div><h1>Catalan Vault AR</h1><div class="sub">1800 × 1190 × 1200 mm · 92 tiles · laptop control</div></div>
   <div class="spacer"></div>
   <span class="pill" id="linkPill">starting…</span>
@@ -89,129 +122,229 @@
   <span class="pill" id="lockPill">placement: –</span>
 </header>
 <main>
+  <!-- ================= LEFT STRIP: controls and analyses ================= -->
   <aside class="left">
-    <div class="card">
-      <h2>Headset link</h2>
-      <div>Code for the Quest page</div>
-      <div class="code" id="code">------</div>
-      <div class="hint">On the Quest, open the AR page, type this code in <b>Laptop code</b> and press <b>Connect</b>. It reconnects by itself next time.</div>
-      <div class="btns"><button id="newCode">New code</button></div>
-    </div>
+    <details class="card" data-sec="link" open>
+      <summary>Headset link <span class="tag pill" id="linkTag">–</span></summary>
+      <div class="body">
+        <div>Code for the Quest page</div>
+        <div class="code" id="code">------</div>
+        <div class="hint">On the Quest, open the AR page, type this code in <b>Laptop code</b> and press <b>Connect</b>. It reconnects by itself next time.</div>
+        <div class="btns"><button id="newCode">New code</button></div>
+      </div>
+    </details>
 
-    <div class="card">
-      <h2>Placement</h2>
-      <div class="kv">
-        <b>In AR</b><span id="sXR">–</span>
-        <b>Aligned</b><span id="sAligned">–</span>
-        <b>Anchors</b><span id="sAnchors">–</span>
-        <b>Fit error</b><span id="sRes">–</span>
-        <b>Mode</b><span id="sMode">–</span>
-        <b>Voice</b><span id="sVoice">–</span>
-      </div>
-      <div class="msg" id="sMsg">Waiting for the headset…</div>
-      <div class="btns">
-        <button class="primary r" data-act="align">Align A·B·C·D</button>
-        <button class="r" id="lockBtn" data-act="lock">Lock</button>
-        <button class="r" data-act="tip">Calibrate tip</button>
-        <button class="r" data-act="cancel">Cancel</button>
-      </div>
-      <div style="margin-top:10px" class="grid2">
-        <div><label class="f">Nudge step</label><select id="step"><option>1</option><option selected>5</option><option>10</option></select></div>
-        <div><label class="f">Rotate step</label><select id="rstep"><option>0.1</option><option selected>0.5</option><option>1</option></select></div>
-      </div>
-      <div class="pad">
-        <button class="r" data-rot="1" title="rotate anticlockwise">⟲</button><button class="r" data-nudge="0,-1" title="toward the B–D side (+Y)">▲</button><button class="r" data-rot="-1" title="rotate clockwise">⟳</button>
-        <button class="r" data-nudge="-1,0" title="toward the A–B foot (−X)">◀</button><button class="r" data-act2="resetNudge" title="reset nudges">⌂</button><button class="r" data-nudge="1,0" title="toward the C–D foot (+X)">▶</button>
-        <span></span><button class="r" data-nudge="0,1" title="toward the A–C side (−Y)">▼</button><span></span>
-      </div>
-      <div class="hint">▲▼ across the width (Y), ◀▶ along the span (X), in mm. Disabled while locked.</div>
-    </div>
+    <details class="card" data-sec="place" open>
+      <summary>Placement in the room</summary>
+      <div class="body">
+        <div class="kv">
+          <b>In AR</b><span id="sXR">–</span>
+          <b>Aligned</b><span id="sAligned">–</span>
+          <b>Anchors</b><span id="sAnchors">–</span>
+          <b>Fit error</b><span id="sRes">–</span>
+          <b>Mode</b><span id="sMode">–</span>
+        </div>
+        <div class="msg" id="sMsg">Waiting for the headset…</div>
 
-    <div class="card">
-      <h2>Build</h2>
-      <div class="btns">
-        <button class="primary r" data-act="measure">Check tile</button>
-        <button class="r" data-act="all" id="allBtn">Show all rows</button>
-        <button class="r" data-act="labels" id="labelsBtn">Labels</button>
-        <button class="r" data-act="grid" id="gridBtn">Floor grid</button>
-        <button class="r" data-act="scale" id="scaleBtn">Scale 1:1</button>
-      </div>
-    </div>
+        <h3>1 · Put the vault on the floor</h3>
+        <div class="btns">
+          <button class="r wide primary" data-act="auto" title="Puts the vault on the floor 1.8 m in front of where you are looking, so you see the arch from the side.">⚡ Automatic – in front of me</button>
+          <button class="r wide" data-act="place" title="Touch the floor with the right controller and pull the trigger: the middle of the vault goes there, facing you.">☝ Touch the floor where it goes</button>
+          <button class="r wide" data-act="align" title="Most accurate: touch the 4 taped marks A, B, C, D on the floor, in that order.">✚ Align to the 4 taped marks A·B·C·D</button>
+        </div>
 
-    <div class="card">
-      <h2>Claude in the headset</h2>
-      <label class="f">Claude API key (stays on this laptop and the headset)</label>
-      <input type="password" id="claudeKey" placeholder="sk-ant-…" style="width:100%;box-sizing:border-box">
-      <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
-      <div class="hint" id="claudeInfo">Headset: –</div>
-      <label class="f" style="margin-top:8px">Claude model (speed vs depth)<select id="modelPick"></select></label>
-      <label class="f" style="margin-top:8px"><input type="checkbox" id="naturalOn" style="width:auto;margin-right:6px">Natural voice for the headset (made on this laptop)</label>
-      <div class="btns" style="margin-top:2px"><select id="voicePick" style="flex:1"></select><button id="voiceTest">Test in headset</button></div>
-      <div class="hint" id="voiceInfo">Natural voice: –</div>
-      <label class="f" style="margin-top:8px">Ask from here (answer is spoken in the headset)</label>
-      <div class="btns" style="margin-top:2px"><input id="askText" placeholder="e.g. how should I align the first tile?" style="flex:1"><button id="askBtn">Ask</button></div>
-      <div id="chatLog" class="hint" style="max-height:220px;overflow:auto"></div>
-    </div>
+        <h3>2 · Floor level and height</h3>
+        <div class="row"><div><span class="hint" style="margin:0">Height above the floor</span><div class="big" id="sHeight">–</div></div>
+          <div class="grid3" style="flex:1.4"><button class="r" data-hgt="1" title="raise">▲</button><button class="r" data-hgt="-1" title="lower">▼</button><button class="r" data-act2="resetHeight" title="back on the floor">0</button></div></div>
+        <div class="btns"><button class="r wide" data-act="floor" title="Touch the real floor with the controller tip: the vault's base is set exactly to that level.">⬇ Touch the floor to set the level</button></div>
 
-    <div class="card">
-      <h2>Settings</h2>
-      <div class="grid2">
-        <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
-        <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
-        <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="okDeg" step="0.1"></div>
-        <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="warnDeg" step="0.1"></div>
-        <div><label class="f">Point-cloud spacing (mm)</label><input type="number" id="cloudMM" step="1" min="2"></div>
-        <div><label class="f">Max hand jitter (mm)</label><input type="number" id="holdMM" step="0.5"></div>
-        <div><label class="f">Frames averaged per touch</label><input type="number" id="captureFrames" step="1" min="5"></div>
+        <h3>3 · Scale</h3>
+        <select id="scalePick" class="r"><option value="1">1:1 – real size (for building and checking)</option><option value="2">1:2 – preview</option><option value="5">1:5 – preview</option><option value="10">1:10 – table-top model</option></select>
+
+        <h3>4 · Fine move and turn</h3>
+        <div class="grid2">
+          <div><label class="f">Move / height step (mm)</label><select id="step"><option>1</option><option selected>5</option><option>10</option><option>50</option></select></div>
+          <div><label class="f">Turn step (°)</label><select id="rstep"><option>0.1</option><option selected>0.5</option><option>1</option><option>5</option></select></div>
+        </div>
+        <div class="pad">
+          <button class="r" data-rot="1" title="turn anticlockwise">⟲</button><button class="r" data-nudge="0,-1" title="toward the B–D side (+Y)">▲</button><button class="r" data-rot="-1" title="turn clockwise">⟳</button>
+          <button class="r" data-nudge="-1,0" title="toward the A–B foot (−X)">◀</button><button class="r" data-act2="resetNudge" title="undo all moves, turns and height">⌂</button><button class="r" data-nudge="1,0" title="toward the C–D foot (+X)">▶</button>
+          <span></span><button class="r" data-nudge="0,1" title="toward the A–C side (−Y)">▼</button><span></span>
+        </div>
+        <div class="btns">
+          <button class="r" id="lockBtn" data-act="lock">Lock</button>
+          <button class="r" data-act="grid" id="gridBtn">Floor grid</button>
+          <button class="r" data-act="tip">Calibrate tip</button>
+          <button class="r" data-act="cancel">Cancel</button>
+        </div>
+        <div class="hint">Moving, turning and height are disabled while locked. Checks only work at 1:1.</div>
       </div>
-      <div class="btns"><button class="primary" id="saveSettings">Save &amp; send to headset</button></div>
-      <div class="hint" id="tipInfo"></div>
-    </div>
+    </details>
+
+    <details class="card" data-sec="analysis" open>
+      <summary>Analysis – shown on the right</summary>
+      <div class="body">
+        <div class="alist" id="alist">
+          <button data-show="status"><i style="background:linear-gradient(135deg,#2ee66b 50%,#ff4b3e 50%)"></i><span>Deviation map<small>OK / CHECK / FIX for every laid tile</small></span></button>
+          <button data-show="heat"><i style="background:linear-gradient(90deg,#2ee66b,#ffd60a,#ff8c00,#ff3b30)"></i><span>Heat map<small>deviation of every measured point</small></span></button>
+          <button data-show="colour"><i style="background:linear-gradient(90deg,#2563eb,#eceff3,#dc2626)"></i><span>Colour map<small>above (red) or below (blue) the design</small></span></button>
+          <button data-show="magnitude"><i style="background:#3a4552;display:grid;place-items:center;color:#ffd60a;font-style:normal">➚</i><span>Magnitude map<small>how far and which way each tile moved</small></span></button>
+          <button data-show="tna"><i style="background:#3a4552;display:grid;place-items:center;color:#ffd60a;font-style:normal">⌒</i><span>Thrust network (TNA)<small>lines of thrust, force diagram, safety</small></span></button>
+          <button data-show="load"><i style="background:#3a4552;display:grid;place-items:center;color:#ffb020;font-style:normal">⤓</i><span>Load analysis<small>how much load the vault can carry</small></span></button>
+          <button data-show="tile"><i style="background:#3a4552;display:grid;place-items:center;color:#9cc3ff;font-style:normal">▦</i><span>Tile check<small>one tile in detail + list of all checks</small></span></button>
+        </div>
+        <h3>Structure</h3>
+        <div class="grid2">
+          <div><label class="f">Layers of tiles</label><select id="layers"><option value="1">1 layer</option><option value="2">2 layers</option><option value="3">3 layers</option><option value="0">other thickness…</option></select></div>
+          <div><label class="f">Total thickness (mm)</label><input type="number" id="thick" step="1" min="5"></div>
+          <div><label class="f">Density (kg/m³)</label><input type="number" id="density" step="50" min="500"></div>
+          <div><label class="f">Test load on row</label><select id="loadRow"></select></div>
+          <div><label class="f">Test load (kg, across the width)</label><input type="number" id="loadKg" step="1" min="0"></div>
+        </div>
+        <div class="hint">The thrust network and load analysis update when you change these.</div>
+      </div>
+    </details>
+
+    <details class="card" data-sec="build">
+      <summary>Building</summary>
+      <div class="body">
+        <div class="btns">
+          <button class="primary r" data-act="measure">Check tile</button>
+          <button class="r" data-act="all" id="allBtn">Show all rows</button>
+          <button class="r" data-act="labels" id="labelsBtn">Labels</button>
+        </div>
+        <div class="hint">Check tile: in the headset, touch 3 top corners of the tile you laid. The result appears in the maps.</div>
+      </div>
+    </details>
+
+    <details class="card" data-sec="claude">
+      <summary>Claude in the headset</summary>
+      <div class="body">
+        <label class="f">Claude API key (stays on this laptop and the headset)</label>
+        <input type="password" id="claudeKey" placeholder="sk-ant-…">
+        <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
+        <div class="hint" id="claudeInfo">Headset: –</div>
+        <label class="f" style="margin-top:8px">Claude model (speed vs depth)<select id="modelPick"></select></label>
+        <label class="f" style="margin-top:8px"><input type="checkbox" id="naturalOn" style="width:auto;margin-right:6px">Natural voice for the headset (made on this laptop)</label>
+        <div class="btns" style="margin-top:2px"><select id="voicePick" style="flex:1"></select><button id="voiceTest">Test in headset</button></div>
+        <div class="hint" id="voiceInfo">Natural voice: –</div>
+        <div class="hint" id="sVoice">Voice: –</div>
+        <label class="f" style="margin-top:8px">Ask from here (answer is spoken in the headset)</label>
+        <div class="btns" style="margin-top:2px"><input id="askText" placeholder="e.g. how should I align the first tile?" style="flex:1"><button id="askBtn">Ask</button></div>
+        <div id="chatLog" class="hint" style="max-height:220px;overflow:auto"></div>
+      </div>
+    </details>
+
+    <details class="card" data-sec="settings">
+      <summary>Settings</summary>
+      <div class="body">
+        <div class="grid2">
+          <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
+          <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
+          <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="okDeg" step="0.1"></div>
+          <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="warnDeg" step="0.1"></div>
+          <div><label class="f">Point-cloud spacing (mm)</label><input type="number" id="cloudMM" step="1" min="2"></div>
+          <div><label class="f">Max hand jitter (mm)</label><input type="number" id="holdMM" step="0.5"></div>
+          <div><label class="f">Frames averaged per touch</label><input type="number" id="captureFrames" step="1" min="5"></div>
+        </div>
+        <div class="btns"><button class="primary" id="saveSettings">Save &amp; send to headset</button></div>
+        <div class="hint" id="tipInfo"></div>
+      </div>
+    </details>
   </aside>
 
+  <!-- ================= CENTRE: the vault ================= -->
   <section id="view">
     <div id="rowbar"><button id="rowPrev">◀</button><b id="rowLabel">Row 1 / 12</b><button id="rowNext">▶</button></div>
+    <div id="viewTools"><button id="viewReset" title="back to the starting view">⌂ View</button><button id="viewSide" title="look at the arch from the side">Side</button><button id="viewTop" title="look from above">Top</button><button id="viewMap" class="on" title="colour the 3D tiles with the map shown on the right">Colour tiles</button></div>
+    <div id="mapBadge"></div>
     <div id="legend3d">Status<i style="background:#2ee66b"></i>OK<i style="background:#ffb020"></i>CHECK<i style="background:#ff4b3e"></i>FIX<i style="background:#3d8bfd"></i>current row<i style="background:#6b7580"></i>not checked</div>
   </section>
 
+  <!-- ================= RIGHT STRIP: maps and results ================= -->
   <aside class="right">
-    <div class="card" id="detail">
-      <h2>Tile check</h2>
-      <div class="empty" id="detailEmpty">No check selected. Click a tile in the 3D view or a row in the list.</div>
-      <div id="detailBody" style="display:none">
-        <div style="display:flex;align-items:center;gap:10px"><b style="font-size:18px" id="dTile"></b><span class="badge" id="dStatus"></span><span class="hint" id="dTime" style="margin:0 0 0 auto"></span></div>
-        <canvas id="heat" width="740" height="420"></canvas>
-        <div class="stats">
-          <div class="stat"><span>ΔX span</span><b id="dX"></b></div>
-          <div class="stat"><span>ΔY width</span><b id="dY"></b></div>
-          <div class="stat"><span>ΔZ height</span><b id="dZ"></b></div>
-          <div class="stat"><span>Angle design</span><b id="aD"></b></div>
-          <div class="stat"><span>Angle laid</span><b id="aM"></b></div>
-          <div class="stat"><span>Δ angle / twist</span><b id="aDelta"></b></div>
-          <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
-          <div class="stat"><span>RMS all points</span><b id="dRms"></b></div>
-          <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
-        </div>
-        <div class="advice" id="dAdvice"></div>
+    <div class="tabs" id="tabs">
+      <button data-show="status">Deviation</button><button data-show="heat">Heat</button><button data-show="colour">Colour</button><button data-show="magnitude">Magnitude</button>
+      <button data-show="tna">Thrust network</button><button data-show="load">Load</button><button data-show="tile">Tile check</button>
+    </div>
+
+    <div class="pane" data-pane="map">
+      <div class="card">
+        <h2 id="mapTitle">Deviation map</h2>
+        <div class="hint" id="mapWhat" style="margin:0"></div>
+        <canvas class="map" id="mapCanvas"></canvas>
+        <div class="hint" id="mapHover">The vault surface unrolled flat: left = A–B foot, right = C–D foot, crown in the middle. Click a tile to see it.</div>
+        <div class="stats" id="mapStats"></div>
+        <div class="verdict" id="mapVerdict"></div>
       </div>
     </div>
-    <div class="card">
-      <h2>All checks (<span id="nChecks">0</span>)</h2>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Tile</th><th>Status</th><th>max</th><th>Δ°</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th></th></tr></thead>
-        <tbody id="tbody"></tbody>
-      </table></div>
-      <div class="btns">
-        <button class="primary" id="exportJson">Export for Rhino</button>
-        <button id="exportCsv">CSV</button>
-        <button id="importJson">Import…</button>
-        <button class="danger" id="clearAll">Clear all</button>
-        <input type="file" id="file" accept=".json" hidden>
+
+    <div class="pane" data-pane="tna">
+      <div class="card">
+        <h2>Thrust network analysis</h2>
+        <div class="hint" style="margin:0">The vault is a barrel: the same arch repeats across the 1.19 m width, so its thrust network is a set of parallel arches (shown in 3D). Each arch is checked with limit analysis: masonry is safe while a line of thrust fits inside the tiles.</div>
+        <canvas class="map" id="tnaCanvas" style="cursor:default"></canvas>
+        <canvas class="map" id="forceCanvas" style="cursor:default"></canvas>
+        <div class="stats" id="tnaStats"></div>
+        <div class="verdict" id="tnaVerdict"></div>
+        <details class="more"><summary>How this is calculated</summary>
+          <p>Self-weight = density × thickness × arch length, per 1 m strip, applied along the centre line (80 segments). For each horizontal thrust H and left vertical reaction V the line of thrust is found joint by joint (moment ÷ force across the joint). The vault is <b>safe</b> if some line stays inside the thickness everywhere and every joint is in compression (no tension, no sliding, stone does not crush – Heyman's assumptions).</p>
+          <p><b>Geometric safety factor</b> = actual thickness ÷ the smallest thickness that can still contain a line of thrust. 1 = just stands, 2 or more is usually wanted for real masonry. Real tile vaults also get some help from the plaster/mortar bond, which this method ignores (it is on the safe side).</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="load">
+      <div class="card">
+        <h2>Load analysis</h2>
+        <div class="hint" style="margin:0">How much load (a plank across the full width, on top of a row) the vault can carry before no line of thrust fits inside the tiles any more – the collapse load by limit analysis.</div>
+        <canvas class="map" id="capCanvas" style="cursor:pointer"></canvas>
+        <canvas class="map" id="loadCanvas" style="cursor:default"></canvas>
+        <div class="stats" id="loadStats"></div>
+        <div class="verdict" id="loadVerdict"></div>
+        <div class="hint">Click a bar to put the test load on that row. Change the load, thickness and density in the left strip.</div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="tile">
+      <div class="card" id="detail">
+        <h2>Tile check</h2>
+        <div class="empty" id="detailEmpty">No check selected. Click a tile in the 3D view, on a map or in the list.</div>
+        <div id="detailBody" style="display:none">
+          <div style="display:flex;align-items:center;gap:10px"><b style="font-size:18px" id="dTile"></b><span class="badge" id="dStatus"></span><span class="hint" id="dTime" style="margin:0 0 0 auto"></span></div>
+          <canvas id="heat" width="740" height="420"></canvas>
+          <div class="stats">
+            <div class="stat"><span>ΔX span</span><b id="dX"></b></div>
+            <div class="stat"><span>ΔY width</span><b id="dY"></b></div>
+            <div class="stat"><span>ΔZ height</span><b id="dZ"></b></div>
+            <div class="stat"><span>Angle design</span><b id="aD"></b></div>
+            <div class="stat"><span>Angle laid</span><b id="aM"></b></div>
+            <div class="stat"><span>Δ angle / twist</span><b id="aDelta"></b></div>
+            <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
+            <div class="stat"><span>RMS all points</span><b id="dRms"></b></div>
+            <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
+          </div>
+          <div class="advice" id="dAdvice"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>All checks (<span id="nChecks">0</span>)</h2>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Tile</th><th>Status</th><th>max</th><th>Δ°</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th></th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table></div>
+        <div class="btns">
+          <button class="primary" id="exportJson">Export for Rhino</button>
+          <button id="exportCsv">CSV</button>
+          <button id="importJson">Import…</button>
+          <button class="danger" id="clearAll">Clear all</button>
+          <input type="file" id="file" accept=".json" hidden>
+        </div>
       </div>
     </div>
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=10"></script>
+<script type="module" src="control.js?v=20"></script>
 </body>
 </html>
