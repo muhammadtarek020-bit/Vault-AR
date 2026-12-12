@@ -8,7 +8,7 @@ const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-sm
 const WAKE = ['oculus', 'hey vault', 'vault'];
 const COMMANDS = {
   'check the tile': 'check', 'check tile': 'check', 'check': 'check',
-  'mark': 'mark',
+  'mark': 'mark', 'finish': 'finish', 'drift check': 'drift', 'check drift': 'drift',
   'next row': 'rowNext', 'previous row': 'rowPrev',
   'lock': 'lock', 'unlock': 'unlock',
   'show all rows': 'showAll', 'show all': 'showAll', 'hide rows': 'hideRows',
@@ -161,7 +161,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
       if (woke && !t) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
       const id = COMMANDS[t];
       // "mark" is always accepted while aligning/checking; other commands need the wake word first
-      if (id && (woke || awake || id === 'mark')) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; onCommand(id); return; }
+      if (id && (woke || awake || id === 'mark' || id === 'finish')) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; onCommand(id); return; }
       if (t && (woke || awake)) question();
       return;
     }

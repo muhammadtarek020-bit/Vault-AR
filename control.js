@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
-  checksJSON, checksCSV, download } from './core.js?v=3';
+  checksJSON, checksCSV, download } from './core.js?v=4';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=10';
 import * as AN from './analysis.js?v=2';
@@ -46,6 +46,7 @@ try {
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'tts') lv?.request(m);
+      if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.quick ? ' (quick placement – shows the placement, not only drift)' : d.mm > 5 ? ' – <b>align A·B·C·D again</b>' : ' – tracking is holding'}.`); }
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
@@ -283,7 +284,7 @@ function renderMap() {
     : [['Tiles checked', st.checked], ['Mean displacement', st.meanMag], ['Largest', st.maxMag]];
   $('mapStats').innerHTML = cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   const v = $('mapVerdict');
-  if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch 3 top corners of a laid tile – it appears here in colour.'; }
+  if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch the 4 top corners of a laid tile – it appears here in colour.'; }
   else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `<b>${st.FIX} tile${st.FIX > 1 ? 's need' : ' needs'} fixing</b> – click one to see what to do.`; }
   else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `<b>${st.CHECK} tile${st.CHECK > 1 ? 's are' : ' is'} close to the limit</b>, the rest are within tolerance.`; }
   else { v.className = 'verdict good'; v.innerHTML = '<b>All checked tiles are within tolerance.</b>'; }
@@ -410,7 +411,14 @@ function renderDetail() {
   $('aD').textContent = r.angleDesign.toFixed(1) + '°'; $('aM').textContent = r.angleMeasured.toFixed(1) + '°';
   $('aDelta').textContent = `${fmt(r.dAngle)}° / ${fmt(r.dTwist)}°`;
   $('dMax').textContent = r.maxMM + ' mm'; $('dRms').textContent = r.rmsMM + ' mm';
-  $('dTouch').textContent = (r.touchMM <= 4 ? 'good ' : 'poor ') + '±' + r.touchMM + ' mm';
+  $('dTouch').textContent = (r.touchMM <= 4 ? 'good ' : 'poor ') + '±' + r.touchMM + ' mm' + (r.badTouch ? ' – a touch slipped ' + r.slipMM + ' mm' : '');
+  $('dUnc').textContent = r.uncMM != null ? `±${r.uncMM} mm${r.sure === false ? ' – borderline' : ''}` : '– (older check)';
+  $('dUnc').style.color = r.sure === false ? 'var(--check)' : '';
+  $('dWarp').textContent = r.warpMM != null ? fmt(r.warpMM) + ' mm' : (r.nCorners === 3 ? 'only 3 corners' : '–');
+  $('dPlaced').textContent = r.placed === 'quick' ? 'quick placement ⚠' : r.placed === 'marks' ? 'A·B·C·D marks' : '–';
+  $('dUncNote').innerHTML = r.uncParts ? 'Precision is made of: ' + Object.entries(r.uncParts).map(([k, v]) => `${k} ±${v}`).join(', ') + ' mm' +
+    (r.uncNotes?.length ? '. <b>' + r.uncNotes.join('; ') + '.</b>' : '.') +
+    (r.sure === false ? ' The result is within the precision of a tolerance limit, so it could be either side: measure again.' : '') : '';
   $('dAdvice').innerHTML = r.status === 'OK'
     ? `<b style="color:var(--ok)">No correction needed.</b> ${r.next ? 'Continue with <b>' + r.next + '</b>.' : ''}`
     : `<b style="color:${r.status === 'FIX' ? 'var(--fix)' : 'var(--check)'}">Fix:</b> ${r.advice}.<br><span class="hint">Worst point: ${r.where}.</span>`;
@@ -420,7 +428,7 @@ function renderTable() {
   $('nChecks').textContent = results.length;
   const rows = results.slice().sort((a, b) => a.row - b.row || a.col - b.col);
   $('tbody').innerHTML = rows.length ? rows.map(r => `<tr data-t="${r.tile}" class="${r.tile === selected ? 'sel' : ''}"><td>${r.tile}</td>` +
-    `<td><span class="badge ${r.status}">${r.status}</span></td><td>${r.maxMM}</td><td>${fmt(r.dAngle)}</td><td>${fmt(r.dx, 0)}</td><td>${fmt(r.dy, 0)}</td><td>${fmt(r.dz, 0)}</td>` +
+    `<td><span class="badge ${r.status}">${r.status}</span>${r.sure === false ? ' ?' : ''}</td><td>${r.maxMM}${r.uncMM != null ? ' ±' + r.uncMM : ''}</td><td>${fmt(r.dAngle)}</td><td>${fmt(r.dx, 0)}</td><td>${fmt(r.dy, 0)}</td><td>${fmt(r.dz, 0)}</td>` +
     `<td><button class="x" data-del="${r.id}" title="delete">✕</button></td></tr>`).join('')
     : '<tr><td colspan="8" class="empty">No tile checks yet.</td></tr>';
 }
@@ -437,6 +445,14 @@ function renderState() {
   $('lockPill').className = 'pill ' + (on ? (hs.locked ? 'on' : hs.aligned ? 'warn' : 'bad') : '');
   $('sXR').textContent = on ? (hs.inXR ? 'yes' : 'no – press Enter AR on the Quest') : '–';
   $('sAligned').textContent = on ? (hs.aligned ? (hs.locked ? 'yes, locked' : 'yes') : 'no') : '–';
+  {
+    const parts = [];
+    if (on && hs.aligned) parts.push(hs.alignErr == null ? 'quick placement – not for measuring' : `marks fit ±${hs.alignErr} mm`);
+    if (on && hs.tipRMS != null) parts.push(`tip ±${hs.tipRMS} mm`); else if (on) parts.push('tip not calibrated');
+    if (on && hs.drift) parts.push(`drift ${hs.drift.mm} mm (${Math.round((Date.now() - hs.drift.t) / 60000)} min ago)`);
+    $('sAcc').textContent = parts.length ? parts.join(' · ') : '–';
+    $('sAcc').style.color = on && hs.aligned && (hs.alignErr == null || (hs.drift && hs.drift.mm > 5)) ? 'var(--check)' : '';
+  }
   $('sAnchors').textContent = on ? `${hs.tracked} / ${hs.anchors || 4} tracked` : '–';
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';

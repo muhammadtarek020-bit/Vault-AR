@@ -3,7 +3,7 @@
 // three.js / WebXR axes: toV(x,y,z) = (x, z, -y).
 import * as THREE from 'three';
 
-export const VERSION = 'v3';
+export const VERSION = 'v4';
 export const toV = ([x, y, z]) => new THREE.Vector3(x, z, -y);
 export const toR = v => new THREE.Vector3(v.x, -v.z, v.y);
 export const UP = new THREE.Vector3(0, 1, 0);
@@ -193,10 +193,30 @@ export function heatColor(mm, s) {
 }
 
 const fmt = (v, d = 0) => (v >= 0 ? '+' : '') + v.toFixed(d);
-// pts: 3 or 4 touched TOP corners of a laid tile, Rhino metres (vault coordinates).
-export function evaluateCheck(data, pts, s, results = []) {
+// How sure is a measurement? Typical error (mm) from each source, combined as a root-sum-square.
+//   q: { touchMM: [per-touch hand spread], tipMM: tip calibration (null = not calibrated), alignMM: A·B·C·D fit error
+//        (null = quick placement), driftMM: last drift check (null = none) }
+export function uncertainty(fitMM, q = {}) {
+  const spreads = q.touchMM?.length ? q.touchMM : [1.5];
+  const parts = {
+    hand: Math.sqrt(spreads.reduce((a, v) => a + v * v, 0) / spreads.length),
+    corners: fitMM,
+    tip: q.tipMM ?? 3,
+    alignment: q.alignMM ?? 20,
+    drift: q.driftMM ?? 0,
+  };
+  const total = Math.sqrt(Object.values(parts).reduce((a, v) => a + v * v, 0));
+  const notes = [];
+  if (q.tipMM == null) notes.push('tip not calibrated (assumed ±3 mm)');
+  if (q.alignMM == null) notes.push('vault placed quickly, not on the A·B·C·D marks (assumed ±20 mm)');
+  if (q.driftMM == null) notes.push('no drift check yet');
+  return { total, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, +v.toFixed(1)])), notes };
+}
+
+// pts: 3 or 4 touched TOP corners of a laid tile, Rhino metres (vault coordinates). q: measurement quality (see uncertainty)
+export function evaluateCheck(data, pts, s, results = [], q = {}) {
   const id = identifyTile(data, pts);
-  if (!id || id.cost / pts.length > 0.12) return { error: 'No tile matched those corners. Touch 3 top corners of the tile you laid.' };
+  if (!id || id.cost / pts.length > 0.12) return { error: 'No tile matched those corners. Touch the top corners of the tile you laid.' };
   const t = id.tile, info = tileInfo(t);
   const P = id.map.map(i => info.c[i]);
   const { M, rms } = rigidFit(P, pts);
@@ -238,15 +258,43 @@ export function evaluateCheck(data, pts, s, results = []) {
     const highSide = (dTwist > 0) === (info.c[3].y > info.c[0].y) ? 'B–D' : 'A–C';
     fix.push(`lower the ${highSide} side by ${Math.abs(dTwist).toFixed(1)}°`);
   }
-  if (status !== 'OK' && !fix.length) fix.push(`worst point (${where}) is ${maxMM.toFixed(0)} mm off – rotate it into the guide`);
+  // 4th corner: per-corner residuals (a bad touch shows up) and warp (is the tile flat like the design?)
+  // residual of each touched corner after the fit: the part along the tile's face can only come from a touch that slipped
+  // (or a tile cut to a different size); the part across the face is warp (or a touch that pressed in / stopped short)
+  const corners = P.map((dp, k) => {
+    const d = pts[k].clone().sub(dp.clone().applyMatrix4(M)), dn = d.dot(nM);
+    return { corner: id.map[k], mm: +(d.length() * 1000).toFixed(1), inPlaneMM: +(Math.sqrt(Math.max(0, d.lengthSq() - dn * dn)) * 1000).toFixed(1) };
+  });
+  const slipMM = Math.max(...corners.map(c => c.inPlaneMM));
+  let warpMM = null;
+  if (pts.length === 4) {
+    const Q = []; id.map.forEach((ci, k) => { Q[ci] = pts[k]; });
+    const w = (A, n) => A[0].clone().add(A[2]).sub(A[1]).sub(A[3]).multiplyScalar(0.5).dot(n);
+    warpMM = +((w(Q, nM) - w(info.c, info.n)) * 1000).toFixed(1);
+  }
+  const badTouch = slipMM > 3;
+  let status2 = status;
+  if (warpMM != null && Math.abs(warpMM) > s.okMM) {
+    status2 = Math.abs(warpMM) > s.warnMM ? 'FIX' : (status === 'OK' ? 'CHECK' : status);
+    fix.push(`the tile is twisted: one diagonal sits ${Math.abs(warpMM).toFixed(0)} mm above the other (4th corner) – press it flat or use a flatter piece`);
+  }
+  if (status2 !== 'OK' && !fix.length) fix.push(`worst point (${where}) is ${maxMM.toFixed(0)} mm off – rotate it into the guide`);
 
-  const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile)); done.add(status === 'OK' ? t.name : '');
+  // how sure are we? compare the result with the uncertainty
+  const inPlaneRms = Math.sqrt(corners.reduce((a, c) => a + c.inPlaneMM ** 2, 0) / corners.length);   // across-the-face part is warp, already reported
+  const U = uncertainty(inPlaneRms, q), unc = U.total;
+  const eff = Math.max(maxMM, Math.abs(warpMM || 0));                // worst of position error and twist
+  const sure = status2 === 'OK' ? eff + unc <= s.okMM : status2 === 'FIX' ? eff - unc > s.warnMM : eff - unc > s.okMM && eff + unc <= s.warnMM;
+
+  const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile)); done.add(status2 === 'OK' ? t.name : '');
   const idx = data.tiles.indexOf(t);
-  const next = status === 'OK' ? (data.tiles.slice(idx + 1).find(x => !done.has(x.name)) || null)?.name ?? null : null;
+  const next = status2 === 'OK' ? (data.tiles.slice(idx + 1).find(x => !done.has(x.name)) || null)?.name ?? null : null;
 
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    tile: t.name, row: t.row, col: t.col, time: new Date().toISOString(), status,
+    tile: t.name, row: t.row, col: t.col, time: new Date().toISOString(), status: status2,
+    nCorners: pts.length, corners, warpMM, slipMM: +slipMM.toFixed(1), badTouch, uncMM: +unc.toFixed(1), uncParts: U.parts, uncNotes: U.notes, sure,
+    placed: q.alignMM == null ? 'quick' : 'marks',
     dx: +dC.x.toFixed(1), dy: +dC.y.toFixed(1), dz: +dC.z.toFixed(1),
     angleDesign: +angleDesign.toFixed(2), angleMeasured: +angleMeasured.toFixed(2),
     dAngle: +dAngle.toFixed(2), dTwist: +dTwist.toFixed(2),
@@ -255,7 +303,7 @@ export function evaluateCheck(data, pts, s, results = []) {
     advice: fix.length ? fix.join('; ') : 'within tolerance',
     next, M: M.elements.map(x => +x.toFixed(7)), nu: cloud.nu, nv: cloud.nv, spacing: s.cloudMM,
     dev, devN, touched: pts.map(p => p.toArray().map(x => +x.toFixed(5))),
-    summary: `${t.name} ${status}: X ${fmt(dC.x)} Y ${fmt(dC.y)} Z ${fmt(dC.z)} mm, angle ${fmt(dAngle, 1)}°, worst ${maxMM.toFixed(0)} mm (${where}).`,
+    summary: `${t.name} ${status2}${sure ? '' : ' (borderline)'}: X ${fmt(dC.x)} Y ${fmt(dC.y)} Z ${fmt(dC.z)} mm, angle ${fmt(dAngle, 1)}°, worst ${maxMM.toFixed(0)} ± ${unc.toFixed(0)} mm (${where})${warpMM != null ? `, warp ${fmt(warpMM)} mm` : ''}.`,
   };
 }
 
@@ -291,9 +339,9 @@ export function checksJSON(data, results, s) {
 }
 export function checksCSV(results) {
   const h = ['tile', 'row', 'col', 'status', 'dx_mm', 'dy_mm', 'dz_mm', 'angle_design_deg', 'angle_measured_deg', 'd_angle_deg',
-    'd_twist_deg', 'max_dev_mm', 'rms_dev_mm', 'worst_at', 'touch_rms_mm', 'advice', 'time'];
+    'd_twist_deg', 'max_dev_mm', 'rms_dev_mm', 'worst_at', 'touch_rms_mm', 'uncertainty_mm', 'sure', 'corners', 'warp_mm', 'placed', 'advice', 'time'];
   return [h.join(','), ...results.map(r => [r.tile, r.row, r.col, r.status, r.dx, r.dy, r.dz, r.angleDesign, r.angleMeasured,
-    r.dAngle, r.dTwist, r.maxMM, r.rmsMM, `"${r.where}"`, r.touchMM, `"${r.advice}"`, r.time].join(','))].join('\n');
+    r.dAngle, r.dTwist, r.maxMM, r.rmsMM, `"${r.where}"`, r.touchMM, r.uncMM ?? '', r.sure ?? '', r.nCorners ?? 3, r.warpMM ?? '', r.placed ?? '', `"${r.advice}"`, r.time].join(','))].join('\n');
 }
 export function download(name, text, type = 'application/json') {
   const a = document.createElement('a');

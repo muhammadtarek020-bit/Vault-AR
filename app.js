@@ -9,11 +9,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=4';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=11';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=12';
 import { createSpeaker } from './tts.js?v=10';
-import { createAssistant, setKey } from './assistant.js?v=10';
+import { createAssistant, setKey } from './assistant.js?v=11';
 import { createMedia } from './media.js?v=10';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -169,7 +169,7 @@ function nextUnchecked() {
   return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
 }
 function voiceMark() {
-  if (!['align', 'check', 'place', 'floor'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
+  if (!['align', 'check', 'place', 'floor', 'drift'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
   if (!c) return;
   S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
@@ -181,6 +181,8 @@ function voiceCommand(id) {
       act('measure'); return speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
     case 'align': act('align'); return speak(S.locked ? ['locked_first'] : ['aligning']);
     case 'mark': return voiceMark();
+    case 'finish': if (S.mode === 'check' && S.tmp.length === 3) finishCheck(); return;
+    case 'drift': if (!S.fit) return speak(['align_first']); act('drift'); return speak(['ok']);
     case 'rowNext': act('rowNext'); return speak(['row', ...numberKeys(S.row)]);
     case 'rowPrev': act('rowPrev'); return speak(['row', ...numberKeys(S.row)]);
     case 'lock':
@@ -255,7 +257,7 @@ ${rowLines.join('\n')}
 How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
 - Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
-- Tile check: after laying a tile, "check the tile", then touch 3 top corners of that tile. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
+- Tile check: after laying a tile, "check the tile", let go of the tile, then touch its top corners (4 is best: the 4th shows twist and bad touches; or 3, then press Check tile again or say "finish"). Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
 - Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you.
 
@@ -276,7 +278,7 @@ function stateText() {
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
     `current row: ${S.row} of ${NROWS}; show all rows: ${S.showAll}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
-    `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/3)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
+    `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/4)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `on-screen message: ${S.msg}`,
     `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
     `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
@@ -449,7 +451,13 @@ function act(id) {
     case 'measure':
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
-      S.mode = 'check'; S.tmp = []; msg('CHECK TILE (1/3): touch a TOP corner of the tile you laid, trigger.'); break;
+      if (S.mode === 'check' && S.tmp.length === 3) { finishCheck(); break; }        // pressed again after 3 corners: finish with 3
+      S.mode = 'check'; S.tmp = []; S.tmpSpread = [];
+      msg('CHECK TILE (1/4): let go of the tile, then touch a TOP corner with the tip – pull the trigger or say "mark".'); break;
+    case 'drift':
+      if (!S.fit) { msg('Place or align the vault first.'); break; }
+      S.mode = 'drift'; S.tmp = [];
+      msg('DRIFT CHECK: touch any of the taped marks A, B, C or D – pull the trigger or say "mark".'); break;
     case 'tip':
       S.mode = 'tip'; msg('TIP CALIBRATION: put the physical tip on a fixed point (tape cross), pull the trigger, then tilt the controller around that point in all directions for 6 s without the tip sliding.'); break;
     case 'lock':
@@ -457,7 +465,7 @@ function act(id) {
       S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
       msg(S.locked ? 'LOCKED. The vault stays on the 4 anchors; aligning and nudging are disabled.' : 'Unlocked – you can align and nudge again.');
       break;
-    case 'cancel': S.mode = 'idle'; S.tmp = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
+    case 'cancel': S.mode = 'idle'; S.tmp = []; S.tmpSpread = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
     case 'auto': autoPlace(); break;
     case 'place':
       if (blockedIfLocked()) break;
@@ -504,7 +512,7 @@ function placeAt(centre, how) {
   for (const k of SETOUT_KEYS) { const v = mS[k].clone().sub(mMid).applyMatrix4(R).add(centre); v.y = centre.y; S.world[k] = v; }
   refit();
   for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
-  anchors = {}; adjust.identity(); saveAdjust();
+  anchors = {}; adjust.identity(); saveAdjust(); S.alignErr = null; S.drift = null;
   S.mode = 'idle'; S.tmp = []; pendingAnchors = { ...S.world };
   msg(`Placed ${how}. Turn and move it with the laptop if needed, then Lock. For building, align to the 4 taped marks.`);
   speak(['aligned']);
@@ -516,7 +524,7 @@ function autoPlace() {
   placeAt(p.add(dir.multiplyScalar(1.8)).setY(S.floorY ?? 0), 'automatically, 1.8 m in front of you');
 }
 // called with an averaged tip position (world space)
-function capture(p) {
+function capture(p, spread = 0) {
   if (S.mode === 'place') { S.floorY = p.y; placeAt(p.clone(), 'where you touched the floor'); return; }
   if (S.mode === 'floor') {
     S.floorY = p.y; S.mode = 'idle'; S.tmp = [];
@@ -537,26 +545,53 @@ function capture(p) {
     pendingAnchors = { ...S.world };
     const res = fit.residuals.map((r, i) => `${SETOUT_KEYS[i]} ${r.xy.toFixed(0)}`).join(', ');
     const worst = Math.max(...fit.residuals.map(r => r.xy)), level = Math.max(...fit.residuals.map(r => Math.abs(r.dz)));
+    S.alignErr = +Math.sqrt(fit.residuals.reduce((a, r) => a + r.xy * r.xy + r.dz * r.dz, 0) / fit.residuals.length).toFixed(1); S.drift = null;
     msg(`Aligned on 4 marks. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
       (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : ' Saving 4 anchors…'));
     speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
     return;
   }
+  if (S.mode === 'drift') {
+    const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
+    const k = SETOUT_KEYS.reduce((a, k) => (Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) < Math.hypot(local.x - data.setout[a][0], local.y - data.setout[a][1]) ? k : a));
+    const sideMM = Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) * 1000, upMM = (local.z - data.setout[k][2]) * 1000;
+    S.drift = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now(), quick: S.alignErr == null };
+    S.mode = 'idle'; S.tmp = [];
+    const big = S.drift.mm > 5;
+    msg(`DRIFT at mark ${k}: ${sideMM.toFixed(0)} mm sideways, ${upMM >= 0 ? '+' : ''}${upMM.toFixed(0)} mm up/down.` +
+      (S.drift.quick ? ' (The vault was placed quickly, so this shows the placement, not only drift.)' :
+        big ? ' TOO MUCH – align to A·B·C·D again before checking more tiles.' : ' Good – tracking is holding.'));
+    speak(big ? ['check_marks'] : ['ok']); link?.send({ type: 'drift', drift: S.drift }); dirty = true;
+    return;
+  }
   if (S.mode === 'check') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
-    S.tmp.push(local);
-    if (S.tmp.length < 3) { msg(`CHECK TILE (${S.tmp.length + 1}/3): touch ANOTHER top corner of the same tile, trigger.`); speak([S.tmp.length === 1 ? 'corner2' : 'corner3']); return; }
-    const r = evaluateCheck(data, S.tmp, settings, results);
-    S.mode = 'idle'; S.tmp = [];
-    if (r.error) { msg(r.error); speak(['no_tile']); return; }
-    speak(resultKeys(r));
-    results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults();
-    let t = r.summary + (r.status === 'OK' ? ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}` : ' FIX: ' + r.advice + '.');
-    if (r.touchMM > 4) t += ` (Touches inconsistent by ${r.touchMM} mm – check again to confirm.)`;
-    msg(t); link?.send({ type: 'check', result: r });
+    S.tmp.push(local); (S.tmpSpread ||= []).push(+spread.toFixed(2));
+    const n = S.tmp.length;
+    if (n < 3) { msg(`CHECK TILE (${n + 1}/4): touch ANOTHER top corner of the same tile.`); speak([n === 1 ? 'corner2' : 'corner3']); return; }
+    if (n === 3) { msg('CHECK TILE (4/4): touch the LAST corner as a cross-check (shows warp and bad touches) – or press Check tile again / say "finish" to use 3.'); speak(['ok']); return; }
+    finishCheck();
   }
 }
-
+const DRIFT_MAX_AGE = 30 * 60 * 1000;
+function quality() {
+  return {
+    touchMM: S.tmpSpread || [], tipMM: settings.tipRMS ?? null, alignMM: S.alignErr ?? null,
+    driftMM: S.drift && !S.drift.quick && Date.now() - S.drift.t < DRIFT_MAX_AGE ? S.drift.mm : null,
+  };
+}
+function finishCheck() {
+  const r = evaluateCheck(data, S.tmp, settings, results, quality());
+  S.mode = 'idle'; S.tmp = []; S.tmpSpread = [];
+  if (r.error) { msg(r.error); speak(['no_tile']); return; }
+  speak(resultKeys(r));
+  results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults();
+  let t = r.summary + (r.status === 'OK' ? ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}` : ' FIX: ' + r.advice + '.');
+  if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
+  if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
+  if (r.placed === 'quick') t += ' NOTE: the vault was placed quickly – align to A·B·C·D for real measurements.';
+  msg(t); link?.send({ type: 'check', result: r });
+}
 function saveResults() {
   localStorage.setItem(K.results, JSON.stringify(results));
   drawHeat(); renderTable(); link?.send({ type: 'results', results });
@@ -594,7 +629,7 @@ const BUTTONS = [
   ['rowPrev', () => '◀ Row'], ['rowNext', () => 'Row ▶'],
   ['scale', () => `Scale 1:${SCALES[S.scaleIdx]}`], ['all', () => S.showAll ? 'Hide later rows' : 'Show all rows'],
   ['grid', () => S.grid ? 'Floor grid: on' : 'Floor grid: off'], ['labels', () => S.labels ? 'Labels: on' : 'Labels: off'],
-  ['step', () => `Nudge ${STEPS_MM[S.stepIdx]} mm`], [() => S.mode !== 'idle' ? 'cancel' : 'undo', () => S.mode !== 'idle' ? 'Cancel' : 'Delete last check'],
+  ['drift', () => 'Drift check'], [() => S.mode !== 'idle' ? 'cancel' : 'undo', () => S.mode !== 'idle' ? 'Cancel' : 'Delete last check'],
 ];
 const btnId = b => typeof b[0] === 'function' ? b[0]() : b[0];
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
@@ -620,7 +655,7 @@ function drawMenu() {
   if (y <= SH - 14) g.fillText(line, 18, y);
   BUTTONS.forEach((b, i) => {
     const id = btnId(b), cx = (i % 2) * (MW / 2), cy = SH + Math.floor(i / 2) * BH;
-    const active = { align: 'align', measure: 'check', tip: 'tip' }[id] === S.mode;
+    const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift' }[id] === S.mode;
     g.fillStyle = i === hover ? '#2f6fd6' : active ? '#7a5a10' : (id === 'lock' && S.locked) ? '#6a2a2a' : '#262c33';
     g.beginPath(); g.roundRect(cx + 8, cy + 6, MW / 2 - 16, BH - 12, 12); g.fill();
     g.fillStyle = '#fff'; g.font = 'bold 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -669,7 +704,7 @@ function updateCapture() {
       const mean = cap.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / cap.samples.length);
       const spread = Math.sqrt(cap.samples.reduce((s, p) => s + p.distanceToSquared(mean), 0) / cap.samples.length) * 1000;
       if (spread > settings.holdMM) { msg(`Hand moved (±${spread.toFixed(1)} mm). Hold the tip still and pull the trigger again (or say "mark").`); speak(['hold_still']); }
-      else capture(mean);
+      else capture(mean, spread);
     }
   }
   if (S.pivot) {
@@ -681,7 +716,7 @@ function updateCapture() {
       if (!r || r.spreadDeg < 25) msg('Not enough tilting. Run Calibrate tip again and tilt the controller further (about 30–45° each way).');
       else if (r.rmsMM > 4) msg(`The tip slid (±${r.rmsMM.toFixed(1)} mm). Run Calibrate tip again keeping the tip fixed.`);
       else {
-        settings.tip[pv.c.userData.hand] = r.offset.toArray().map(x => +x.toFixed(5)); saveSettings(settings);
+        settings.tip[pv.c.userData.hand] = r.offset.toArray().map(x => +x.toFixed(5)); settings.tipRMS = +r.rmsMM.toFixed(1); saveSettings(settings);
         controllers.forEach(c => c.userData.hand && setTip(c));
         msg(`Tip calibrated (${pv.c.userData.hand}): ±${r.rmsMM.toFixed(1)} mm. The yellow ball now sits on your physical tip – touch marks and tiles with it.`);
       }
@@ -746,7 +781,7 @@ async function createAnchors(frame) {
       if (old && session.deletePersistentAnchor) for (const u of Object.values(old)) { try { await session.deletePersistentAnchor(u); } catch (e) { } }
       const saved = {};
       for (const k of SETOUT_KEYS) saved[k] = await anchors[k].anchor.requestPersistentHandle();
-      localStorage.setItem(K.anchors, JSON.stringify(saved));
+      localStorage.setItem(K.anchors, JSON.stringify(saved)); localStorage.setItem('vaultAR.alignErr', S.alignErr == null ? '' : String(S.alignErr));
       msg(base + ' 4 anchors saved – press Lock placement to freeze it.');
     } else msg(base + ' Anchored (not saved between visits here).');
   } catch (e) { msg('Placed, but anchors failed: ' + e.message); }
@@ -758,7 +793,8 @@ async function restoreAnchors() {
   anchors = {};
   got.forEach((g, i) => { if (g.status === 'fulfilled') anchors[SETOUT_KEYS[i]] = { anchor: g.value, tracked: false }; });
   const n = Object.keys(anchors).length;
-  if (n >= 2) msg(`Restored the saved placement (${n}/4 anchors)${S.locked ? ' – LOCKED' : ''}.`);
+  const ae = localStorage.getItem('vaultAR.alignErr'); S.alignErr = ae ? +ae : null; S.drift = null;
+  if (n >= 2) msg(`Restored the saved placement (${n}/4 anchors)${S.locked ? ' – LOCKED' : ''}. Do a Drift check at a mark before measuring.`);
   else msg('Saved anchors not found in this room. Align A, B, C, D.');
 }
 
@@ -785,7 +821,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], height: heightMM(), showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
@@ -838,7 +874,7 @@ const sessionInit = { requiredFeatures: ['local-floor'], optionalFeatures: ['anc
 document.getElementById('arSlot').appendChild(ARButton.createButton(renderer, sessionInit));
 renderer.xr.addEventListener('sessionstart', async () => {
   session = renderer.xr.getSession(); refSpace = renderer.xr.getReferenceSpace();
-  S.inXR = true; S.fit = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
+  S.inXR = true; S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
   session.requestReferenceSpace('bounded-floor').then(s => { boundedSpace = s; }).catch(() => { });
   msg('Press A (or "Align A·B·C·D") and touch the 4 floor marks.');
   if (localStorage.getItem('vaultAR.voice') === '1' && !voice.on) voice.start().catch(() => { });

@@ -147,6 +147,7 @@
           <b>Anchors</b><span id="sAnchors">–</span>
           <b>Fit error</b><span id="sRes">–</span>
           <b>Mode</b><span id="sMode">–</span>
+          <b>Accuracy</b><span id="sAcc">–</span>
         </div>
         <div class="msg" id="sMsg">Waiting for the headset…</div>
 
@@ -179,6 +180,7 @@
           <button class="r" id="lockBtn" data-act="lock">Lock</button>
           <button class="r" data-act="grid" id="gridBtn">Floor grid</button>
           <button class="r" data-act="tip">Calibrate tip</button>
+          <button class="r" data-act="drift" title="Touch any taped mark A, B, C or D: shows how far the headset's tracking has drifted since you aligned.">Drift check</button>
           <button class="r" data-act="cancel">Cancel</button>
         </div>
         <div class="hint">Moving, turning and height are disabled while locked. Checks only work at 1:1.</div>
@@ -239,7 +241,7 @@
           <button class="r" data-act="all" id="allBtn">Show all rows</button>
           <button class="r" data-act="labels" id="labelsBtn">Labels</button>
         </div>
-        <div class="hint">Check tile: in the headset, touch 3 top corners of the tile you laid. The result appears in the maps.</div>
+        <div class="hint">Check tile: let go of the tile, then in the headset touch its 4 top corners (or 3 and say "finish"). Say "mark" at each corner instead of pulling the trigger. The result, with its precision (±mm), appears in the maps.</div>
       </div>
     </details>
 
@@ -349,7 +351,11 @@
             <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
             <div class="stat"><span>RMS all points</span><b id="dRms"></b></div>
             <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
+            <div class="stat"><span>Precision (±)</span><b id="dUnc"></b></div>
+            <div class="stat"><span>Warp (4th corner)</span><b id="dWarp"></b></div>
+            <div class="stat"><span>Placed by</span><b id="dPlaced"></b></div>
           </div>
+          <div class="hint" id="dUncNote"></div>
           <div class="advice" id="dAdvice"></div>
         </div>
       </div>
@@ -371,6 +377,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=22"></script>
+<script type="module" src="control.js?v=23"></script>
 </body>
 </html>
