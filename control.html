@@ -21,9 +21,36 @@
   .pill.on { background: rgba(46, 230, 107, .14); color: var(--ok); }
   .pill.warn { background: rgba(255, 176, 32, .14); color: var(--check); }
   .pill.bad { background: rgba(255, 75, 62, .14); color: var(--fix); }
-  main { display: grid; grid-template-columns: 320px 1fr 400px; height: calc(100% - 54px); }
-  aside { overflow: auto; padding: 12px; background: var(--panel); }
-  aside.left { border-right: 1px solid var(--line); } aside.right { border-left: 1px solid var(--line); }
+  /* two halves: vault workspace | headset view, with a draggable divider */
+  main { display: grid; grid-template-columns: var(--split, 1fr) 6px var(--split2, 1fr); height: calc(100% - 54px); }
+  #work { display: flex; flex-direction: column; min-width: 0; }
+  .wstabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 10px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .wstab { border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: none; color: var(--mute); padding: 6px 14px; }
+  .wstab.on { background: var(--bg); border-color: var(--line); color: var(--text); margin-bottom: -1px; }
+  .workbody { flex: 1; display: grid; grid-template-columns: 330px 1fr; min-height: 0; }
+  .workbody.norail { grid-template-columns: 1fr; } .workbody.norail aside { display: none; }
+  aside { overflow: auto; padding: 0 10px 10px; background: var(--panel); border-right: 1px solid var(--line); }
+  .seg { display: flex; gap: 2px; background: #11151a; border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .seg button { flex: 1; border: none; background: none; padding: 5px 8px; color: var(--mute); border-radius: 6px; }
+  .seg button.on { background: #2a323b; color: var(--text); }
+  .railtop { display: flex; gap: 6px; position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 10px 0; }
+  .pane { display: none; } .pane.on { display: block; }
+  #railOpen { position: absolute; left: 10px; top: 12px; display: none; z-index: 3; }
+  .workbody.norail #railOpen { display: block; }
+  #divider { background: var(--line); cursor: col-resize; } #divider:hover, #divider.drag { background: var(--accent); }
+  #hs { display: flex; flex-direction: column; min-width: 0; background: #0b0e11; }
+  .hsbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .hsbar b { font-size: 14px; } .hsbar .seg { width: 210px; }
+  .live { width: 8px; height: 8px; border-radius: 50%; background: #444c55; display: inline-block; margin-right: 7px; vertical-align: 1px; }
+  .live.on { background: var(--fix); box-shadow: 0 0 8px var(--fix); }
+  #hsBody { position: relative; flex: 1; min-height: 0; }
+  #hsLive, #hsCast { position: absolute; inset: 0; } #hsLive canvas { display: block; }
+  #castVideo { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .hsover { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--mute); pointer-events: none; }
+  .hsover > div { max-width: 470px; pointer-events: auto; } .hsover h3 { color: var(--text); margin: 0 0 8px; font-size: 16px; }
+  .hsover ol { text-align: left; margin: 8px 0; padding-left: 20px; line-height: 1.7; }
+  .corner { position: absolute; left: 10px; bottom: 10px; background: rgba(15, 18, 22, .8); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; color: var(--mute); }
+  .corner.tr { left: auto; right: 10px; bottom: auto; top: 10px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--mute); margin: 0 0 10px; font-weight: 600; }
   .code { font: 700 30px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 4px; margin: 4px 0 8px; }
@@ -66,10 +93,9 @@
   .x { background: none; border: none; color: var(--mute); padding: 0 4px; } .x:hover { color: var(--fix); background: none; }
   #toast { position: fixed; right: 18px; bottom: 18px; background: #1f2a36; border: 1px solid #355070; padding: 10px 14px; border-radius: 10px; max-width: 420px; display: none; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
   .hint { font-size: 12px; color: var(--mute); margin-top: 6px; }
-  @media (max-width: 1250px) { main { grid-template-columns: 280px 1fr 350px; } }
-  @media (max-width: 980px) {
+  @media (max-width: 1100px) {
     html, body { overflow: auto; } header { flex-wrap: wrap; height: auto; padding: 8px 12px; }
-    main { display: block; height: auto; } #view { height: 55vh; } aside { overflow: visible; }
+    main { display: block; height: auto; } #divider { display: none; } #work, #hs { height: 92vh; } .workbody { grid-template-columns: 300px 1fr; }
   }
 </style>
 <script type="importmap">
@@ -81,15 +107,20 @@
 </head>
 <body>
 <header>
-  <div class="logo">CV</div>
+  <img src="icon-192.png?v=2" alt="" style="width:32px;height:32px;border-radius:8px;object-fit:cover">
   <div><h1>Catalan Vault AR</h1><div class="sub">1800 × 1190 × 1200 mm · 92 tiles · laptop control</div></div>
   <div class="spacer"></div>
   <span class="pill" id="linkPill">starting…</span>
   <span class="pill" id="xrPill">headset: –</span>
   <span class="pill" id="lockPill">placement: –</span>
 </header>
-<main>
-  <aside class="left">
+<main id="split">
+ <section id="work">
+  <nav class="wstabs" id="wsTabs"><button class="wstab on" data-ws="vault">Vault</button></nav>
+  <div class="workbody" id="workbody">
+   <aside>
+    <div class="railtop"><div class="seg" id="railTabs" style="flex:1"><button class="on" data-pane="setup">Setup</button><button data-pane="checks">Checks</button><button data-pane="claude">Claude</button><button data-pane="settings">Settings</button></div><button id="railClose" title="hide the side panel">&#9664;</button></div>
+    <div class="pane on" data-pane="setup">
     <div class="card">
       <h2>Headset link</h2>
       <div>Code for the Quest page</div>
@@ -138,43 +169,8 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>Claude in the headset</h2>
-      <label class="f">Claude API key (stays on this laptop and the headset)</label>
-      <input type="password" id="claudeKey" placeholder="sk-ant-…" style="width:100%;box-sizing:border-box">
-      <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
-      <div class="hint" id="claudeInfo">Headset: –</div>
-      <label class="f" style="margin-top:8px">Claude model (speed vs depth)<select id="modelPick"></select></label>
-      <label class="f" style="margin-top:8px"><input type="checkbox" id="naturalOn" style="width:auto;margin-right:6px">Natural voice for the headset (made on this laptop)</label>
-      <div class="btns" style="margin-top:2px"><select id="voicePick" style="flex:1"></select><button id="voiceTest">Test in headset</button></div>
-      <div class="hint" id="voiceInfo">Natural voice: –</div>
-      <label class="f" style="margin-top:8px">Ask from here (answer is spoken in the headset)</label>
-      <div class="btns" style="margin-top:2px"><input id="askText" placeholder="e.g. how should I align the first tile?" style="flex:1"><button id="askBtn">Ask</button></div>
-      <div id="chatLog" class="hint" style="max-height:220px;overflow:auto"></div>
     </div>
-
-    <div class="card">
-      <h2>Settings</h2>
-      <div class="grid2">
-        <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
-        <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
-        <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="okDeg" step="0.1"></div>
-        <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="warnDeg" step="0.1"></div>
-        <div><label class="f">Point-cloud spacing (mm)</label><input type="number" id="cloudMM" step="1" min="2"></div>
-        <div><label class="f">Max hand jitter (mm)</label><input type="number" id="holdMM" step="0.5"></div>
-        <div><label class="f">Frames averaged per touch</label><input type="number" id="captureFrames" step="1" min="5"></div>
-      </div>
-      <div class="btns"><button class="primary" id="saveSettings">Save &amp; send to headset</button></div>
-      <div class="hint" id="tipInfo"></div>
-    </div>
-  </aside>
-
-  <section id="view">
-    <div id="rowbar"><button id="rowPrev">◀</button><b id="rowLabel">Row 1 / 12</b><button id="rowNext">▶</button></div>
-    <div id="legend3d">Status<i style="background:#2ee66b"></i>OK<i style="background:#ffb020"></i>CHECK<i style="background:#ff4b3e"></i>FIX<i style="background:#3d8bfd"></i>current row<i style="background:#6b7580"></i>not checked</div>
-  </section>
-
-  <aside class="right">
+    <div class="pane" data-pane="checks">
     <div class="card" id="detail">
       <h2>Tile check</h2>
       <div class="empty" id="detailEmpty">No check selected. Click a tile in the 3D view or a row in the list.</div>
@@ -209,9 +205,81 @@
         <input type="file" id="file" accept=".json" hidden>
       </div>
     </div>
-  </aside>
+    </div>
+    <div class="pane" data-pane="claude">
+    <div class="card">
+      <h2>Claude in the headset</h2>
+      <label class="f">Claude API key (stays on this laptop and the headset)</label>
+      <input type="password" id="claudeKey" placeholder="sk-ant-…" style="width:100%;box-sizing:border-box">
+      <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
+      <div class="hint" id="claudeInfo">Headset: –</div>
+      <label class="f" style="margin-top:8px">Claude model (speed vs depth)<select id="modelPick"></select></label>
+      <label class="f" style="margin-top:8px"><input type="checkbox" id="naturalOn" style="width:auto;margin-right:6px">Natural voice for the headset (made on this laptop)</label>
+      <div class="btns" style="margin-top:2px"><select id="voicePick" style="flex:1"></select><button id="voiceTest">Test in headset</button></div>
+      <div class="hint" id="voiceInfo">Natural voice: –</div>
+      <label class="f" style="margin-top:8px">Ask from here (answer is spoken in the headset)</label>
+      <div class="btns" style="margin-top:2px"><input id="askText" placeholder="e.g. how should I align the first tile?" style="flex:1"><button id="askBtn">Ask</button></div>
+      <div id="chatLog" class="hint" style="max-height:220px;overflow:auto"></div>
+    </div>
+
+    </div>
+    <div class="pane" data-pane="settings">
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="grid2">
+        <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
+        <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
+        <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="okDeg" step="0.1"></div>
+        <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="warnDeg" step="0.1"></div>
+        <div><label class="f">Point-cloud spacing (mm)</label><input type="number" id="cloudMM" step="1" min="2"></div>
+        <div><label class="f">Max hand jitter (mm)</label><input type="number" id="holdMM" step="0.5"></div>
+        <div><label class="f">Frames averaged per touch</label><input type="number" id="captureFrames" step="1" min="5"></div>
+      </div>
+      <div class="btns"><button class="primary" id="saveSettings">Save &amp; send to headset</button></div>
+      <div class="hint" id="tipInfo"></div>
+    </div>
+    </div>
+   </aside>
+  <section id="view">
+    <button id="railOpen" title="show the side panel">&#9776; Panel</button>
+    <div id="rowbar"><button id="rowPrev">◀</button><b id="rowLabel">Row 1 / 12</b><button id="rowNext">▶</button></div>
+    <div id="legend3d">Status<i style="background:#2ee66b"></i>OK<i style="background:#ffb020"></i>CHECK<i style="background:#ff4b3e"></i>FIX<i style="background:#3d8bfd"></i>current row<i style="background:#6b7580"></i>not checked</div>
+  </section>
+
+  </div>
+ </section>
+ <div id="divider" title="drag to resize &#183; double-click for half and half"></div>
+ <section id="hs">
+  <div class="hsbar">
+   <b><span class="live" id="hsDot"></span>Headset view</b>
+   <div class="seg" id="hsSrc"><button class="on" data-src="live">Live 3D</button><button data-src="cast">Meta cast</button></div>
+   <span class="hint" id="hsInfo" style="margin:0">waiting for the headset</span>
+   <span style="flex:1"></span>
+   <button id="hsFull" title="full screen (Esc to leave)">&#9974; Full screen</button>
+  </div>
+  <div id="hsBody">
+   <div id="hsLive">
+    <div class="hsover" id="hsWait"><div><h3 id="hsWaitTitle">Waiting for the headset</h3><span id="hsWaitText">Connect the Quest with the code on the left and press <b>Enter AR</b>. This half then shows what you are looking at, live.</span></div></div>
+    <div class="corner" id="hsNote">Virtual view from your eyes &#183; the room itself is not shown (use <b>Meta cast</b> for that)</div>
+   </div>
+   <div id="hsCast" hidden>
+    <video id="castVideo" autoplay muted playsinline></video>
+    <div class="hsover" id="castHelp"><div>
+     <h3>Show the real Meta cast here</h3>
+     <ol>
+      <li>Click <b>Open casting page</b> and sign in with your Meta account (only the first time).</li>
+      <li>In the Quest, open the quick settings &#8594; <b>Cast</b> &#8594; <b>Computer</b>.</li>
+      <li>Click <b>Show it here</b> and pick the casting tab or window.</li>
+     </ol>
+     <div class="btns" style="justify-content:center"><button id="castOpen">Open casting page</button><button class="primary" id="castPick">Show it here</button></div>
+     <div class="hint">Live 3D works without this. The cast is the only way to also see the real room.</div>
+    </div></div>
+    <button id="castStop" class="corner tr" style="display:none;color:var(--text)">Stop showing cast</button>
+   </div>
+  </div>
+ </section>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=10"></script>
+<script type="module" src="control.js?v=11"></script>
 </body>
 </html>

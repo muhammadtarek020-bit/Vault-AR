@@ -827,7 +827,31 @@ renderer.setAnimationLoop((t, frame) => {
   } else orbit.update();
   updatePlacement();
   renderer.render(scene, camera);
+  if (frame && session && link?.connected && frameNo % 3 === 0) sendPose();
 });
+
+// ---------- live view for the laptop: head and controller poses, in vault (model) coordinates ----------
+const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
+const r3 = v => Math.round(v * 1000) / 1000, r4 = v => Math.round(v * 10000) / 10000;
+function relPose(world) {            // world pose -> [x,y,z, qx,qy,qz,qw] relative to the placed vault
+  _m.multiplyMatrices(_inv, world).decompose(_p, _q, _s);
+  return [r3(_p.x), r3(_p.y), r3(_p.z), r4(_q.x), r4(_q.y), r4(_q.z), r4(_q.w)];
+}
+function sendPose() {
+  const aligned = !!S.fit && model.visible;
+  model.updateMatrixWorld(); _inv.copy(model.matrixWorld).invert();
+  if (!aligned) _inv.identity();     // not aligned yet: raw room coordinates
+  const xrCam = renderer.xr.getCamera();
+  const pr = xrCam.cameras?.[0]?.projectionMatrix.elements;
+  const fov = pr ? Math.round(2 * Math.atan(1 / pr[5]) * 180 / Math.PI) : 90;
+  const ctl = controllers.map(c => {
+    if (!c.visible || !c.userData.hand) return null;
+    c.updateMatrixWorld();
+    const tip = c.userData.tip.getWorldPosition(new THREE.Vector3()).applyMatrix4(_inv);
+    return { h: c.userData.hand[0], p: relPose(c.matrixWorld), t: [r3(tip.x), r3(tip.y), r3(tip.z)] };
+  }).filter(Boolean);
+  link.send({ type: 'pose', aligned, fov, head: relPose(xrCam.matrixWorld), ctl, mode: S.mode, hover });
+}
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));

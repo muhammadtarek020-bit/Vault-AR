@@ -40,6 +40,7 @@ try {
     onMessage: m => {
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
+      if (m.type === 'pose') { onPose(m); return; }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'tts') lv?.request(m);
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
@@ -94,7 +95,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.5, -0.6); controls.update();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4048, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 3); scene.add(sun);
-const grid = new THREE.GridHelper(4, 40, 0x2c343d, 0x222930); grid.position.set(0, 0, -0.595); scene.add(grid);
+const grid = new THREE.GridHelper(10, 100, 0x2c343d, 0x222930);   // 10 m: also covers the floor around you in the headset view grid.position.set(0, 0, -0.595); scene.add(grid);
 function sprite(text, color, h = 0.07) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const g = c.getContext('2d'); g.fillStyle = color; g.font = 'bold 96px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
@@ -148,10 +149,136 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 new ResizeObserver(() => {
   const w = view.clientWidth, h = view.clientHeight;
-  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h); camera.aspect = w / h;
+  camera.fov = Math.min(75, 2 * Math.atan(Math.tan(20 * Math.PI / 180) * Math.max(1, 1.6 / camera.aspect)) * 180 / Math.PI);   // keep the whole vault in a narrow half
+  camera.updateProjectionMatrix();
 }).observe(view);
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { controls.update(); tipLive.forEach(m => { m.userData.v = m.visible; m.visible = false; }); renderer.render(scene, camera); tipLive.forEach(m => { m.visible = m.userData.v; }); renderHeadsetView(); });
 
+// ---------- layout: side-panel tabs, hide/show panel, draggable divider ----------
+function showPane(name) {
+  document.querySelectorAll('#railTabs button').forEach(b => b.classList.toggle('on', b.dataset.pane === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
+  localStorage.setItem('vaultAR.desk.pane', name);
+}
+document.querySelectorAll('#railTabs button').forEach(b => { b.onclick = () => showPane(b.dataset.pane); });
+showPane(localStorage.getItem('vaultAR.desk.pane') || 'setup');
+const setRail = open => { $('workbody').classList.toggle('norail', !open); localStorage.setItem('vaultAR.desk.rail', open ? '1' : '0'); };
+$('railClose').onclick = () => setRail(false); $('railOpen').onclick = () => setRail(true);
+setRail(localStorage.getItem('vaultAR.desk.rail') !== '0');
+const mainEl = $('split');
+const setSplit = f => { f = Math.min(0.78, Math.max(0.25, f)); mainEl.style.gridTemplateColumns = `${f}fr 6px ${1 - f}fr`; localStorage.setItem('vaultAR.desk.split', f); };
+setSplit(+localStorage.getItem('vaultAR.desk.split') || 0.5);
+$('divider').onpointerdown = e => {
+  const d = $('divider'); d.setPointerCapture(e.pointerId); d.classList.add('drag');
+  d.onpointermove = ev => { const r = mainEl.getBoundingClientRect(); setSplit((ev.clientX - r.left) / r.width); };
+  d.onpointerup = () => { d.classList.remove('drag'); d.onpointermove = d.onpointerup = null; };
+};
+$('divider').ondblclick = () => setSplit(0.5);
+
+// ---------- headset view (right half) ----------
+// The Quest sends its head and controller poses in vault coordinates ~24 times a second; this view draws the same
+// vault from exactly where your eyes are. The avatar (headset + controllers) is drawn in the left overview only.
+const hsLive = $('hsLive');
+const hsRenderer = new THREE.WebGLRenderer({ antialias: true });
+hsRenderer.setPixelRatio(devicePixelRatio);
+hsLive.prepend(hsRenderer.domElement);
+const hsCam = new THREE.PerspectiveCamera(75, 1, 0.02, 50);
+camera.layers.enable(1);                                   // left view also sees the avatar (layer 1)
+const avatar = new THREE.Group(); scene.add(avatar); avatar.visible = false;
+const onLayer1 = o => { o.traverse(c => c.layers.set(1)); return o; };
+const headMesh = onLayer1(new THREE.Group());
+headMesh.add(new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.1), new THREE.MeshLambertMaterial({ color: 0xe7ecf1 })));
+{ // view direction: a small frustum in front of the eyes
+  const d = 0.45, w = 0.3, hh = 0.2, c = [0, 0, -0.05];
+  const pts = [[-w, -hh], [w, -hh], [w, hh], [-w, hh]].map(([x, y]) => new THREE.Vector3(x * d, y * d, -d));
+  const seg = []; for (let i = 0; i < 4; i++) seg.push(new THREE.Vector3(...c), pts[i], pts[i], pts[(i + 1) % 4]);
+  headMesh.add(onLayer1(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(seg), new THREE.LineBasicMaterial({ color: 0x3d8bfd }))));
+}
+avatar.add(headMesh);
+const ctlMeshes = [0, 1].map(() => {
+  const g = onLayer1(new THREE.Group());
+  g.add(onLayer1(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.1), new THREE.MeshLambertMaterial({ color: 0x9aa5b1 }))));
+  g.add(onLayer1(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -0.25)]), new THREE.LineBasicMaterial({ color: 0x6fa8ff }))));
+  avatar.add(g); g.visible = false; return g;
+});
+const tipMarks = [0, 1].map(() => { const m = onLayer1(new THREE.Mesh(new THREE.SphereGeometry(0.008, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe600 }))); scene.add(m); m.visible = false; return m; });
+// in the headset view, show the controller tips (layer 0) so people can follow what you touch
+const tipLive = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.006, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe600 })); scene.add(m); m.visible = false; return m; });
+
+const pose = { t: 0, got: false, aligned: false, n: 0, rate: 0, rateT: performance.now(),
+  pos: new THREE.Vector3(), quat: new THREE.Quaternion(), tPos: new THREE.Vector3(), tQuat: new THREE.Quaternion(), ctl: [] };
+function onPose(m) {
+  pose.t = performance.now(); pose.aligned = m.aligned; pose.n++;
+  pose.tPos.fromArray(m.head, 0); pose.tQuat.fromArray(m.head, 3);
+  if (!pose.got) { pose.pos.copy(pose.tPos); pose.quat.copy(pose.tQuat); pose.got = true; }
+  hsCam.fov = Math.min(78, m.fov || 75); hsCam.updateProjectionMatrix();
+  pose.ctl = m.ctl || [];
+}
+function updateHeadsetView() {
+  const now = performance.now(), age = now - pose.t;
+  if (now - pose.rateT > 1000) { pose.rate = pose.n; pose.n = 0; pose.rateT = now; }
+  const live = pose.got && age < 1500 && connected() && (hs ? hs.inXR : true);   // poses alone prove the headset is in AR
+  const show = live && pose.aligned;
+  if (show) {
+    pose.pos.lerp(pose.tPos, 0.45); pose.quat.slerp(pose.tQuat, 0.45);
+    hsCam.position.copy(pose.pos); hsCam.quaternion.copy(pose.quat);
+    headMesh.position.copy(pose.pos); headMesh.quaternion.copy(pose.quat);
+  }
+  avatar.visible = show;
+  for (let i = 0; i < 2; i++) {
+    const c = show ? pose.ctl[i] : null;
+    ctlMeshes[i].visible = tipMarks[i].visible = tipLive[i].visible = !!c;
+    if (c) { ctlMeshes[i].position.fromArray(c.p, 0); ctlMeshes[i].quaternion.fromArray(c.p, 3); tipMarks[i].position.fromArray(c.t); tipLive[i].position.fromArray(c.t); }
+  }
+  $('hsDot').classList.toggle('on', !!show);
+  $('hsWait').style.display = show ? 'none' : '';
+  $('hsNote').style.display = show ? '' : 'none';
+  const [title, text] = !connected() || !hs ? ['Waiting for the headset', 'Connect the Quest with the code on the left and press <b>Enter AR</b>. This half then shows what you are looking at, live.']
+    : !hs.inXR ? ['Headset connected', 'Press <b>Enter AR</b> on the Quest to start the live view.']
+    : !pose.got || age >= 1500 ? ['Starting the live view…', 'If this stays, reload the AR page on the Quest (it needs the latest version).']
+    : ['Align the vault first', 'Touch the four floor marks (<b>Align A·B·C·D</b>). The live view follows your eyes as soon as the vault is placed.'];
+  if (!show) { $('hsWaitTitle').textContent = title; $('hsWaitText').innerHTML = text; }
+  $('hsInfo').textContent = show ? `live · ${pose.rate} updates/s` : live ? 'headset in AR · not aligned' : connected() ? 'headset connected' : 'waiting for the headset';
+  return show;
+}
+new ResizeObserver(() => {
+  const w = hsLive.clientWidth, h = hsLive.clientHeight; if (!w || !h) return;
+  hsRenderer.setSize(w, h); hsCam.aspect = w / h; hsCam.updateProjectionMatrix();
+}).observe(hsLive);
+const hsBg = new THREE.Color(0x07090c), deskBg = scene.background;
+function renderHeadsetView() {
+  const show = updateHeadsetView();
+  if (!show || $('hsLive').hidden) return;
+  tipMarks.forEach(m => { m.userData.v = m.visible; m.visible = false; });
+  scene.background = hsBg; hsRenderer.render(scene, hsCam); scene.background = deskBg;
+  tipMarks.forEach(m => { m.visible = m.userData.v; });
+}
+// tips for the left view are the yellow balls on layer 1; hide the headset-view ones there
+
+// source switch, full screen, Meta cast (screen capture of the casting page)
+function setSource(src) {
+  document.querySelectorAll('#hsSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === src));
+  $('hsLive').hidden = src !== 'live'; $('hsCast').hidden = src !== 'cast';
+  localStorage.setItem('vaultAR.desk.hsSrc', src);
+}
+document.querySelectorAll('#hsSrc button').forEach(b => { b.onclick = () => setSource(b.dataset.src); });
+setSource(localStorage.getItem('vaultAR.desk.hsSrc') === 'cast' ? 'cast' : 'live');
+$('hsFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : $('hs').requestFullscreen().catch(() => { }); };
+$('castOpen').onclick = () => window.open('https://www.oculus.com/casting', 'metacast', 'width=1000,height=700');
+let castStream = null;
+function stopCast() {
+  castStream?.getTracks().forEach(tr => tr.stop()); castStream = null;
+  $('castVideo').srcObject = null; $('castHelp').style.display = ''; $('castStop').style.display = 'none';
+}
+$('castPick').onclick = async () => {
+  try {
+    castStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude' });
+    $('castVideo').srcObject = castStream; $('castHelp').style.display = 'none'; $('castStop').style.display = '';
+    castStream.getVideoTracks()[0].onended = stopCast;
+  } catch (e) { if (e.name !== 'NotAllowedError') toast('Could not show the cast: ' + e.message); }
+};
+$('castStop').onclick = stopCast;
 // ---------- heat map (2D) ----------
 const STOPS = () => [[0, [46, 230, 107]], [settings.okMM, [255, 214, 10]], [settings.warnMM, [255, 140, 0]], [settings.warnMM * 2, [255, 59, 48]]];
 function heatRGB(mm, stops) {
@@ -215,7 +342,7 @@ function drawHeat(r) {
 }
 
 // ---------- panels ----------
-function select(name) { selected = name; refreshAll(); }
+function select(name) { selected = name; refreshAll(); if (name) showPane('checks'); }
 function renderDetail() {
   const r = results.find(x => x.tile === selected);
   $('detailEmpty').style.display = r ? 'none' : ''; $('detailBody').style.display = r ? '' : 'none';
