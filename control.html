@@ -22,7 +22,8 @@
   .pill.warn { background: rgba(255, 176, 32, .14); color: var(--check); }
   .pill.bad { background: rgba(255, 75, 62, .14); color: var(--fix); }
   /* two halves: vault workspace | headset view, with a draggable divider */
-  main { display: grid; grid-template-columns: var(--split, 1fr) 6px var(--split2, 1fr); height: calc(100% - 54px); }
+  main { display: grid; grid-template-columns: var(--split, 1fr) 6px var(--split2, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(100% - 54px); }
+  #work, #hs { min-height: 0; } .workbody { grid-template-rows: minmax(0, 1fr); }
   #work { display: flex; flex-direction: column; min-width: 0; }
   .wstabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 10px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
   .wstab { border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: none; color: var(--mute); padding: 6px 14px; }
@@ -45,7 +46,8 @@
   .live.on { background: var(--fix); box-shadow: 0 0 8px var(--fix); }
   #hsBody { position: relative; flex: 1; min-height: 0; }
   #hsLive, #hsCast { position: absolute; inset: 0; } #hsLive canvas { display: block; }
-  #castVideo { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  #hsCast { overflow: hidden; background: #000; } #castVideo { position: absolute; left: 0; top: 0; max-width: none; background: #000; cursor: grab; } #castVideo.drag { cursor: grabbing; }
+  #castTools { position: absolute; right: 10px; top: 10px; display: none; gap: 6px; z-index: 2; } #castTools button { padding: 4px 9px; font-size: 12.5px; background: rgba(15,18,22,.85); }
   .hsover { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--mute); pointer-events: none; }
   .hsover > div { max-width: 470px; pointer-events: auto; } .hsover h3 { color: var(--text); margin: 0 0 8px; font-size: 16px; }
   .hsover ol { text-align: left; margin: 8px 0; padding-left: 20px; line-height: 1.7; }
@@ -275,12 +277,13 @@
      <div class="btns" style="justify-content:center"><button id="castOpen" title="Meta&#39;s casting website (not available in every country)">Meta casting website</button><button class="primary" id="castPick">Show it here</button></div>
      <div class="hint">Live 3D works without any of this. The cast is the only way to also see the real room; it runs about a second behind.</div>
     </div></div>
-    <button id="castStop" class="corner tr" style="display:none;color:var(--text)">Stop showing cast</button>
+    <div id="castTools"><button id="castFit" title="Fill: the cast covers the whole half (edges may be cut). Fit: the whole picture is shown.">Fit whole picture</button><button id="castReset" title="Find the picture again and reset zoom">Reset view</button><button id="castStop">Stop showing cast</button></div>
+    <div class="corner" id="castHint" style="display:none">Scroll to zoom · drag to move · double-click to reset</div>
    </div>
   </div>
  </section>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=11"></script>
+<script type="module" src="control.js?v=12"></script>
 </body>
 </html>

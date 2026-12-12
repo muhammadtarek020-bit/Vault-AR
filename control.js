@@ -266,16 +266,64 @@ document.querySelectorAll('#hsSrc button').forEach(b => { b.onclick = () => setS
 setSource(localStorage.getItem('vaultAR.desk.hsSrc') === 'cast' ? 'cast' : 'live');
 $('hsFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : $('hs').requestFullscreen().catch(() => { }); };
 $('castOpen').onclick = () => window.open('https://www.oculus.com/casting', 'metacast', 'width=1000,height=700');
+// The cast arrives as a window capture (iPhone mirror). It often has black bars around the real Quest picture,
+// so the picture's area is found automatically and scaled to FILL the half (or FIT, to see all of it).
+// Scroll zooms, drag pans, double-click resets.
 let castStream = null;
+const cv = $('castVideo'), castBox = $('hsCast');
+const cast = { fill: localStorage.getItem('vaultAR.desk.castFit') !== '1', crop: null, size: '', zoom: 1, panX: 0, panY: 0, timer: 0 };
+const probe = document.createElement('canvas'), pg = probe.getContext('2d', { willReadFrequently: true });
+function findPicture() {                       // bounding box of non-black pixels, grown over time (dark scenes don't shrink it)
+  const vw = cv.videoWidth, vh = cv.videoHeight; if (!vw || !vh) return;
+  if (cast.size !== vw + 'x' + vh) { cast.size = vw + 'x' + vh; cast.crop = null; }   // phone rotated: start again
+  const W = 192, H = Math.max(1, Math.round(W * vh / vw)); probe.width = W; probe.height = H;
+  pg.drawImage(cv, 0, 0, W, H); const d = pg.getImageData(0, 0, W, H).data;
+  const rows = new Array(H).fill(0), cols = new Array(W).fill(0);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] > 60) { rows[y]++; cols[x]++; } }
+  const first = (arr, min) => arr.findIndex(v => v > min), last = (arr, min) => arr.length - 1 - [...arr].reverse().findIndex(v => v > min);
+  const y0 = first(rows, W * 0.01), x0 = first(cols, H * 0.01); if (y0 < 0 || x0 < 0) return;   // all black: keep what we had
+  const y1 = last(rows, W * 0.01), x1 = last(cols, H * 0.01), k = vw / W;
+  const box = { x0: x0 * k, y0: y0 * k, x1: (x1 + 1) * k, y1: (y1 + 1) * k };
+  const c = cast.crop;
+  const grown = !c ? box : { x0: Math.min(c.x0, box.x0), y0: Math.min(c.y0, box.y0), x1: Math.max(c.x1, box.x1), y1: Math.max(c.y1, box.y1) };
+  if (!c || Object.keys(grown).some(key => Math.abs(grown[key] - c[key]) > 2)) { cast.crop = grown; layoutCast(); }
+}
+function layoutCast() {
+  const vw = cv.videoWidth, vh = cv.videoHeight, W = castBox.clientWidth, H = castBox.clientHeight; if (!vw || !W) return;
+  const c = cast.crop || { x0: 0, y0: 0, x1: vw, y1: vh }, cw = c.x1 - c.x0, ch = c.y1 - c.y0;
+  const s = (cast.fill ? Math.max(W / cw, H / ch) : Math.min(W / cw, H / ch)) * cast.zoom;
+  cv.style.width = vw * s + 'px'; cv.style.height = vh * s + 'px';
+  cv.style.left = (W / 2 - (c.x0 + cw / 2) * s + cast.panX) + 'px'; cv.style.top = (H / 2 - (c.y0 + ch / 2) * s + cast.panY) + 'px';
+  $('castFit').textContent = cast.fill ? 'Fit whole picture' : 'Fill the half';
+}
+new ResizeObserver(layoutCast).observe(castBox);
+cv.addEventListener('loadedmetadata', layoutCast); cv.addEventListener('resize', () => { findPicture(); layoutCast(); });
+const resetCastView = () => { cast.crop = null; cast.zoom = 1; cast.panX = cast.panY = 0; findPicture(); layoutCast(); };
+$('castReset').onclick = resetCastView; cv.ondblclick = resetCastView;
+$('castFit').onclick = () => { cast.fill = !cast.fill; cast.zoom = 1; cast.panX = cast.panY = 0; localStorage.setItem('vaultAR.desk.castFit', cast.fill ? '0' : '1'); layoutCast(); };
+castBox.addEventListener('wheel', e => {
+  if (!castStream) return; e.preventDefault();
+  const f = e.deltaY < 0 ? 1.1 : 1 / 1.1, r = castBox.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
+  const z = Math.min(6, Math.max(0.5, cast.zoom * f)), g = z / cast.zoom;
+  cast.panX = mx - (mx - cast.panX) * g; cast.panY = my - (my - cast.panY) * g; cast.zoom = z; layoutCast();
+}, { passive: false });
+cv.onpointerdown = e => {
+  cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); let lx = e.clientX, ly = e.clientY;
+  cv.onpointermove = ev => { cast.panX += ev.clientX - lx; cast.panY += ev.clientY - ly; lx = ev.clientX; ly = ev.clientY; layoutCast(); };
+  cv.onpointerup = () => { cv.classList.remove('drag'); cv.onpointermove = cv.onpointerup = null; };
+};
 function stopCast() {
-  castStream?.getTracks().forEach(tr => tr.stop()); castStream = null;
-  $('castVideo').srcObject = null; $('castHelp').style.display = ''; $('castStop').style.display = 'none';
+  castStream?.getTracks().forEach(tr => tr.stop()); castStream = null; clearInterval(cast.timer);
+  cv.srcObject = null; $('castHelp').style.display = ''; $('castTools').style.display = 'none'; $('castHint').style.display = 'none';
 }
 $('castPick').onclick = async () => {
   try {
-    castStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude' });
-    $('castVideo').srcObject = castStream; $('castHelp').style.display = 'none'; $('castStop').style.display = '';
+    castStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
+    cv.srcObject = castStream; $('castHelp').style.display = 'none'; $('castTools').style.display = 'flex';
+    $('castHint').style.display = ''; setTimeout(() => { $('castHint').style.display = 'none'; }, 6000);
     castStream.getVideoTracks()[0].onended = stopCast;
+    cast.crop = null; cast.size = ''; cast.zoom = 1; cast.panX = cast.panY = 0;
+    clearInterval(cast.timer); cast.timer = setInterval(findPicture, 700);
   } catch (e) { if (e.name !== 'NotAllowedError') toast('Could not show the cast: ' + e.message); }
 };
 $('castStop').onclick = stopCast;
