@@ -246,6 +246,23 @@
       </div>
     </details>
 
+    <details class="card" data-sec="spotify">
+      <summary>Spotify (your account)</summary>
+      <div class="body">
+        <div class="hint">The AR page cannot use the Spotify app on the Quest directly – it needs its own connection to your Spotify account, made once:</div>
+        <ol class="hint" style="padding-left:18px;margin:6px 0">
+          <li>Open <b>developer.spotify.com/dashboard</b> (log in with your Spotify account) → <b>Create app</b>.</li>
+          <li>Any name and description. <b>Redirect URI</b>: <code>https://muhammadtarek020-bit.github.io/Vault-AR/</code> → Add. Tick <b>Web API</b> and <b>Web Playback SDK</b> → Save.</li>
+          <li>In the app: <b>Settings → User Management</b> → add your name and Spotify e-mail.</li>
+          <li>Copy the <b>Client ID</b> into the box below and press Send. Then in the headset press <b>Connect Spotify</b> (AR menu → Build, or on the page) and log in once.</li>
+        </ol>
+        <label class="f">Spotify Client ID</label>
+        <input id="spotifyId" placeholder="32 letters and numbers" autocomplete="off">
+        <div class="btns"><button class="primary" id="sendSpotify">Send to headset</button></div>
+        <div class="hint" id="spotifyInfo">Headset: –</div>
+      </div>
+    </details>
+
     <details class="card" data-sec="claude">
       <summary>Claude in the headset</summary>
       <div class="body">
@@ -378,6 +395,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=26"></script>
+<script type="module" src="control.js?v=27"></script>
 </body>
 </html>

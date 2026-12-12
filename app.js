@@ -9,14 +9,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=6';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=6';
 import { join } from './sync.js?v=3';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=14';
 import { createSpeaker } from './tts.js?v=10';
 import { createAssistant, setKey } from './assistant.js?v=12';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=2';
-import { createSpotify, redirectUri } from './spotify.js?v=1';
+import { createSpotify, redirectUri } from './spotify.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -78,14 +78,15 @@ function rods(segments, radius, color, opacity = 1) {
   return mesh;
 }
 function label(text, color = '#ffffff', h = 0.035) {
-  const c = document.createElement('canvas'); c.width = 320; c.height = 96;
-  const g = c.getContext('2d');
-  g.fillStyle = 'rgba(0,0,0,0.65)'; g.beginPath(); g.roundRect(4, 4, 312, 88, 18); g.fill();
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  g.font = 'bold 50px system-ui, sans-serif';
+  const W = Math.max(320, Math.ceil(g.measureText(text).width) + 48); c.width = W; c.height = 96;   // wide enough for the text
+  g.fillStyle = 'rgba(0,0,0,0.65)'; g.beginPath(); g.roundRect(4, 4, W - 8, 88, 18); g.fill();
   g.fillStyle = color; g.font = 'bold 50px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 160, 50);
+  g.fillText(text, W / 2, 50);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-  sp.scale.set(h * 320 / 96, h, 1); sp.renderOrder = 10;
+  sp.scale.set(h * W / 96, h, 1); sp.renderOrder = 10;
   return sp;
 }
 const v3 = p => new THREE.Vector3(p.x, p.y, p.z);
@@ -171,8 +172,9 @@ function nextUnchecked() {
   return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
 }
 function voiceMark() {
-  if (!['align', 'check', 'place', 'floor', 'drift'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
+  if (S.mode === 'tip' && c && !S.pivot) { startPivot(c); return; }                          // "mark" starts the tip calibration too
+  if (!['align', 'check', 'place', 'floor', 'drift'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   if (!c) return;
   S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
 }
@@ -489,14 +491,17 @@ function act(id) {
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
       if (S.mode === 'check' && S.tmp.length === 3) { finishCheck(); break; }        // pressed again after 3 corners: finish with 3
-      S.mode = 'check'; S.tmp = []; S.tmpSpread = [];
+      S.mode = 'check'; S.tmp = []; S.tmpSpread = []; clearFix();
       msg('CHECK TILE (1/4): let go of the tile, then touch a TOP corner with the tip – pull the trigger or say "mark".'); break;
     case 'drift':
       if (!S.fit) { msg('Place or align the vault first.'); break; }
       S.mode = 'drift'; S.tmp = [];
       msg('DRIFT CHECK: touch the tape you put under a corner pole (A, B, C or D) – pull the trigger or say "mark".'); break;
     case 'tip':
-      S.mode = 'tip'; msg('TIP CALIBRATION: put the physical tip on a fixed point (tape cross), pull the trigger, then tilt the controller around that point in all directions for 6 s without the tip sliding.'); break;
+      S.mode = 'tip';
+      msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller so its point sticks out 5–10 cm in front. ' +
+        'Press the point into a fixed spot (a tile corner, a dent, a tape cross), pull the trigger or say "mark", then slowly tilt the controller in a circle around the point for 6 s – the point must not slide.');
+      break;
     case 'lock':
       if (!S.locked && !S.fit) { msg('Align first, then lock.'); break; }
       S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
@@ -523,7 +528,7 @@ function act(id) {
     case 'grid': S.grid = !S.grid; drawMenu(); dirty = true; break;
     case 'step': S.stepIdx = (S.stepIdx + 1) % STEPS_MM.length; drawMenu(); dirty = true; break;
     case 'undo':
-      if (results.length) { const r = results.pop(); saveResults(); msg(`Deleted check of ${r.tile}.`); } else msg('No checks to delete.');
+      if (results.length) { const r = results.pop(); saveResults(); clearFix(); msg(`Deleted check of ${r.tile}.`); } else msg('No checks to delete.');
       break;
   }
 }
@@ -603,6 +608,7 @@ function capture(p, spread = 0) {
   if (S.mode === 'check') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
     S.tmp.push(local); (S.tmpSpread ||= []).push(+spread.toFixed(2));
+    fixGroup.add(dot(local, 0x2ee6d6, 0.0035)); dirty = true;                 // shows where this touch landed
     const n = S.tmp.length;
     if (n < 3) { msg(`CHECK TILE (${n + 1}/4): touch ANOTHER top corner of the same tile.`); speak([n === 1 ? 'corner2' : 'corner3']); return; }
     if (n === 3) { msg('CHECK TILE (4/4): touch the LAST corner as a cross-check (shows warp and bad touches) – or press Check tile again / say "finish" to use 3.'); speak(['ok']); return; }
@@ -623,7 +629,9 @@ function finishCheck() {
   if (r.error) { msg(r.error); speak(['no_tile']); return; }
   speak(resultKeys(r));
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults();
-  let t = r.summary + (r.status === 'OK' ? ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}` : ' FIX: ' + r.advice + '.');
+  drawFix(r);
+  let t = r.status === 'OK' ? r.summary + ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}`
+    : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
   if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
   msg(t); link?.send({ type: 'check', result: r });
@@ -635,12 +643,70 @@ function saveResults() {
 function drawHeat() {
   heatGroup.clear();
   for (const r of results) {
+    if (r.tile === fixTile) continue;                                   // arrows shown for this tile instead
     const m = heatMesh(data, r, settings); if (!m) continue;
     heatGroup.add(m);
     const c = new THREE.Vector3(); m.geometry.computeBoundingBox(); m.geometry.boundingBox.getCenter(c);
     const sp = label(`${r.tile} ${r.status}`, '#' + STATUS_COLOR[r.status].toString(16).padStart(6, '0'), 0.028);
     sp.position.copy(c).add(new THREE.Vector3(0, 0.05, 0)); heatGroup.add(sp);
   }
+}
+// ---------- visual fix guide: where the tile is (orange), where it must go (green), an arrow per corner ----------
+const fixGroup = new THREE.Group(); model.add(fixGroup);
+const FIX_GREEN = 0x2ee66b, FIX_ORANGE = 0xff9f1a;
+function clearFix() {
+  fixGroup.traverse(o => { o.geometry?.dispose?.(); o.material?.map?.dispose?.(); }); fixGroup.clear(); dirty = true;
+  if (fixTile) { fixTile = null; drawHeat(); }
+}
+function dot(pR, color, r = 0.005) {                         // pR: Rhino metres (vault coordinates)
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshBasicMaterial({ color, depthTest: false }));
+  m.position.copy(toV(pR.toArray())); m.renderOrder = 30; return m;
+}
+function outline(cornersR, color, radius) {
+  const v = cornersR.map(p => toV(p.toArray()));
+  return rods(v.map((p, i) => [p, v[(i + 1) % v.length]]), radius, color);
+}
+// arrow whose HEAD ends exactly at `to` (Rhino metres); drawn at least 4 cm long so a few mm can still be seen
+function arrowTo(fromR, toR, color) {
+  const a = toV(fromR.toArray()), b = toV(toR.toArray()), dir = b.clone().sub(a);
+  const len = Math.max(dir.length(), 0.04); dir.normalize();
+  const start = b.clone().addScaledVector(dir, -len), head = 0.016, g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color, depthTest: false });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, len - head, 8), mat);
+  shaft.position.copy(start).addScaledVector(dir, (len - head) / 2); shaft.quaternion.setFromUnitVectors(UP, dir);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.0075, head, 14), mat);
+  cone.position.copy(b).addScaledVector(dir, -head / 2); cone.quaternion.setFromUnitVectors(UP, dir);
+  shaft.renderOrder = cone.renderOrder = 31; g.add(shaft, cone);
+  return { g, start };
+}
+let fixTile = null;                                          // the tile whose arrows are shown (its heat map is hidden meanwhile)
+function drawFix(r) {
+  clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
+  const t = data.byName[r.tile]; if (!t) return;
+  const info = tileInfo(t), M = new THREE.Matrix4().fromArray(r.M);
+  const design = info.c.slice(0, 4).map(p => p.clone()), now = design.map(p => p.clone().applyMatrix4(M));
+  const up = info.n.clone().normalize();
+  fixGroup.add(outline(design, FIX_GREEN, 0.0018));                                    // where it must be
+  if (r.status === 'OK') {
+    const sp = label(`${r.tile} OK`, '#2ee66b', 0.03); sp.position.copy(toV(design.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25).addScaledVector(up, 0.06).toArray()));
+    fixGroup.add(sp); dirty = true; return;
+  }
+  fixGroup.add(outline(now, FIX_ORANGE, 0.0012));                                      // where it is now
+  design.forEach((d, i) => {
+    const n = now[i], v = d.clone().sub(n), mm = v.length() * 1000;
+    fixGroup.add(dot(n, FIX_ORANGE, 0.004));
+    if (mm < Math.max(1.5, settings.okMM * 0.4)) { fixGroup.add(dot(d, FIX_GREEN, 0.004)); return; }   // this corner is fine
+    const col = heatColor(mm, settings).getHex();
+    const { g, start } = arrowTo(n, d, col); fixGroup.add(g);
+    const out = v.dot(up) * 1000;                                                      // across the tile face: + = lift it out, − = press it in
+    const txt = `${mm.toFixed(0)} mm` + (Math.abs(out) >= 1.5 ? (out > 0 ? ` · lift ${out.toFixed(0)}` : ` · press ${(-out).toFixed(0)}`) : '');
+    const sp = label(txt, '#' + col.toString(16).padStart(6, '0'), 0.022);
+    sp.position.copy(start).add(toV(up.clone().multiplyScalar(0.025).toArray()).sub(toV([0, 0, 0])));
+    fixGroup.add(sp);
+  });
+  const c = design.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25).addScaledVector(up, 0.075);
+  const head = label(`${r.tile}: move each corner to its arrow tip`, '#ffffff', 0.022); head.position.copy(toV(c.toArray())); fixGroup.add(head);
+  dirty = true;
 }
 function renderTable() {
   document.getElementById('resCount').textContent = results.length;
@@ -673,7 +739,8 @@ const PAGES = {
     [btn('all', S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
-    [btn('lock', S.locked ? 'Unlock' : 'Lock placement', true)],
+    [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
+    [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
   place: () => [
     info(58, [['Hold the RIGHT GRIP to move the vault;', '#2ee6d6', true], ['right thumbstick turns it while holding.', '#9fb0c0']]),
@@ -682,7 +749,7 @@ const PAGES = {
     [btn('floor', 'Touch floor: level'), btn('height0', `Height 0 (now ${heightMM() > 0 ? '+' : ''}${heightMM()})`)],
     [btn('step', `Step: ${stepMM()} mm`), btn('scale', `Scale 1:${SCALES[S.scaleIdx]}`)],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('align', 'Align to marks')],
-    [btn('tip', 'Calibrate tip'), btn(S.mode !== 'idle' ? 'cancel' : 'resetNudge', S.mode !== 'idle' ? 'Cancel' : 'Undo nudges')],
+    [btn('tip', 'Real tip setup'), btn(S.mode !== 'idle' ? 'cancel' : 'resetNudge', S.mode !== 'idle' ? 'Cancel' : 'Undo nudges')],
   ],
   material: () => {
     const m = AN.MATERIALS[ST.material], j = AN.JOINTS[ST.joint];
@@ -777,6 +844,12 @@ function menuAction(id) {
     case 'height0': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges and height reset.'); dirty = true; } break;
     case 'heat': heatGroup.visible = !heatGroup.visible; localStorage.setItem('vaultAR.heat', heatGroup.visible ? '1' : '0'); break;
+    case 'spotify':
+      if (!spotify.clientId) { msg('Spotify is not set up yet: on the LAPTOP app open "Spotify", follow the 4 steps and press "Send to headset". Then press this button again.'); break; }
+      if (spotify.signedIn) { msg(`Spotify is connected${spotify.device ? ' and plays on the headset' : ''}. Say "Oculus, play … on Spotify".`); break; }
+      msg('Opening the Spotify login – this leaves AR. Log in, press Agree, then press START AR again.');
+      setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
+      break;
     case 'voice': if (voice.on && voice.quiet) { voice.wake(); speak(['yes_sir']); } else toggleVoice(); break;
     case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
     case 'matPrev': case 'matNext': {
@@ -893,7 +966,7 @@ const controllers = [0, 1].map(i => {
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
     if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { menuAction(menuRects[hover].id); return; }
-    if (S.mode === 'tip') { S.pivot = { c, mats: [], t0: performance.now() }; msg('Keep the tip on the point and tilt the controller around it…'); return; }
+    if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
   scene.add(c);
@@ -907,6 +980,11 @@ function setTip(c) {
 }
 const tipWorld = c => c.userData.tip.getWorldPosition(new THREE.Vector3());
 
+function startPivot(c) {
+  c.updateMatrixWorld();
+  S.pivot = { c, mats: [], t0: performance.now(), frame: 0, maxDeg: 0, z0: new THREE.Vector3(0, 0, 1).transformDirection(c.matrixWorld) };
+  msg('REAL TIP SETUP 0% – keep the point still and tilt the controller in a circle around it…'); speak(['hold_still']);
+}
 function updateCapture() {
   if (S.cap) {
     const cap = S.cap;
@@ -922,15 +1000,22 @@ function updateCapture() {
   if (S.pivot) {
     const pv = S.pivot;
     pv.c.updateMatrixWorld(); pv.mats.push(pv.c.matrixWorld.clone());
-    if (performance.now() - pv.t0 > 6000) {
+    const el = performance.now() - pv.t0;
+    // live progress: how far the controller has been tilted so far
+    const z = new THREE.Vector3(0, 0, 1).transformDirection(pv.c.matrixWorld);
+    pv.maxDeg = Math.max(pv.maxDeg || 0, THREE.MathUtils.radToDeg(pv.z0.angleTo(z)));
+    if (pv.frame++ % 15 === 0) msg(`REAL TIP SETUP ${Math.min(100, Math.round(el / 60))}% – keep the point still and tilt in a circle. Tilted ${pv.maxDeg.toFixed(0)}° (need 25°+).`);
+    if (el > 6000) {
       S.pivot = null; S.mode = 'idle';
       const r = solvePivot(pv.mats);
-      if (!r || r.spreadDeg < 25) msg('Not enough tilting. Run Calibrate tip again and tilt the controller further (about 30–45° each way).');
-      else if (r.rmsMM > 4) msg(`The tip slid (±${r.rmsMM.toFixed(1)} mm). Run Calibrate tip again keeping the tip fixed.`);
+      if (!r || r.spreadDeg < 25) { msg('Not enough tilting. Press Real tip setup again and tilt further (about 30–45° each way, in a circle).'); speak(['sorry']); }
+      else if (r.rmsMM > 2.5) { msg(`The point slid (±${r.rmsMM.toFixed(1)} mm). Press Real tip setup again: press the point into a corner or dent so it cannot slide.`); speak(['sorry']); }
+      else if (r.offset.length() > 0.4) { msg('That does not look like a point on the controller (over 40 cm away). Try again.'); speak(['sorry']); }
       else {
         settings.tip[pv.c.userData.hand] = r.offset.toArray().map(x => +x.toFixed(5)); settings.tipRMS = +r.rmsMM.toFixed(1); saveSettings(settings);
         controllers.forEach(c => c.userData.hand && setTip(c));
-        msg(`Tip calibrated (${pv.c.userData.hand}): ±${r.rmsMM.toFixed(1)} mm. The yellow ball now sits on your physical tip – touch marks and tiles with it.`);
+        msg(`Real tip set: ±${r.rmsMM.toFixed(1)} mm, ${(r.offset.length() * 100).toFixed(0)} cm from the controller. The yellow cone now sits on your pencil point – check it, then touch tile corners with the REAL point (feel the corner) and say "mark". You do not need to see it sharply any more.`);
+        speak(['ok']);
       }
     }
   }
@@ -1073,6 +1158,8 @@ function state() {
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
+    spotify: !spotify.clientId ? 'Spotify not set up (no Client ID yet)' : !spotify.signedIn ? 'Client ID received – press Connect Spotify in the headset and log in'
+      : 'Spotify connected' + (spotify.device ? ', plays on the headset' : spotify.problem ? ', plays on your other Spotify device' : '') + (spotify.state === 'playing' ? ' – ▶ ' + spotify.title : ''),
     claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
@@ -1090,6 +1177,11 @@ function onLinkMessage(m) {
       if (changed) msg('Settings updated from the laptop.');
       break;
     }
+    case 'spotifyId':                              // Client ID typed on the laptop (long – easier there than on the Quest)
+      if (m.id) { localStorage.setItem('vaultAR.spotifyClientId', m.id.trim()); document.getElementById('spotifyId').value = m.id.trim(); }
+      spotifyStatus(); drawMenu();
+      msg(spotify.signedIn ? 'Spotify Client ID updated.' : 'Spotify Client ID received from the laptop. Now press "Connect Spotify" (on this page, or in the AR menu → Build) and log in once.');
+      break;
     case 'struct':                                 // material / layers / test load chosen on the laptop
       if (m.struct && AN.MATERIALS[m.struct.material]) { ST = { ...ST, ...m.struct, tol: (m.struct.tol || ST.tol).slice() }; saveST(false); drawMenu(); }
       break;
@@ -1165,5 +1257,5 @@ applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { spotify, runTool, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

@@ -82,6 +82,17 @@ document.getElementById('sendKey').onclick = () => {
   if (!link) { toast('Key saved on the laptop. Connect the headset, then press Send again.'); return; }
   send({ type: 'claudeKey', key: k }); toast('Key sent to the headset.');
 };
+{
+  const box = document.getElementById('spotifyId');
+  box.value = localStorage.getItem('vaultAR.desk.spotifyId') || '';
+  document.getElementById('sendSpotify').onclick = () => {
+    const id = box.value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) { toast('That does not look like a Client ID (32 letters/numbers, from the Spotify app page).'); return; }
+    localStorage.setItem('vaultAR.desk.spotifyId', id);
+    if (!hs) { toast('Saved on the laptop. Connect the headset, then press Send again.'); return; }
+    send({ type: 'spotifyId', id }); toast('Client ID sent. In the headset press <b>Connect Spotify</b> and log in once.');
+  };
+}
 document.getElementById('forgetKey').onclick = () => { send({ type: 'claudeKey', key: '' }); toast('Key removed from the headset.'); };
 const askNow = () => { const i = document.getElementById('askText'); if (!i.value.trim()) return; if (!link) { toast('Connect the headset first.'); return; } send({ type: 'ask', text: i.value.trim() }); i.value = ''; };
 document.getElementById('askBtn').onclick = askNow;
@@ -451,6 +462,7 @@ $('tbody').onclick = e => {
   const tr = e.target.closest('tr[data-t]'); if (tr) select(tr.dataset.t);
 };
 function renderState() {
+  { const el = document.getElementById('spotifyInfo'); if (el) el.textContent = 'Headset: ' + (!hs ? 'not connected' : hs.spotify || 'old page – reload it'); }
   const on = connected() && hs;
   document.querySelectorAll('button.r').forEach(b => { b.disabled = !on; });
   $('xrPill').textContent = 'headset: ' + (on ? (hs.inXR ? 'in AR' : 'page open') : '–'); $('xrPill').className = 'pill ' + (on && hs.inXR ? 'on' : '');
