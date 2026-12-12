@@ -38,7 +38,7 @@ export function createSpeaker({ getCtx, onSpeaking, remote }) {
   function fromLaptop(text) {
     return new Promise((resolve, reject) => {
       const id = Math.random().toString(36).slice(2, 10);
-      const timer = setTimeout(() => { waiting.delete(id); reject(new Error('laptop voice timed out')); }, 12000);
+      const timer = setTimeout(() => { waiting.delete(id); reject(new Error('laptop voice timed out')); }, 25000);
       waiting.set(id, { chunks: [], resolve, reject, timer });
       remote.request(id, text);
     });

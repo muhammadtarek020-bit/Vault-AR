@@ -92,7 +92,7 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
     if (!c) { onSentence('I need a Claude API key first. Enter it on the laptop app and press Send to headset.'); return ''; }
     if (Date.now() - lastAt > IDLE_RESET_MS || messages.length > MAX_MESSAGES) messages = [];
     lastAt = Date.now();
-    messages.push({ role: 'user', content: `<app_state>\n${getState()}\n</app_state>\n\nSpoken question (from offline speech recognition, may contain mistakes): "${question}"` });
+    messages.push({ role: 'user', content: `<app_state>\n${getState()}\n</app_state>\n\nSpoken question (from speech recognition, may contain misheard words): "${question}"` });
     const myRun = current = { aborted: false, stream: null };
     let answer = '', retries = 0;
     status('thinking…');
@@ -105,7 +105,7 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           tools: TOOLS,
           messages,
-          output_config: { effort: 'low' },          // quick spoken answers
+          output_config: { effort: 'medium' },       // careful answers; still quick enough to talk
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });

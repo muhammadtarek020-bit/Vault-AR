@@ -57,10 +57,13 @@ export function resultKeys(r) {
   return k;
 }
 
-export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
+export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListening }) {
   let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
   let model = null, rec = null, free = null, stream = null, node = null, awakeUntil = 0, status = 'off';
-  let lastFree = null, pendingQ = null, extSpeaking = false;
+  let extSpeaking = false, asking = false;
+  // full-vocabulary recogniser: its results make up the question text; its partial results show it is still hearing words
+  const freeLog = [];
+  let freePartial = '', freeActive = 0;
   const setStatus = s => { status = s; onStatus?.(s); };
   const speaking = () => extSpeaking || performance.now() < speakingUntil;
 
@@ -94,31 +97,41 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
       return URL.createObjectURL(await resp.blob());
     } catch (e) { return MODEL_URL; }
   }
-  // free-speech result (any words) – used as the question text when the command recogniser heard a non-command
   function onFree(text) {
+    freePartial = ''; freeActive = performance.now();
     text = (text || '').trim(); if (!text) return;
-    if (pendingQ) { const p = pendingQ; pendingQ = null; clearTimeout(p.timer); p.resolve(text); }
-    else lastFree = { text, t: performance.now() };
+    freeLog.push({ text, t: performance.now() }); if (freeLog.length > 30) freeLog.shift();
   }
-  function question() {
-    awakeUntil = 0;
-    const now = performance.now();
-    let got;
-    if (lastFree && now - lastFree.t < 1000) { got = Promise.resolve(lastFree.text); lastFree = null; }
-    else got = new Promise(resolve => { pendingQ = { resolve, timer: setTimeout(() => { pendingQ = null; resolve(''); }, 2500) }; });
-    got.then(text => {
-      if (!text) { say(['sorry']); return; }
+  function onFreePartial(p) { p = (p || '').trim(); if (p !== freePartial) { freePartial = p; if (p) freeActive = performance.now(); } }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // the user said "Oculus" + something that is not a command (or spoke during the conversation window):
+  // collect the whole question – it may run on over several stretches of speech with short pauses
+  async function question() {
+    if (asking) return;
+    asking = true; awakeUntil = 0;
+    const t0 = performance.now();
+    try {
+      onListening?.(true);
+      // keep listening while the recogniser is still hearing words; stop 1.3 s after the last word (25 s at most).
+      // A long sentence is only delivered when it ends, so the first piece may arrive several seconds from now.
+      while (performance.now() - t0 < 25000 && (freePartial || performance.now() - freeActive < 1300 || (!freeLog.some(f => f.t > t0 - 1000) && performance.now() - t0 < 3000)))
+        await sleep(80);
+      let text = freeLog.filter(f => f.t > t0 - 1000).map(f => f.text).join(' ');
+      text = text.trim();
+      const bare = text.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!bare) { say(['sorry']); return; }
       onHeard?.(text);
-      // only the wake word (plus noise): answer "Yes sir?" and wait for the question
-      if (!text.replace(/^(oculus|october|octopus|focus|obvious|hey vault|vault)\b\s*/i, '').trim()) { awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']); return; }
+      // only the wake word: answer "Yes sir?" and wait for the question
+      if (!bare.replace(/^(hey )?(oculus|october|octopus|focus|obvious|oculous|vault)\b\s*/, '').trim()) { awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']); return; }
       onQuestion ? onQuestion(text) : say(['sorry']);
-    });
+    } finally { asking = false; onListening?.(false); }
   }
   function handle(text) {
     if (!text) return;
     const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!clean && !hasUnk) return;
+    if (asking) return;                                  // already recording a question
     if (speaking()) {
       // while the headset talks it hears itself: accept only "mark" (when the sentence has no "mark" in it) and "stop"
       if (clean === 'mark' && !extSpeaking && performance.now() >= markBlockedUntil) { onHeard?.(clean); onCommand('mark'); }
@@ -152,6 +165,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
     rec.on('result', m => handle(m.result.text));
     free = new model.KaldiRecognizer(ctx.sampleRate);                  // full vocabulary, for questions
     free.on('result', m => onFree(m.result.text));
+    free.on('partialresult', m => onFreePartial(m.result.partial));
     const srcNode = ctx.createMediaStreamSource(stream);
     node = ctx.createScriptProcessor(4096, 1, 1);
     node.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); try { rec.acceptWaveformFloat(d, ctx.sampleRate); free.acceptWaveformFloat(d, ctx.sampleRate); } catch (err) { } };
@@ -173,5 +187,6 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
     feed: (f32, rate) => { rec?.acceptWaveformFloat(f32, rate); free?.acceptWaveformFloat(f32, rate); },
+    get asking() { return asking; },
   };
 }
