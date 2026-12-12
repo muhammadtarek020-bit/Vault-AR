@@ -154,9 +154,34 @@ export function mapStats(results, data, mode) {
   };
 }
 
+// ---------------- materials ----------------
+// Typical values for small models. layerMM = one sheet / tile; fc = compressive strength; joints = how pieces are connected,
+// ft = tensile strength of that connection (lets a joint carry some bending); tol = deviation limits for tile checks.
+export const JOINTS = {
+  dry: { label: 'Dry – just stacked, no glue', ft: 0 },
+  mortar: { label: 'Mortar / gypsum plaster', ft: 0.15 },
+  slip: { label: 'Clay slip', ft: 0.05 },
+  glue: { label: 'Glue (PVA / wood glue)', ft: 0.5 },
+  hotglue: { label: 'Hot glue', ft: 0.2 },
+  tape: { label: 'Tape', ft: 0.03 },
+};
+export const MATERIALS = {
+  tile: { label: 'Catalan tile (rasilla)', density: 1800, layerMM: null, fc: 10, joint: 'mortar', tol: [5, 10, 1, 2],
+    note: 'Thin fired-clay tiles laid with fast-setting gypsum, then mortar. Heavy and stiff; holds by compression.' },
+  clay: { label: 'Clay (unfired / air-dried)', density: 1700, layerMM: 15, fc: 2, joint: 'slip', tol: [3, 6, 1, 2],
+    note: 'Heavy and weak until fired; joints with slip are weak, so it behaves almost like dry masonry. Shrinks about 5–8 % while drying, so deviation grows.' },
+  cardboard: { label: 'Cardboard (corrugated)', density: 150, layerMM: 4, fc: 1, joint: 'hotglue', tol: [2, 4, 1.5, 3],
+    note: 'Very light; glued joints carry bending, so it rarely fails by thrust. It fails by crushing, buckling and humidity. Soft edges: expect 2–4 mm.' },
+  wood: { label: 'Wood (plywood / MDF)', density: 600, layerMM: 6, fc: 25, joint: 'glue', tol: [1, 2, 0.5, 1],
+    note: 'Light, strong and cut precisely (laser / CNC), so tolerances are tight. Glued joints make it work as a stiff shell.' },
+  foam: { label: 'Foam (XPS / EPS)', density: 30, layerMM: 20, fc: 0.2, joint: 'tape', tol: [2, 5, 1, 2],
+    note: 'Extremely light but soft: it dents and crushes under point loads long before the arch shape matters. Hot-wire cut edges are about ±2 mm.' },
+  custom: { label: 'Custom…', density: 1000, layerMM: 10, fc: 5, joint: 'dry', tol: [3, 6, 1, 2], note: 'Set your own values below.' },
+};
+
 // ---------------- thrust line analysis ----------------
 // joints k = 0..N on the centre line (normal sections); loads w_i on segment i (between joints i and i+1).
-export function archSetup(geo, { thickMM, density, N = 80 }) {
+export function archSetup(geo, { thickMM, density, fc = Infinity, ft = 0, N = 80 }) {
   const t = thickMM / 1000, c = resample(geo.mid, N);
   const T = c.map((_, k) => { const a = c[Math.max(0, k - 1)], b = c[Math.min(N, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; });
   const Nn = T.map(([tx, tz]) => [-tz, tx]);       // outward normal (towards the extrados)
@@ -165,7 +190,10 @@ export function archSetup(geo, { thickMM, density, N = 80 }) {
     const L = Math.hypot(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]);
     loads.push({ x: (c[i][0] + c[i + 1][0]) / 2, z: (c[i][1] + c[i + 1][1]) / 2, W: density * G * t * L, left: i + 1 });   // N per m width
   }
-  return { c, T, Nn, loads, t, h: t / 2, N, Wself: loads.reduce((a, l) => a + l.W, 0), width: geo.width, thickMM, density };
+  // joint bending strength (per m width): a glued joint can carry M = ft·t²/6 even where the thrust line leaves the section;
+  // crushing: the force across a joint may not exceed fc·t/2 per m width (eccentric load on half the section)
+  const Mt = ft * 1e6 * t * t / 6, Nmax = isFinite(fc) ? fc * 1e6 * t / 2 : Infinity;
+  return { c, T, Nn, loads, t, h: t / 2, N, Wself: loads.reduce((a, l) => a + l.W, 0), width: geo.width, thickMM, density, Mt, Nmax, fc, ft };
 }
 // prefix sums of loads left of each joint (optionally + a point load W at joint jP, line load across the width)
 function prefix(A, pl) {
@@ -177,15 +205,17 @@ function prefix(A, pl) {
 // feasible range of the left support eccentricity e0 for given H, V (null if none)
 function e0Range(A, P, H, V, h) {
   const { c, T, Nn, N } = A, c0 = c[0], n0 = Nn[0], q = n0[0] * V - n0[1] * H;
-  let lo = -h, hi = h;
+  const e0max = h + (A.Mt || 0) / Math.max(Math.hypot(H, V), 1e-9);
+  let lo = -e0max, hi = e0max;
   for (let k = 0; k <= N; k++) {
     const Rx = H, Rz = V - P.Ak[k];
     if (Rx * T[k][0] + Rz * T[k][1] <= 0) return null;          // tension across the joint
+    if (Rx * Rx + Rz * Rz > A.Nmax * A.Nmax) return null;           // the material crushes
     if (k === 0) continue;
-    const ck = c[k], D = Math.abs(Nn[k][0] * Rz - Nn[k][1] * Rx);
+    const ck = c[k], D = Math.abs(Nn[k][0] * Rz - Nn[k][1] * Rx), lim = h * D + (A.Mt || 0);
     const M0 = (c0[0] - ck[0]) * V - (c0[1] - ck[1]) * H - (P.Bk[k] - ck[0] * P.Ak[k]);
-    if (Math.abs(q) < 1e-12) { if (Math.abs(M0) > h * D) return null; continue; }
-    let a = (-h * D - M0) / q, b = (h * D - M0) / q; if (a > b) [a, b] = [b, a];
+    if (Math.abs(q) < 1e-12) { if (Math.abs(M0) > lim) return null; continue; }
+    let a = (-lim - M0) / q, b = (lim - M0) / q; if (a > b) [a, b] = [b, a];
     if (a > lo) lo = a; if (b < hi) hi = b; if (lo > hi) return null;
   }
   return [lo, hi];
@@ -235,16 +265,19 @@ function minHalfThickness(A, P) {                   // smallest h for which some
 // self-weight (+ optional line load) analysis
 export function analyse(A, pl = null) {
   const P = prefix(A, pl);
-  const hMin = minHalfThickness(A, P);
+  const hMin = minHalfThickness({ ...A, Mt: 0, Nmax: Infinity }, P);                  // pure geometry: no tension, no crushing
   const best = search(A, P, A.h, 'best'), minH = search(A, P, A.h, 'minH'), maxH = search(A, P, A.h, 'maxH');
   const crit = isFinite(hMin) ? search(A, P, hMin * 1.002, 'best', 110, 90) : null;
   const line = cand => cand ? { ...cand, ...thrustLine(A, P, cand) } : null;
-  const out = { P, safe: !!best, gsf: isFinite(hMin) ? A.h / hMin : 0, tMinMM: isFinite(hMin) ? 2 * hMin * 1000 : Infinity,
+  const geomSafe = !!search({ ...A, Mt: 0, Nmax: Infinity }, P, A.h, 'any');
+  const crushLimited = !best && !!search({ ...A, Nmax: Infinity }, P, A.h, 'any');     // would stand if the material did not crush
+  const out = { P, geomSafe, crushLimited, safe: !!best, gsf: isFinite(hMin) ? A.h / hMin : 0, tMinMM: isFinite(hMin) ? 2 * hMin * 1000 : Infinity,
     best: line(best), minH: line(minH), maxH: line(maxH), crit: line(crit) };
   const show = out.best || out.crit;
   if (show) {
     const maxF = Math.max(...show.forces);
     out.maxStressKPa = maxF / (A.t * 1) / 1000;                     // average stress in the section (per m width)
+    out.crushUse = isFinite(A.fc) ? out.maxStressKPa / (A.fc * 1000) : 0;   // fraction of the compressive strength used
   }
   return out;
 }
@@ -252,7 +285,7 @@ export function analyse(A, pl = null) {
 export function capacityAt(A, k) {
   const ok = W => !!search(A, prefix(A, { k, W }), A.h, 'any', 100, 80);
   if (!ok(0)) return 0;
-  let lo = 0, hi = A.Wself; while (ok(hi) && hi < A.Wself * 400) { lo = hi; hi *= 2; }
+  let lo = 0, hi = A.Wself; while (ok(hi) && hi < A.Wself * 20000) { lo = hi; hi *= 2; }
   for (let it = 0; it < 16; it++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
   return lo;                                                        // N per m width
 }

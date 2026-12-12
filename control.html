@@ -181,6 +181,32 @@
       </div>
     </details>
 
+    <details class="card" data-sec="material" open>
+      <summary>Material <span class="tag pill" id="matTag">–</span></summary>
+      <div class="body">
+        <select id="material"></select>
+        <div class="hint" id="matNote"></div>
+        <div class="grid2" style="margin-top:8px">
+          <div><label class="f">Layers</label><select id="layers"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="0">set total…</option></select></div>
+          <div><label class="f">One layer (mm)</label><input type="number" id="layerMM" step="0.5" min="0.5"></div>
+          <div><label class="f">Total thickness (mm)</label><input type="number" id="thick" step="0.5" min="1"></div>
+          <div><label class="f">Density (kg/m³)</label><input type="number" id="density" step="10" min="5"></div>
+          <div><label class="f">Compressive strength (MPa)</label><input type="number" id="fc" step="0.1" min="0.01"></div>
+          <div><label class="f">Joint strength (MPa)</label><input type="number" id="ft" step="0.01" min="0"></div>
+        </div>
+        <label class="f" style="margin-top:8px">Connections between pieces</label>
+        <select id="joint"></select>
+        <h3>Deviation tolerances for this material</h3>
+        <div class="grid2">
+          <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="mOk" step="0.5" min="0.5"></div>
+          <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="mWarn" step="0.5" min="0.5"></div>
+          <div><label class="f">OK if angle ≤ (°)</label><input type="number" id="mOkDeg" step="0.1" min="0.1"></div>
+          <div><label class="f">CHECK if angle ≤ (°)</label><input type="number" id="mWarnDeg" step="0.1" min="0.1"></div>
+        </div>
+        <div class="hint">Changing the material updates the thrust network, the load analysis and the map colours, and sends the tolerances to the headset. The vault shape stays the one from Rhino.</div>
+      </div>
+    </details>
+
     <details class="card" data-sec="analysis" open>
       <summary>Analysis – shown on the right</summary>
       <div class="body">
@@ -193,15 +219,11 @@
           <button data-show="load"><i style="background:#3a4552;display:grid;place-items:center;color:#ffb020;font-style:normal">⤓</i><span>Load analysis<small>how much load the vault can carry</small></span></button>
           <button data-show="tile"><i style="background:#3a4552;display:grid;place-items:center;color:#9cc3ff;font-style:normal">▦</i><span>Tile check<small>one tile in detail + list of all checks</small></span></button>
         </div>
-        <h3>Structure</h3>
+        <h3>Test load</h3>
         <div class="grid2">
-          <div><label class="f">Layers of tiles</label><select id="layers"><option value="1">1 layer</option><option value="2">2 layers</option><option value="3">3 layers</option><option value="0">other thickness…</option></select></div>
-          <div><label class="f">Total thickness (mm)</label><input type="number" id="thick" step="1" min="5"></div>
-          <div><label class="f">Density (kg/m³)</label><input type="number" id="density" step="50" min="500"></div>
-          <div><label class="f">Test load on row</label><select id="loadRow"></select></div>
-          <div><label class="f">Test load (kg, across the width)</label><input type="number" id="loadKg" step="1" min="0"></div>
+          <div><label class="f">On row</label><select id="loadRow"></select></div>
+          <div><label class="f">Load (kg, across the width)</label><input type="number" id="loadKg" step="0.1" min="0"></div>
         </div>
-        <div class="hint">The thrust network and load analysis update when you change these.</div>
       </div>
     </details>
 
@@ -345,6 +367,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=20"></script>
+<script type="module" src="control.js?v=21"></script>
 </body>
 </html>

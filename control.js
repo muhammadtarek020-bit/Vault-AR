@@ -8,7 +8,7 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
   checksJSON, checksCSV, download } from './core.js?v=3';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=10';
-import * as AN from './analysis.js?v=1';
+import * as AN from './analysis.js?v=2';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -42,7 +42,7 @@ try {
     onStatus: linkStatus,
     onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); }, 300); },
     onMessage: m => {
-      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; } renderState(); }
+      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'tts') lv?.request(m);
@@ -296,38 +296,71 @@ mapCv.onmousemove = e => {
 };
 
 // thrust network + load
-const STRUCT = JSON.parse(localStorage.getItem('vaultAR.desk.struct') || 'null') || { layers: 1, thick: +(geo.thick * 1000).toFixed(1), density: 1800, loadRow: 3, loadKg: 5 };
+// material: drives density, thickness, strength, joints and the deviation tolerances
+const tileLayer = +(geo.thick * 1000).toFixed(1);
+const presetOf = key => { const m = AN.MATERIALS[key] || AN.MATERIALS.tile; return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() }; };
+const STRUCT = { ...presetOf('tile'), layers: 1, loadRow: 3, loadKg: 5, ...JSON.parse(localStorage.getItem('vaultAR.desk.struct') || '{}') };
+if (STRUCT.thick == null || STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1);
+$('material').innerHTML = Object.entries(AN.MATERIALS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
+$('joint').innerHTML = Object.entries(AN.JOINTS).map(([k, j]) => `<option value="${k}">${j.label}</option>`).join('');
 $('loadRow').innerHTML = Array.from({ length: data.rows }, (_, i) => `<option value="${i + 1}">row ${i + 1}</option>`).join('');
-const fillStruct = () => { $('layers').value = String(STRUCT.layers); $('thick').value = STRUCT.thick; $('density').value = STRUCT.density; $('loadRow').value = STRUCT.loadRow; $('loadKg').value = STRUCT.loadKg; };
-fillStruct();
-const saveStruct = () => { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; if (shown === 'tna' || shown === 'load') structure(); };
-$('layers').onchange = () => { STRUCT.layers = +$('layers').value; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * geo.thick * 1000).toFixed(1); fillStruct(); saveStruct(); };
-$('thick').onchange = () => { const v = +$('thick').value; if (v >= 3) { STRUCT.thick = v; STRUCT.layers = 0; } fillStruct(); saveStruct(); };
-$('density').onchange = () => { const v = +$('density').value; if (v >= 200) STRUCT.density = v; fillStruct(); saveStruct(); };
+const fillStruct = () => {
+  const m = AN.MATERIALS[STRUCT.material];
+  $('material').value = STRUCT.material; $('matNote').textContent = m.note; $('matTag').textContent = m.label.split(' (')[0].replace('…', '');
+  $('layers').value = String(STRUCT.layers); $('layerMM').value = STRUCT.layerMM; $('thick').value = STRUCT.thick; $('density').value = STRUCT.density;
+  $('fc').value = STRUCT.fc; $('ft').value = STRUCT.ft; $('joint').value = STRUCT.joint;
+  [$('mOk').value, $('mWarn').value, $('mOkDeg').value, $('mWarnDeg').value] = STRUCT.tol;
+  $('loadRow').value = STRUCT.loadRow; $('loadKg').value = STRUCT.loadKg;
+};
+// the tolerances belong to the material: copy them into the check settings and send them to the headset
+function applyTolerances(announce) {
+  const [okMM, warnMM, okDeg, warnDeg] = STRUCT.tol;
+  if (settings.okMM === okMM && settings.warnMM === warnMM && settings.okDeg === okDeg && settings.warnDeg === warnDeg) return;
+  Object.assign(settings, { okMM, warnMM: Math.max(okMM, warnMM), okDeg, warnDeg: Math.max(okDeg, warnDeg) }); saveSettings(settings); fillSettings();
+  const { tip, ...rest } = settings; send({ type: 'settings', settings: rest });
+  if (announce) toast(`Tolerances for ${AN.MATERIALS[STRUCT.material].label}: OK ≤ ${okMM} mm / ${okDeg}°, CHECK ≤ ${warnMM} mm / ${warnDeg}°` + (connected() ? ' – sent to the headset.' : '. Sent when the headset connects.'));
+  refreshAll();
+}
+const saveStruct = () => { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; fillStruct(); if (shown === 'tna' || shown === 'load') structure(); };
+const num = (id, min) => { const v = parseFloat($(id).value); return isFinite(v) && v >= min ? v : null; };
+$('material').onchange = () => { Object.assign(STRUCT, presetOf($('material').value)); if (!STRUCT.layers) STRUCT.layers = 1; STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); applyTolerances(true); };
+$('layers').onchange = () => { STRUCT.layers = +$('layers').value; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); };
+$('layerMM').onchange = () => { const v = num('layerMM', 0.5); if (v) { STRUCT.layerMM = v; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * v).toFixed(1); } saveStruct(); };
+$('thick').onchange = () => { const v = num('thick', 1); if (v) { STRUCT.thick = v; STRUCT.layers = 0; } saveStruct(); };
+$('density').onchange = () => { const v = num('density', 5); if (v) STRUCT.density = v; saveStruct(); };
+$('fc').onchange = () => { const v = num('fc', 0.01); if (v) STRUCT.fc = v; saveStruct(); };
+$('ft').onchange = () => { const v = num('ft', 0); if (v != null) STRUCT.ft = v; saveStruct(); };
+$('joint').onchange = () => { STRUCT.joint = $('joint').value; STRUCT.ft = AN.JOINTS[STRUCT.joint].ft; saveStruct(); };
+['mOk', 'mWarn', 'mOkDeg', 'mWarnDeg'].forEach((id, i) => { $(id).onchange = () => { const v = num(id, 0.1); if (v) STRUCT.tol[i] = v; saveStruct(); applyTolerances(true); }; });
 $('loadRow').onchange = () => { STRUCT.loadRow = +$('loadRow').value; saveStruct(); };
-$('loadKg').onchange = () => { const v = +$('loadKg').value; if (v >= 0) STRUCT.loadKg = v; fillStruct(); saveStruct(); };
-let capCache = null;
+$('loadKg').onchange = () => { const v = num('loadKg', 0); if (v != null) STRUCT.loadKg = v; saveStruct(); };
+fillStruct();let capCache = null;
 const kg = N => N * geo.width / 9.81;                            // N per m strip -> kg over the full width
+const force = N => N >= 1000 ? (N / 1000).toFixed(2) + ' kN' : N >= 10 ? N.toFixed(0) + ' N' : N.toFixed(1) + ' N';   // total over the width
+const stress = kPa => kPa >= 1000 ? (kPa / 1000).toFixed(2) + ' MPa' : kPa >= 1 ? kPa.toFixed(0) + ' kPa' : (kPa * 1000).toFixed(0) + ' Pa';
 const statHTML = cells => cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
 function structure() {
-  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density });
+  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
+  const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], jointName = AN.JOINTS[STRUCT.joint].label.split(' (')[0].split(' –')[0].toLowerCase();
   const self = AN.analyse(A);
   if (shown === 'tna') {
     AN.drawSection($('tnaCanvas'), A, self, { height: 290 });
     AN.drawForce($('forceCanvas'), A, self);
     const L = self.best || self.crit;
     $('tnaStats').innerHTML = statHTML([
-      ['Thickness', STRUCT.thick + ' mm'], ['Self-weight', kg(A.Wself).toFixed(0) + ' kg'], ['Safety factor', self.gsf.toFixed(2)],
-      ['Thrust H min', self.minH ? (self.minH.H * geo.width / 1000).toFixed(2) + ' kN' : '–'], ['Thrust H max', self.maxH ? (self.maxH.H * geo.width / 1000).toFixed(2) + ' kN' : '–'],
+      ['Material', matName], ['Thickness', STRUCT.thick + ' mm'], ['Self-weight', kg(A.Wself) < 10 ? kg(A.Wself).toFixed(2) + ' kg' : kg(A.Wself).toFixed(0) + ' kg'],
+      ['Safety factor (shape)', self.gsf.toFixed(2)], ['Strength used', self.crushUse != null ? (self.crushUse * 100).toFixed(self.crushUse < 0.01 ? 2 : 0) + ' %' : '–'], ['Joints', jointName],
+      ['Thrust H min', self.minH ? force(self.minH.H * geo.width) : '–'], ['Thrust H max', self.maxH ? force(self.maxH.H * geo.width) : '–'],
       ['Needs at least', self.tMinMM.toFixed(1) + ' mm'],
-      ['Push on each foot', L ? (L.H * geo.width / 1000).toFixed(2) + ' kN sideways' : '–'], ['Weight on each foot', L ? (L.V * geo.width / 1000).toFixed(2) + ' kN' : '–'],
-      ['Stress (average)', self.maxStressKPa ? self.maxStressKPa.toFixed(0) + ' kPa' : '–'],
+      ['Push on each foot', L ? force(L.H * geo.width) + ' sideways' : '–'], ['Weight on each foot', L ? force(L.V * geo.width) : '–'],
+      ['Stress (average)', self.maxStressKPa ? stress(self.maxStressKPa) : '–'],
     ]);
     const v = $('tnaVerdict');
-    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>No line of thrust fits inside ${STRUCT.thick} mm.</b> By pure limit analysis this arch shape needs at least <b>${self.tMinMM.toFixed(1)} mm</b> (safety factor ${self.gsf.toFixed(2)}). The red line is the best possible one – where it leaves the tiles, the vault relies on the plaster/mortar bond (tension). Use ${Math.ceil(self.tMinMM * 2 / (geo.thick * 1000))} layers for a safety factor of about 2, or set the real thickness on the left.`; }
-    else if (self.gsf < 2) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands, but with little margin</b> (safety factor ${self.gsf.toFixed(2)}; about 2 or more is usual for masonry). Lines of thrust fit between the green (lowest thrust) and red (highest thrust) dashed lines.`; }
-    else { v.className = 'verdict good'; v.innerHTML = `<b>Safe under its own weight</b> – safety factor ${self.gsf.toFixed(2)}. Any line between the green and red dashed lines is in equilibrium inside the tiles.`; }
-    drawNetwork(L, self.safe ? 0xffd60a : 0xff4b3e);
+    if (self.safe && self.geomSafe && self.gsf >= 2) { v.className = 'verdict good'; v.innerHTML = `<b>Safe under its own weight</b> – the shape alone gives a safety factor of ${self.gsf.toFixed(2)}, and the ${matName.toLowerCase()} uses only ${(self.crushUse * 100).toFixed(1)} % of its strength.`; }
+    else if (self.safe && self.geomSafe) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands, but with little margin</b> (safety factor ${self.gsf.toFixed(2)}; about 2 or more is usual). Lines of thrust fit between the green (lowest thrust) and red (highest thrust) dashed lines.${A.Mt ? ` The ${jointName} joints add some extra help.` : ''}`; }
+    else if (self.safe) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands only because the joints are connected</b> (${jointName}). With dry joints no line of thrust would fit in ${STRUCT.thick} mm – the shape needs ${self.tMinMM.toFixed(1)} mm. Where the line leaves the material the joints work in bending; if they fail (humidity, peeling glue) it would fold.`; }
+    else if (self.crushLimited) { v.className = 'verdict bad'; v.innerHTML = `<b>The ${matName.toLowerCase()} would crush</b> – a line of thrust exists, but the force is more than ${STRUCT.fc} MPa × ${STRUCT.thick} mm can take. Use a thicker or stronger material.`; }
+    else { v.className = 'verdict bad'; v.innerHTML = `<b>No line of thrust fits inside ${STRUCT.thick} mm</b>${A.Mt ? `, even with the ${jointName} joints` : ''}. This shape needs at least <b>${self.tMinMM.toFixed(1)} mm</b> with dry joints (safety factor now ${self.gsf.toFixed(2)}). Add layers or use stronger connections (glue).`; }    drawNetwork(L, self.safe ? 0xffd60a : 0xff4b3e);
   }
   if (shown === 'load') {
     if (!capCache) capCache = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1); if (k == null) return null; const foot = k <= 2 || k >= A.N - 2; return { row: i + 1, k, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; }).filter(Boolean);
@@ -338,13 +371,13 @@ function structure() {
     const capHere = capCache.find(c => c.row === STRUCT.loadRow)?.kg ?? 0, weakest = capCache.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null), onFoot = capCache.find(c => c.row === STRUCT.loadRow)?.foot;
     $('loadStats').innerHTML = statHTML([
       ['Test load', STRUCT.loadKg + ' kg'], ['Most on row ' + STRUCT.loadRow, onFoot ? 'on the foot' : capHere.toFixed(1) + ' kg'], ['Weakest row', weakest ? `row ${weakest.row}: ${weakest.kg.toFixed(1)} kg` : '–'],
-      ['Self-weight', kg(A.Wself).toFixed(0) + ' kg'], ['Thickness', STRUCT.thick + ' mm'], ['Safety factor now', res.gsf.toFixed(2)],
+      ['Material', matName], ['Self-weight', kg(A.Wself) < 10 ? kg(A.Wself).toFixed(2) + ' kg' : kg(A.Wself).toFixed(0) + ' kg'], ['Strength used', res.crushUse != null ? (res.crushUse * 100).toFixed(res.crushUse < 0.01 ? 2 : 0) + ' %' : '–'],
     ]);
     const v = $('loadVerdict');
-    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> at ${STRUCT.thick} mm (it needs ${self.tMinMM.toFixed(1)} mm), so by limit analysis it has no spare capacity for extra load. Increase the thickness / layers on the left to see the load it could carry.`; }
+    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> in ${matName.toLowerCase()} at ${STRUCT.thick} mm, so it has no spare capacity for extra load. Add layers, or choose glued joints / a stronger material in the Material card.`; }
     else if (onFoot) { v.className = 'verdict good'; v.innerHTML = `<b>Row ${STRUCT.loadRow} sits on the foot</b> – a load there goes straight into the floor and does not bend the arch. Put the test load on a row higher up.`; }
     else if (res.safe) { v.className = 'verdict ' + (STRUCT.loadKg <= capHere / 2 ? 'good' : 'warn'); v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is carried</b> – a line of thrust still fits (yellow). It would collapse at about <b>${capHere.toFixed(1)} kg</b> there${STRUCT.loadKg > capHere / 2 ? '; that is less than a safety factor of 2 – keep loads smaller' : ''}.`; }
-    else { v.className = 'verdict bad'; v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is too much</b> – no line of thrust fits any more (the red line leaves the tiles), so a hinge mechanism would form. Limit there: about <b>${capHere.toFixed(1)} kg</b>.`; }
+    else { v.className = 'verdict bad'; v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is too much</b> – ${res.crushLimited ? 'the material would crush under it' : 'no line of thrust fits any more (the red line leaves the material), so it would fold at hinges'}. Limit there: about <b>${capHere.toFixed(1)} kg</b>.`; }
     drawNetwork(res.best || res.crit, res.safe ? 0xffd60a : 0xff4b3e);
   }
 }
@@ -440,6 +473,7 @@ $('saveSettings').onclick = () => {
   FIELDS.forEach(f => { const v = parseFloat($(f).value); if (isFinite(v) && v > 0) settings[f] = v; });
   if (settings.warnMM < settings.okMM) settings.warnMM = settings.okMM;
   if (settings.warnDeg < settings.okDeg) settings.warnDeg = settings.okDeg;
+  STRUCT.tol = [settings.okMM, settings.warnMM, settings.okDeg, settings.warnDeg]; localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); fillStruct();
   saveSettings(settings); fillSettings();
   const { tip, ...rest } = settings;
   send({ type: 'settings', settings: rest });
@@ -469,5 +503,5 @@ $('clearAll').onclick = () => {
 let toastT = null;
 function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
 
-fillSettings(); renderState(); show(shown);
+fillSettings(); applyTolerances(false); renderState(); show(shown);
 window.__desk = { data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
