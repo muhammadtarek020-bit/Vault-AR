@@ -49,6 +49,9 @@
     <span>Laptop code</span><input id="linkCode" inputmode="numeric" maxlength="6" placeholder="000000">
     <button class="ui" id="linkBtn">Connect</button> <span id="linkStatus">not connected</span>
   </div>
+  <div class="row">
+    <button class="ui" id="voiceBtn">Enable voice</button> <span class="muted" id="voiceStatus">voice off</span>
+  </div>
   <div id="arSlot"></div>
   <div id="status">Loading…</div>
 
@@ -72,6 +75,13 @@
     <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
       X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
   </ol>
+  <h2>Voice control</h2>
+  <ol>
+    <li>Press <b>Enable voice</b> once (allow the microphone). First time it downloads a 41 MB speech model; after that it starts by itself.</li>
+    <li>Say <b>"Oculus"</b> – it answers <i>"Yes sir?"</i> – then a command, or say both together: <b>"Oculus, check the tile"</b>.</li>
+    <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
+    <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
+  </ol>
   <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
   <h2>Tile checks (<span id="resCount">0</span>)</h2>
@@ -85,6 +95,6 @@
     <tbody id="results"></tbody>
   </table>
 </div>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

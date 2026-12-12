@@ -1,0 +1,142 @@
+// Catalan Vault AR – voice control for the Quest page.
+// Listening: offline speech recognition in the headset (Vosk, small English model, limited command grammar).
+// Speaking: pre-recorded voice clips (voice.wav + voice.json) played through the headset speakers,
+// because the Quest Browser's own speech functions are not reliable in AR.
+const VOSK_URL = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
+const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
+const WAKE = ['oculus', 'hey vault', 'vault'];
+const COMMANDS = {
+  'check the tile': 'check', 'check tile': 'check', 'check': 'check',
+  'mark': 'mark',
+  'next row': 'rowNext', 'previous row': 'rowPrev',
+  'lock': 'lock', 'unlock': 'unlock',
+  'show all rows': 'showAll', 'show all': 'showAll', 'hide rows': 'hideRows',
+  'labels on': 'labelsOn', 'labels off': 'labelsOff',
+  'repeat': 'repeat', 'what is next': 'next', "what's next": 'next',
+  'cancel': 'cancel', 'align': 'align',
+};
+const GRAMMAR = [...WAKE, ...Object.keys(COMMANDS), '[unk]'];
+const AWAKE_MS = 8000;
+const SAYS_MARK = new Set(['checking', 'aligning', 'hold_still', 'voice_ready', 'mark_b', 'mark_c', 'mark_d']);   // reply clips that contain a command word
+
+export function numberKeys(v, decimals = 0) {
+  v = Math.abs(v);
+  const r = decimals ? Math.round(v * 10) / 10 : Math.round(v);
+  const int = Math.floor(r), keys = [];
+  if (int <= 20) keys.push('n' + int);
+  else if (int < 100) { keys.push('n' + Math.floor(int / 10) * 10); if (int % 10) keys.push('n' + (int % 10)); }
+  else keys.push(...String(int).split('').map(d => 'n' + d));
+  const dec = Math.round((r - int) * 10);
+  if (decimals && dec) keys.push('point', 'n' + dec);
+  return keys;
+}
+export function tileKeys(name) {                      // "C04-R03" -> tile, column four, row three
+  const m = /C(\d+)-R(\d+)/.exec(name || '');
+  return m ? ['tile', 'column', ...numberKeys(+m[1]), 'row', ...numberKeys(+m[2])] : ['tile'];
+}
+// spoken version of a tile-check result
+export function resultKeys(r) {
+  const k = [...tileKeys(r.tile), { OK: 'st_ok', CHECK: 'st_check', FIX: 'st_fix' }[r.status]];
+  if (r.status === 'OK') {
+    k.push('no_correction');
+    if (r.next) k.push('continue_with', ...tileKeys(r.next).slice(1));
+  } else {
+    let said = false;
+    for (const part of (r.advice || '').split('; ')) {
+      let m;
+      if ((m = /move (\d+) mm toward the (A–B|C–D) foot/.exec(part))) { k.push('move', ...numberKeys(+m[1]), 'mm_mid', m[2] === 'A–B' ? 'toward_ab' : 'toward_cd'); said = true; }
+      else if ((m = /move (\d+) mm toward the (A–C|B–D) side/.exec(part))) { k.push('move', ...numberKeys(+m[1]), 'mm_mid', m[2] === 'A–C' ? 'toward_ac' : 'toward_bd'); said = true; }
+      else if ((m = /(lower|raise) it (\d+) mm/.exec(part))) { k.push(m[1], ...numberKeys(+m[2]), 'mm'); said = true; }
+      else if ((m = /make it (flatter|steeper) by ([\d.]+)°/.exec(part))) { k.push(m[1], ...numberKeys(+m[2], 1), 'deg'); said = true; }
+      else if ((m = /lower the (A–C|B–D) side by ([\d.]+)°/.exec(part))) { k.push(m[1] === 'A–C' ? 'lower_ac' : 'lower_bd', ...numberKeys(+m[2], 1), 'deg'); said = true; }
+    }
+    if (!said) k.push('worst', ...numberKeys(r.maxMM), 'mm_mid', 'off');
+  }
+  if (r.touchMM > 4) k.push('touch_inconsistent');
+  return k;
+}
+
+export function createVoice({ onCommand, onStatus, onHeard }) {
+  let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
+  let model = null, rec = null, stream = null, node = null, awakeUntil = 0, status = 'off';
+  const setStatus = s => { status = s; onStatus?.(s); };
+
+  async function loadSprite() {
+    const [meta, buf] = await Promise.all([fetch('voice.json?v=4').then(r => r.json()), fetch('voice.wav?v=4').then(r => r.arrayBuffer())]);
+    clips = meta.clips; sprite = await ctx.decodeAudioData(buf);
+  }
+  function say(keys) {
+    if (!ctx || !sprite) return queue;
+    queue = queue.then(() => new Promise(res => {
+      let t = ctx.currentTime + 0.05;
+      for (const key of keys) {
+        const c = clips[key]; if (!c) continue;
+        const src = ctx.createBufferSource(); src.buffer = sprite;
+        const gain = ctx.createGain(); gain.gain.value = 1.6;          // loud enough on site
+        src.connect(gain).connect(ctx.destination);
+        src.start(t, c[0], c[1]); t += c[1] + 0.04;
+      }
+      const ms = (t - ctx.currentTime) * 1000;
+      speakingUntil = performance.now() + ms + 350;
+      if (keys.some(k => SAYS_MARK.has(k))) markBlockedUntil = speakingUntil;
+      setTimeout(res, ms);
+    }));
+    return queue;
+  }
+  async function cachedModelUrl() {
+    try {
+      const cache = await caches.open('vault-voice-v1');
+      let resp = await cache.match(MODEL_URL);
+      if (!resp) { setStatus('downloading voice model (41 MB, once)…'); await cache.put(MODEL_URL, await fetch(MODEL_URL)); resp = await cache.match(MODEL_URL); }
+      return URL.createObjectURL(await resp.blob());
+    } catch (e) { return MODEL_URL; }
+  }
+  function handle(text) {
+    if (!text) return;
+    const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
+    // while the headset talks, ignore what it hears (its own voice) – except "mark" if the sentence has no "mark" in it
+    if (performance.now() < speakingUntil && !(clean === 'mark' && performance.now() >= markBlockedUntil)) return;
+    if (!clean) return;                                   // only unrecognised chatter
+    onHeard?.(clean);
+    let t = ' ' + clean + ' ';
+    let woke = false;
+    for (const w of WAKE) if (t.startsWith(' ' + w + ' ')) { t = t.slice(w.length + 1); woke = true; break; }
+    t = t.trim();
+    const now = performance.now();
+    if (woke && !t) { awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
+    const id = COMMANDS[t];
+    if (!id) { if (woke) say(['sorry']); return; }
+    // "mark" is always accepted while aligning/checking; other commands need the wake word first
+    if (woke || now < awakeUntil || id === 'mark') { awakeUntil = now + AWAKE_MS; onCommand(id); }
+  }
+  async function start() {
+    if (rec) return;
+    setStatus('starting…');
+    ctx = ctx || new AudioContext();
+    await ctx.resume();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    await loadSprite();
+    if (!window.Vosk) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = VOSK_URL; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    if (!model) { const url = await cachedModelUrl(); setStatus('loading voice model…'); model = await window.Vosk.createModel(url); }
+    rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(GRAMMAR));
+    rec.on('result', m => handle(m.result.text));
+    const srcNode = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = e => { try { rec.acceptWaveformFloat(e.inputBuffer.getChannelData(0), ctx.sampleRate); } catch (err) { } };
+    srcNode.connect(node); node.connect(ctx.destination);
+    setStatus('listening – say "Oculus"');
+    say(['voice_ready']);
+  }
+  function stop() {
+    node?.disconnect(); node = null;
+    stream?.getTracks().forEach(t => t.stop()); stream = null;
+    rec?.remove?.(); rec = null;
+    setStatus('off');
+  }
+  return {
+    start, stop, say, handle,
+    get on() { return !!rec; }, get status() { return status; },
+    // testing: feed audio straight into the recognizer
+    feed: (f32, rate) => rec?.acceptWaveformFloat(f32, rate),
+  };
+}

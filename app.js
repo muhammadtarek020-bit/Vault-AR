@@ -11,6 +11,7 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download } from './core.js?v=3';
 import { join } from './sync.js?v=3';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=4';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -151,6 +152,55 @@ let anchors = {}, pendingAnchors = null, refSpace = null, session = null, bounde
 let results = JSON.parse(localStorage.getItem(K.results) || '[]');
 let link = null, dirty = true, lastState = '';
 
+// ---------- voice control ----------
+const voice = createVoice({
+  onCommand: id => voiceCommand(id),
+  onStatus: s => { S.voice = s; document.getElementById('voiceStatus').textContent = s; document.getElementById('voiceBtn').textContent = voice?.on ? 'Turn voice off' : 'Enable voice'; drawMenu(); dirty = true; },
+  onHeard: t => { S.heard = t; dirty = true; },
+});
+const speak = keys => { if (voice.on) voice.say(keys); };
+function nextUnchecked() {
+  const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile));
+  return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
+}
+function voiceMark() {
+  if ((S.mode !== 'align' && S.mode !== 'check') || S.cap) return;      // a stray "mark" does nothing
+  const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
+  if (!c) return;
+  S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
+}
+function voiceCommand(id) {
+  switch (id) {
+    case 'check':
+      if (!S.fit) return speak(['align_first']);
+      act('measure'); return speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
+    case 'align': act('align'); return speak(S.locked ? ['locked_first'] : ['aligning']);
+    case 'mark': return voiceMark();
+    case 'rowNext': act('rowNext'); return speak(['row', ...numberKeys(S.row)]);
+    case 'rowPrev': act('rowPrev'); return speak(['row', ...numberKeys(S.row)]);
+    case 'lock':
+      if (!S.locked && !S.fit) return speak(['align_first']);
+      if (!S.locked) act('lock'); return speak(['locked']);
+    case 'unlock': if (S.locked) act('lock'); return speak(['unlocked']);
+    case 'showAll': if (!S.showAll) act('all'); return speak(['showing_all']);
+    case 'hideRows': if (S.showAll) act('all'); return speak(['hiding']);
+    case 'labelsOn': if (!S.labels) act('labels'); return speak(['labels_on']);
+    case 'labelsOff': if (S.labels) act('labels'); return speak(['labels_off']);
+    case 'repeat': { const r = results.at(-1); return speak(r ? resultKeys(r) : ['nothing_repeat']); }
+    case 'next': {
+      const r = results.at(-1), name = r?.status === 'OK' && r.next ? r.next : nextUnchecked();
+      return speak(name ? ['next_tile', ...tileKeys(name).slice(1)] : ['nothing_next']);
+    }
+    case 'cancel': act('cancel'); return speak(['cancelled']);
+  }
+}
+async function toggleVoice() {
+  if (voice.on) { voice.stop(); localStorage.setItem('vaultAR.voice', '0'); return; }
+  try { await voice.start(); localStorage.setItem('vaultAR.voice', '1'); }
+  catch (e) { voice.stop(); S.voice = 'could not start: ' + (e.message || e); document.getElementById('voiceStatus').textContent = S.voice; msg('Voice could not start: allow the microphone for this page and try again.'); }
+}
+document.getElementById('voiceBtn').onclick = toggleVoice;
+
 // ---------- placement ----------
 function refit() {
   const keys = SETOUT_KEYS.filter(k => S.world[k]);
@@ -242,7 +292,7 @@ function capture(p) {
   if (S.mode === 'align') {
     S.tmp.push(p.clone());
     const n = S.tmp.length;
-    if (n < 4) { msg(`ALIGN (${n + 1}/4): ` + PROMPT[SETOUT_KEYS[n]]); return; }
+    if (n < 4) { msg(`ALIGN (${n + 1}/4): ` + PROMPT[SETOUT_KEYS[n]]); speak([['mark_b', 'mark_c', 'mark_d'][n - 1]]); return; }
     const fit = fitFloor(SETOUT_KEYS.map(k => mS[k]), S.tmp);
     S.world = {};
     SETOUT_KEYS.forEach((k, i) => { S.world[k] = new THREE.Vector3(S.tmp[i].x, fit.floorY, S.tmp[i].z); });   // flat, level floor
@@ -255,15 +305,17 @@ function capture(p) {
     const worst = Math.max(...fit.residuals.map(r => r.xy)), level = Math.max(...fit.residuals.map(r => Math.abs(r.dz)));
     msg(`Aligned on 4 marks. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
       (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : ' Saving 4 anchors…'));
+    speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
     return;
   }
   if (S.mode === 'check') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
     S.tmp.push(local);
-    if (S.tmp.length < 3) { msg(`CHECK TILE (${S.tmp.length + 1}/3): touch ANOTHER top corner of the same tile, trigger.`); return; }
+    if (S.tmp.length < 3) { msg(`CHECK TILE (${S.tmp.length + 1}/3): touch ANOTHER top corner of the same tile, trigger.`); speak([S.tmp.length === 1 ? 'corner2' : 'corner3']); return; }
     const r = evaluateCheck(data, S.tmp, settings, results);
     S.mode = 'idle'; S.tmp = [];
-    if (r.error) { msg(r.error); return; }
+    if (r.error) { msg(r.error); speak(['no_tile']); return; }
+    speak(resultKeys(r));
     results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults();
     let t = r.summary + (r.status === 'OK' ? ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}` : ' FIX: ' + r.advice + '.');
     if (r.touchMM > 4) t += ` (Touches inconsistent by ${r.touchMM} mm – check again to confirm.)`;
@@ -324,7 +376,7 @@ function drawMenu() {
   g.fillText(`Row ${S.row}/${NROWS}  ·  1:${SCALES[S.scaleIdx]}  ·  ${S.locked ? 'LOCKED' : 'unlocked'}`, 18, 38);
   g.font = '20px system-ui, sans-serif'; g.fillStyle = '#9fb0c0';
   const nA = SETOUT_KEYS.filter(k => anchors[k]).length;
-  g.fillText(`Anchors ${S.tracked}/${nA || 4} tracked · laptop: ${S.link}`, 18, 68);
+  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop: ${S.link} · voice: ${voice.on ? 'on' : 'off'}`, 18, 68);
   g.fillStyle = SCALES[S.scaleIdx] === 1 ? '#e6edf3' : '#ffb020'; g.font = '21px system-ui, sans-serif';
   let y = 100, line = '';
   for (const w of S.msg.split(' ')) {
@@ -382,7 +434,7 @@ function updateCapture() {
       S.cap = null; cap.c.userData.ballMat.color.set(0xffe600);
       const mean = cap.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / cap.samples.length);
       const spread = Math.sqrt(cap.samples.reduce((s, p) => s + p.distanceToSquared(mean), 0) / cap.samples.length) * 1000;
-      if (spread > settings.holdMM) msg(`Hand moved (±${spread.toFixed(1)} mm). Hold the tip still and pull the trigger again.`);
+      if (spread > settings.holdMM) { msg(`Hand moved (±${spread.toFixed(1)} mm). Hold the tip still and pull the trigger again (or say "mark").`); speak(['hold_still']); }
       else capture(mean);
     }
   }
@@ -500,7 +552,8 @@ function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
     scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
-    residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings };
+    residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
+    voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '' };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -546,6 +599,7 @@ renderer.xr.addEventListener('sessionstart', async () => {
   S.inXR = true; S.fit = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
   session.requestReferenceSpace('bounded-floor').then(s => { boundedSpace = s; }).catch(() => { });
   msg('Press A (or "Align A·B·C·D") and touch the 4 floor marks.');
+  if (localStorage.getItem('vaultAR.voice') === '1' && !voice.on) voice.start().catch(() => { });
   await restoreAnchors();
 });
 renderer.xr.addEventListener('sessionend', () => {
@@ -575,5 +629,5 @@ renderer.setAnimationLoop((t, frame) => {
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
-window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop,
+window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
