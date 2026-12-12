@@ -91,14 +91,17 @@ const view = $('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(devicePixelRatio);
 view.prepend(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x12161b);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
 camera.position.set(2.6, 2.0, 2.2);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.5, -0.6); controls.update();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4048, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 3); scene.add(sun);
-const grid = new THREE.GridHelper(4, 40, 0x2c343d, 0x222930); grid.position.set(0, 0, -0.595); scene.add(grid);
+// floor grid: turquoise every 10 cm, white every 50 cm, centred under the vault
+const gridFine = new THREE.GridHelper(6, 60, 0x2ee6d6, 0x2ee6d6); gridFine.material.transparent = true; gridFine.material.opacity = 0.22;
+const grid = new THREE.GridHelper(6, 12, 0xffffff, 0xffffff); grid.material.transparent = true; grid.material.opacity = 0.45;
+for (const g of [gridFine, grid]) { g.position.set(0, 0, -0.595); g.material.depthWrite = false; scene.add(g); }
 function sprite(text, color, h = 0.07) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const g = c.getContext('2d'); g.fillStyle = color; g.font = 'bold 96px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);

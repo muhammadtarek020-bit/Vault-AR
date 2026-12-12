@@ -8,11 +8,14 @@
 <link rel="icon" href="icon-192.png?v=2">
 <meta name="theme-color" content="#14181d">
 <style>
-  :root { --bg: #0f1216; --panel: #171b21; --card: #1d232a; --line: #2c343d; --text: #e7ecf1; --mute: #8d99a6;
+  :root { --bg: #000000; --panel: #050607; --card: #0c0e10; --line: #1d2328; --turq: #2ee6d6; --text: #e7ecf1; --mute: #8d99a6;
           --accent: #3d8bfd; --ok: #2ee66b; --check: #ffb020; --fix: #ff4b3e; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-  header { height: 54px; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header { height: 54px; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line); position: relative; }
+  header .credit { position: absolute; left: 50%; transform: translateX(-50%); font-size: 13.5px; letter-spacing: .6px; color: var(--mute); white-space: nowrap; pointer-events: none; }
+  header .credit b { color: var(--turq); font-weight: 600; }
+  @media (max-width: 1250px) { header .credit { display: none; } }
   header .logo { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
   header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
   header .sub { color: var(--mute); font-size: 12.5px; }
@@ -47,10 +50,10 @@
   button.wide { flex: 1 1 100%; text-align: left; }
   .pad { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; justify-content: center; margin: 8px 0 2px; }
   .pad button { padding: 8px 0; }
-  select, input[type=number], input[type=text], input[type=password], input:not([type]) { background: #11151a; color: var(--text); border: 1px solid #3a444f; border-radius: 6px; padding: 5px 6px; font: inherit; width: 100%; }
+  select, input[type=number], input[type=text], input[type=password], input:not([type]) { background: #050607; color: var(--text); border: 1px solid #3a444f; border-radius: 6px; padding: 5px 6px; font: inherit; width: 100%; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
   label.f { font-size: 12px; color: var(--mute); display: block; }
-  .msg { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 13px; margin-top: 8px; min-height: 38px; }
+  .msg { background: #050607; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 13px; margin-top: 8px; min-height: 38px; }
   .hint { font-size: 12px; color: var(--mute); margin-top: 6px; }
   .row { display: flex; align-items: center; gap: 8px; } .row > * { flex: 1; }
   .big { font: 650 18px/1.2 "Segoe UI"; }
@@ -63,15 +66,15 @@
   /* centre */
   #view { position: relative; overflow: hidden; min-width: 0; }
   #view canvas { display: block; }
-  #legend3d { position: absolute; left: 12px; bottom: 12px; background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+  #legend3d { position: absolute; left: 12px; bottom: 12px; background: rgba(0, 0, 0, .8); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
   #legend3d i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
   #rowbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
-            background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+            background: rgba(0, 0, 0, .8); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
   #rowbar b { min-width: 86px; text-align: center; }
   #viewTools { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
-  #viewTools button { background: rgba(15, 18, 22, .85); padding: 5px 9px; font-size: 12.5px; }
+  #viewTools button { background: rgba(0, 0, 0, .8); padding: 5px 9px; font-size: 12.5px; }
   #viewTools button.on { border-color: var(--accent); color: #9cc3ff; }
-  #mapBadge { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); background: rgba(15, 18, 22, .85); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; display: none; }
+  #mapBadge { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, .8); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; display: none; }
   /* right strip */
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; position: sticky; top: -12px; background: var(--panel); padding: 12px 0 8px; margin-top: -12px; z-index: 2; }
   .tabs button { padding: 4px 9px; font-size: 12.5px; border-radius: 999px; }
@@ -79,17 +82,17 @@
   .pane { display: none; } .pane.sel { display: block; }
   .pane > .card { padding: 12px; }
   .pane h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
-  canvas.map { width: 100%; display: block; border-radius: 8px; background: #12161b; border: 1px solid var(--line); margin-top: 8px; cursor: crosshair; }
+  canvas.map { width: 100%; display: block; border-radius: 8px; background: #050607; border: 1px solid var(--line); margin-top: 8px; cursor: crosshair; }
   .badge { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 700; font-size: 12px; }
   .badge.OK { background: rgba(46, 230, 107, .16); color: var(--ok); } .badge.CHECK { background: rgba(255, 176, 32, .16); color: var(--check); }
   .badge.FIX { background: rgba(255, 75, 62, .16); color: var(--fix); }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
-  .stat { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .stat { background: #050607; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
   .stat span { display: block; font-size: 11px; color: var(--mute); } .stat b { font-size: 14.5px; }
-  .verdict { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: #12161b; border-left: 3px solid var(--accent); font-size: 13px; }
+  .verdict { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: #050607; border-left: 3px solid var(--accent); font-size: 13px; }
   .verdict.good { border-left-color: var(--ok); } .verdict.bad { border-left-color: var(--fix); } .verdict.warn { border-left-color: var(--check); }
-  #heat { width: 100%; border-radius: 8px; background: #12161b; border: 1px solid var(--line); margin-top: 10px; }
-  .advice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #12161b; border-left: 3px solid var(--accent); }
+  #heat { width: 100%; border-radius: 8px; background: #050607; border: 1px solid var(--line); margin-top: 10px; }
+  .advice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #050607; border-left: 3px solid var(--accent); }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   th { text-align: left; color: var(--mute); font-weight: 600; padding: 4px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); }
   td { padding: 4px; border-bottom: 1px solid #232a31; }
@@ -116,6 +119,7 @@
 <header>
   <img class="logo" src="icon-192.png?v=2" alt="">
   <div><h1>Catalan Vault AR</h1><div class="sub">1800 × 1190 × 1200 mm · 92 tiles · laptop control</div></div>
+  <div class="credit">Designed by <b>Muhammad Tarek</b></div>
   <div class="spacer"></div>
   <span class="pill" id="linkPill">starting…</span>
   <span class="pill" id="xrPill">headset: –</span>
@@ -367,6 +371,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=21"></script>
+<script type="module" src="control.js?v=22"></script>
 </body>
 </html>
