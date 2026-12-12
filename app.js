@@ -11,7 +11,7 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=10';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=11';
 import { createSpeaker } from './tts.js?v=10';
 import { createAssistant, setKey } from './assistant.js?v=10';
 import { createMedia } from './media.js?v=10';
@@ -361,7 +361,7 @@ function showChat() {
 }
 const assistant = createAssistant({
   system: SYSTEM, getState: stateText, runTool,
-  onSentence: s => { speaker.say(s); const c = chatLog.at(-1); if (c) { c.a = (c.a ? c.a + ' ' : '') + s; msg('Claude: ' + c.a); showChat(); } },
+  onSentence: s => { voice.said(s); speaker.say(s); const c = chatLog.at(-1); if (c) { c.a = (c.a ? c.a + ' ' : '') + s; msg('Claude: ' + c.a); showChat(); } },
   onWorking: () => fill('first', 'one_moment'),          // a web search / weather lookup has started
   onStatus: s => { if (s) { S.claude = s; document.getElementById('claudeStatus').textContent = s; } else document.getElementById('claudeStatus').textContent = assistant?.hasKey ? 'ready' : 'no API key'; },
 });

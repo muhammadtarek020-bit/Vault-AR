@@ -66,6 +66,18 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   let freePartial = '', freeActive = 0;
   const setStatus = s => { status = s; onStatus?.(s); };
   const speaking = () => extSpeaking || performance.now() < speakingUntil;
+  // Echo guard: when the Quest is cast to a phone/laptop, its speakers replay her voice 1-2 s late and the mic hears it.
+  // So stay deaf a little longer after she stops, and drop anything that repeats what she just said.
+  const ECHO_MS = 2500;
+  const spoken = [];                                  // { words:Set, t } of her recent sentences
+  const words = s => (s || '').toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  function said(text) { const w = words(text); if (w.length) spoken.push({ words: new Set(w), t: performance.now() }); while (spoken.length > 40) spoken.shift(); }
+  function isEcho(text) {                             // most of what was heard is words she said in the last 40 s
+    const w = words(text).filter(x => !/^(oculus|hey|vault)$/.test(x)); if (w.length < 2) return false;
+    const recent = new Set(); const now = performance.now();
+    for (const s of spoken) if (now - s.t < 40000) s.words.forEach(x => recent.add(x));
+    return w.filter(x => recent.has(x)).length / w.length >= 0.7;
+  }
 
   async function loadSprite() {
     const [meta, buf] = await Promise.all([fetch('voice.json?v=8').then(r => r.json()), fetch('voice.wav?v=8').then(r => r.arrayBuffer())]);
@@ -84,6 +96,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
       }
       const ms = (t - ctx.currentTime) * 1000;
       speakingUntil = performance.now() + ms + 350;
+      said(keys.join(' ').replace(/_/g, ' '));
       if (keys.some(k => SAYS_MARK.has(k))) markBlockedUntil = speakingUntil;
       setTimeout(res, ms);
     }));
@@ -100,6 +113,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   function onFree(text) {
     freePartial = ''; freeActive = performance.now();
     text = (text || '').trim(); if (!text) return;
+    if (speaking()) return;                            // her own voice (or its echo), not the user
     freeLog.push({ text, t: performance.now() }); if (freeLog.length > 30) freeLog.shift();
   }
   function onFreePartial(p) { p = (p || '').trim(); if (p !== freePartial) { freePartial = p; if (p) freeActive = performance.now(); } }
@@ -120,6 +134,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
       text = text.trim();
       const bare = text.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
       if (!bare) { say(['sorry']); return; }
+      if (isEcho(text)) { awakeUntil = performance.now() + AWAKE_MS; return; }   // her own words coming back: ignore quietly
       onHeard?.(text);
       // only the wake word: answer "Yes sir?" and wait for the question
       if (!bare.replace(/^(hey )?(oculus|october|octopus|focus|obvious|oculous|vault)\b\s*/, '').trim()) { awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']); return; }
@@ -182,7 +197,8 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   return {
     start, stop, say, handle, onFree,
     get ctx() { return ctx; },
-    setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() + 400; },
+    setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() + ECHO_MS; },
+    said,
     keepAwake(ms = AWAKE_MS) { awakeUntil = performance.now() + ms; },
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
