@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
-  checksJSON, checksCSV, download } from './core.js?v=5';
+  checksJSON, checksCSV, download } from './core.js?v=6';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=10';
 import * as AN from './analysis.js?v=2';
@@ -40,11 +40,12 @@ function linkStatus(s) {
 try {
   link = await host(code, {
     onStatus: linkStatus,
-    onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); }, 300); },
+    onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); try { c.send({ type: 'struct', struct: STRUCT }); } catch (e) { } }, 300); },
     onMessage: m => {
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
+      if (m.type === 'struct') receiveStruct(m.struct);
       if (m.type === 'tts') lv?.request(m);
       if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
@@ -325,7 +326,19 @@ function applyTolerances(announce) {
   if (announce) toast(`Tolerances for ${AN.MATERIALS[STRUCT.material].label}: OK ≤ ${okMM} mm / ${okDeg}°, CHECK ≤ ${warnMM} mm / ${warnDeg}°` + (connected() ? ' – sent to the headset.' : '. Sent when the headset connects.'));
   refreshAll();
 }
-const saveStruct = () => { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; fillStruct(); if (shown === 'tna' || shown === 'load') structure(); };
+const saveStruct = (push = true) => {
+  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; fillStruct(); if (shown === 'tna' || shown === 'load') structure();
+  if (push) send({ type: 'struct', struct: STRUCT });             // keep the headset's menu in step
+};
+// the material / layers / test load were changed from the menu in the headset
+function receiveStruct(s) {
+  if (!s || !AN.MATERIALS[s.material]) return;
+  const matChanged = s.material !== STRUCT.material, tolChanged = String(s.tol) !== String(STRUCT.tol);
+  Object.assign(STRUCT, s, { tol: (s.tol || STRUCT.tol).slice() });
+  saveStruct(false);
+  if (tolChanged) applyTolerances(false);
+  if (matChanged) toast(`Headset changed the material to <b>${AN.MATERIALS[s.material].label}</b>.`);
+}
 const num = (id, min) => { const v = parseFloat($(id).value); return isFinite(v) && v >= min ? v : null; };
 $('material').onchange = () => { Object.assign(STRUCT, presetOf($('material').value)); if (!STRUCT.layers) STRUCT.layers = 1; STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); applyTolerances(true); };
 $('layers').onchange = () => { STRUCT.layers = +$('layers').value; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); };

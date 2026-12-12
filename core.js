@@ -13,12 +13,15 @@ export const DEFAULTS = {
   okMM: 5, warnMM: 10, okDeg: 1, warnDeg: 2,   // tile check tolerances
   cloudMM: 10,                                  // point-cloud spacing on the tile face (same as Rhino)
   holdMM: 3, captureFrames: 30,                 // averaged touches: max hand jitter, frames averaged
-  tip: { left: [0, 0, -0.035], right: [0, 0, -0.035] },   // touch point in controller space (m)
+  tip: { left: [0, 0, -0.09], right: [0, 0, -0.09] },     // touch point in controller space (m): 9 cm in front
 };
+const OLD_TIP = '0,0,-0.035';                   // the earlier default – replaced by the longer one unless it was calibrated
 const SKEY = 'vaultAR.settings.v3';
 export function loadSettings() {
   const s = JSON.parse(localStorage.getItem(SKEY) || '{}');
-  return { ...DEFAULTS, ...s, tip: { ...DEFAULTS.tip, ...(s.tip || {}) } };
+  const tip = { ...DEFAULTS.tip, ...(s.tip || {}) };
+  for (const h of ['left', 'right']) if (String(tip[h]) === OLD_TIP && s.tipRMS == null) tip[h] = DEFAULTS.tip[h];
+  return { ...DEFAULTS, ...s, tip };
 }
 export function saveSettings(s) { localStorage.setItem(SKEY, JSON.stringify(s)); }
 

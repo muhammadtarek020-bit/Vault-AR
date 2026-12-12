@@ -58,6 +58,18 @@
     <button class="ui" id="claudeKeyBtn">Save key</button> <span class="muted" id="claudeStatus">no API key</span>
   </div>
   <div class="row">
+    <span>Spotify</span><input id="spotifyId" placeholder="Client ID" style="width:150px;letter-spacing:0;font-size:14px">
+    <button class="ui" id="spotifyBtn">Connect Spotify</button> <span class="muted" id="spotifyStatus">not set up</span>
+  </div>
+  <details style="font-size:13px;margin:-2px 0 6px"><summary class="muted">How to set up Spotify (once)</summary>
+    <ol style="margin:4px 0;padding-left:20px">
+      <li>Needs <b>Spotify Premium</b>. On a computer, open <b>developer.spotify.com/dashboard</b>, log in with your Spotify account, press <b>Create app</b>.</li>
+      <li>Any name and description. <b>Redirect URI</b>: <code id="spotifyUri"></code> (exactly that, then press Add). Tick <b>Web API</b> and <b>Web Playback SDK</b>. Save.</li>
+      <li>In the app's <b>Settings → User Management</b>, add your own name and Spotify e-mail.</li>
+      <li>Copy the app's <b>Client ID</b>, paste it in the box above (on the Quest page) and press <b>Connect Spotify</b> – log in and press Agree. Done; it stays connected.</li>
+    </ol>
+  </details>
+  <div class="row">
     <input id="askText" placeholder="type a question…" style="width:170px;letter-spacing:0;font-size:14px"><button class="ui" id="askBtn">Ask</button>
   </div>
   <div id="chatLog" style="font-size:13px"></div>
@@ -68,7 +80,9 @@
 
   <h2>Place and lock the vault</h2>
   <ol>
-    <li>Press <b>Enter AR</b>. Menu on the left controller: point with the right controller, trigger.</li>
+    <li>Press <b>Enter AR</b>. Menu on the left controller: point with the right controller, trigger. Its tabs –
+      <b>Build · Place · Material · Analysis</b> – have the same controls as the laptop app (material, layers, joints,
+      tolerances, safety factor, test load, and the line of thrust drawn on the vault).</li>
     <li><b>Hold the right grip</b>: the vault comes to your hand and follows it on the floor – move your hand or walk.
       While holding, push the <b>right thumbstick</b> left/right to turn it. Let go to drop it.</li>
     <li>For the exact floor height, touch the floor once with the yellow tip (laptop: <b>Touch the floor to set the level</b>).</li>
@@ -87,6 +101,8 @@
     <li>Press <b>Enable voice</b> once (allow the microphone). First time it downloads a 41 MB speech model; after that it starts by itself.</li>
     <li>Say <b>"Oculus"</b> – it answers <i>"Yes sir?"</i> – then a command, or say both together: <b>"Oculus, check the tile"</b>.</li>
     <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
+    <li><b>"Stop"</b> or <b>"Oculus, stop"</b>: she stops talking and goes quiet – she ignores everything you say until you say
+      <b>"Oculus"</b> again (she answers <i>"Yes sir?"</i>). Only "mark" and "finish" still work during a tile check.</li>
     <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
   </ol>
   <h2>Talk to Claude</h2>
@@ -96,7 +112,7 @@
     <li>It is a conversation: after each answer you have 15 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
     <li>Every reply uses the one natural voice, which is made on the laptop: keep the <b>Catalan Vault AR</b> app open and connected. Without it the headset asks you to open the laptop app and shows the answer as text.</li>
     <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
-    <li>Music: <i>"Oculus, play Blinding Lights on YouTube"</i> – it plays inside this page, also in AR, and gets quieter while you talk. <i>"Pause the music"</i>, <i>"volume 30"</i>, or just <b>"stop"</b>. <i>"Open the UPC website"</i> opens a new tab (that leaves AR).</li>
+    <li>Music: <i>"Oculus, play Blinding Lights on YouTube"</i> – it plays inside this page, also in AR, and gets quieter while you talk. <i>"Pause the music"</i>, <i>"volume 30"</i>, or just <b>"stop"</b>. Add <b>"on Spotify"</b> to play from your Spotify account instead: <i>"Oculus, play Heaven and Back by Chase Atlantic on Spotify"</i>, then <i>"next song"</i>, <i>"pause Spotify"</i>. <i>"Open the UPC website"</i> opens a new tab (that leaves AR).</li>
     <li>A web page cannot control the rest of the Quest (settings, other apps, system volume).</li>
   </ol>  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
@@ -111,6 +127,6 @@
     <tbody id="results"></tbody>
   </table>
 </div>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=17"></script>
 </body>
 </html>

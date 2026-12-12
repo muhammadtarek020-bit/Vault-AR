@@ -61,6 +61,11 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
   let model = null, rec = null, free = null, stream = null, node = null, awakeUntil = 0, status = 'off';
   let extSpeaking = false, asking = false;
+  // "stop" / "Oculus stop": she goes quiet and ignores everything (no answers, no follow-ups) until she hears "Oculus" again
+  let quiet = false;
+  const STOP_RE = /^(hey )?(oculus |vault )?stop$/;
+  function goQuiet() { quiet = true; awakeUntil = 0; setStatus('quiet – say "Oculus" to wake her'); }
+  function wake() { if (!quiet) return; quiet = false; setStatus('listening – say "Oculus"'); }
   // full-vocabulary recogniser: its results make up the question text; its partial results show it is still hearing words
   const freeLog = [];
   let freePartial = '', freeActive = 0;
@@ -133,7 +138,9 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
       let text = freeLog.filter(f => f.t > t0 - 1000).map(f => f.text).join(' ');
       text = text.trim();
       const bare = text.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!bare) { say(['sorry']); return; }
+      if (!bare) { if (!quiet) say(['sorry']); return; }
+      if (STOP_RE.test(bare)) { if (!quiet) { onHeard?.(text); goQuiet(); onCommand('stop'); } return; }
+      if (quiet) return;                                 // told to be quiet while this was being recorded
       if (isEcho(text)) { awakeUntil = performance.now() + AWAKE_MS; return; }   // her own words coming back: ignore quietly
       onHeard?.(text);
       // only the wake word: answer "Yes sir?" and wait for the question
@@ -146,16 +153,22 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!clean && !hasUnk) return;
+    // "stop" or "Oculus stop" works at any time, with or without the wake word
+    if (!hasUnk && STOP_RE.test(clean)) { onHeard?.(clean); if (quiet) onCommand('stopQuiet'); else { goQuiet(); onCommand('stop'); } return; }
     if (asking) return;                                  // already recording a question
     if (speaking()) {
-      // while the headset talks it hears itself: accept only "mark" (when the sentence has no "mark" in it) and "stop"
+      // while the headset talks it hears itself: accept only "mark" (when the sentence has no "mark" in it)
       if (clean === 'mark' && !extSpeaking && performance.now() >= markBlockedUntil) { onHeard?.(clean); onCommand('mark'); }
-      else if (!hasUnk && /^(oculus |hey vault |vault )?stop$/.test(clean)) { onHeard?.(clean); onCommand('stop'); }
       return;
     }
     let t = ' ' + clean + ' ', woke = false;
     for (const w of WAKE) if (t.startsWith(' ' + w + ' ')) { t = t.slice(w.length + 1); woke = true; break; }
     t = t.trim();
+    if (quiet) {
+      // asleep: only "Oculus" wakes her. "mark" / "finish" still work during a tile check (they only take a measurement)
+      if (!woke) { if (!hasUnk && (COMMANDS[t] === 'mark' || COMMANDS[t] === 'finish')) { onHeard?.(clean); onCommand(COMMANDS[t]); } return; }
+      wake();
+    }
     const now = performance.now(), awake = now < awakeUntil;
     if (!hasUnk) {
       if (woke && !t) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
@@ -199,7 +212,8 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     get ctx() { return ctx; },
     setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() + ECHO_MS; },
     said,
-    keepAwake(ms = AWAKE_MS) { awakeUntil = performance.now() + ms; },
+    keepAwake(ms = AWAKE_MS) { if (!quiet) awakeUntil = performance.now() + ms; },
+    get quiet() { return quiet; }, goQuiet, wake,
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
     feed: (f32, rate) => { rec?.acceptWaveformFloat(f32, rate); free?.acceptWaveformFloat(f32, rate); },

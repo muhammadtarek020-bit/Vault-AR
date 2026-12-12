@@ -81,6 +81,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'spotify',
+    description: 'Play music on the user\'s own Spotify account (Premium). Use this instead of media whenever the user mentions Spotify, or after they have asked for Spotify earlier in the conversation. play searches Spotify itself – no web_search needed: pass the song and artist as query (e.g. "Heaven and Back Chase Atlantic"). Also pause, resume, next, previous and set_volume for Spotify.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['play', 'pause', 'resume', 'next', 'previous', 'set_volume'] },
+        query: { type: 'string', description: 'Song and artist for play, otherwise empty string.' },
+        volume: { type: 'integer', description: 'Volume 0–100 for set_volume, otherwise 0.' },
+      },
+      required: ['action', 'query', 'volume'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'open_website',
     description: 'Open a web page in a new browser tab on the headset (for example a YouTube page, a map, a document). Opening a tab leaves AR, so only do it when the user asks to open a website, not for music.',
     eager_input_streaming: true,

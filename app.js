@@ -9,12 +9,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=5';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=6';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=12';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=13';
 import { createSpeaker } from './tts.js?v=10';
-import { createAssistant, setKey } from './assistant.js?v=11';
+import { createAssistant, setKey } from './assistant.js?v=12';
 import { createMedia } from './media.js?v=10';
+import * as AN from './analysis.js?v=2';
+import { createSpotify, redirectUri } from './spotify.js?v=1';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -158,7 +160,7 @@ let link = null, dirty = true, lastState = '';
 // ---------- voice control ----------
 const voice = createVoice({
   onCommand: id => voiceCommand(id),
-  onStatus: s => { S.voice = s; document.getElementById('voiceStatus').textContent = s; document.getElementById('voiceBtn').textContent = voice?.on ? 'Turn voice off' : 'Enable voice'; drawMenu(); dirty = true; },
+  onStatus: s => { S.voice = s; if (s.startsWith('listening') && S.msg.startsWith('Voice is quiet')) msg('Voice is on again.');document.getElementById('voiceStatus').textContent = s; document.getElementById('voiceBtn').textContent = voice?.on ? 'Turn voice off' : 'Enable voice'; drawMenu(); dirty = true; },
   onHeard: t => { S.heard = t; dirty = true; },
   onQuestion: q => askClaude(q),
   onListening: b => { listening = b; duck(); },
@@ -199,8 +201,19 @@ function voiceCommand(id) {
       return speak(name ? ['next_tile', ...tileKeys(name).slice(1)] : ['nothing_next']);
     }
     case 'cancel': act('cancel'); return speak(['cancelled']);
-    case 'stop':                                   // stop talking; if she is quiet, stop the music
-      if (speaker.speaking || assistant.busy) { assistant.abort(); speaker.stop(); } else if (media.state === 'playing') media.pause();
+    case 'stop': {                                 // stop talking (or the music) and go quiet until "Oculus"
+      const wasTalking = speaker.speaking || assistant.busy;
+      assistant.abort(); speaker.stop();
+      if (!wasTalking && media.state === 'playing') media.pause();
+      if (!wasTalking && spotify.state === 'playing') spotify.pause();
+      const bye = 'Okay sir, I will go quiet now.';      // (no wake word in it, so she cannot wake herself up)
+      if (speaker.active === 'laptop') { voice.said(bye); speaker.say(bye); } else speak(['ok']);
+      msg('Voice is quiet – she will not answer until you say "Oculus".'); dirty = true;
+      return;
+    }
+    case 'stopQuiet':                               // "stop" again while already quiet: just pause the music, say nothing
+      if (media.state === 'playing') media.pause();
+      if (spotify.state === 'playing') spotify.pause();
       return;
   }
 }
@@ -216,7 +229,25 @@ let ownCtx = null;
 // music from YouTube (dips while you talk or she speaks)
 let listening = false, talking = false, pendingLink = null;
 const media = createMedia({ box: document.getElementById('ytBox'), onChange: () => { dirty = true; } });
-const duck = () => media.duck(listening || talking || !!assistant?.busy);
+const spotifyStatus = () => {
+  const el = document.getElementById('spotifyStatus'); if (!el) return;
+  el.textContent = !spotify.clientId ? 'not set up' : !spotify.signedIn ? 'not connected'
+    : (spotify.state === 'playing' ? '▶ ' + spotify.title : 'connected') + (spotify.device ? ' · plays on the headset' : spotify.problem ? ' · plays on your other Spotify device' : '');
+  document.getElementById('spotifyBtn').textContent = spotify.signedIn ? 'Disconnect' : 'Connect Spotify';
+};
+const spotify = createSpotify({ onChange: () => { spotifyStatus(); dirty = true; } });
+const duck = () => { const b = listening || talking || !!assistant?.busy; media.duck(b); spotify.duck(b); };
+{
+  const idBox = document.getElementById('spotifyId');
+  idBox.value = spotify.clientId;
+  document.getElementById('spotifyBtn').onclick = () => {
+    if (spotify.signedIn) { spotify.logout(); return; }
+    spotify.login(idBox.value).catch(e => { document.getElementById('spotifyStatus').textContent = e.message; });
+  };
+  document.addEventListener('click', () => spotify.unlockAudio(), true);    // sound needs a tap first
+  spotifyStatus();
+  document.getElementById('spotifyUri').textContent = redirectUri();
+}
 const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => { voice.setSpeaking(b); talking = b; duck(); },
   onUnavailable: () => voice.say(['need_laptop']),
   onPlay: () => replyStarted(), waitClips: () => voice.say([]),
@@ -244,7 +275,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You are a general assistant, not only for the vault: answer anything – the time and date, the weather (get_weather), news, facts, sport, prices, maths, translations, advice, construction and structures. For anything current or that you are not sure of, use web_search and give the answer in one or two spoken sentences (no links, no source lists).
 - Things only the app knows (alignment, rows, checks, headset battery, date and time) are in the live <app_state>. The headset battery is there when the browser reports it. The controllers' batteries are not available to web apps: say so briefly and tell them they can see it in the Quest menu, under the controllers. Never invent a reading.
 - The question comes from speech recognition and is often partly misheard (for example "a line" for "align", "title" or "style" for "tile", "anger" for "anchor", "for" for "four", "mordor" for "mortar", "default" for "the vault"). Work out the most likely meaning and answer that; only if it is truly unclear, ask one short question back. Ignore the wake word "Oculus" (maybe misheard) at the start.
-- Music and videos: to play a song, search YouTube with web_search, then call media with action play and the video id; say in a few words what is playing. Pause, resume, stop and volume also go through media. To open a website use open_website (it leaves AR). You cannot control the rest of the Quest (system settings, other apps, brightness, the system volume) – a web page is not allowed to; say so briefly if asked.
+- Music and videos: when the user says "on Spotify" (or asked for Spotify before), use the spotify tool – it searches Spotify itself, so pass "song artist" as query, no web_search. Otherwise, to play a song, search YouTube with web_search, then call media with action play and the video id; say in a few words what is playing. Pause, resume, next and volume of Spotify go through the spotify tool. Pause, resume, stop and volume also go through media. To open a website use open_website (it leaves AR). You cannot control the rest of the Quest (system settings, other apps, brightness, the system volume) – a web page is not allowed to; say so briefly if asked.
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
@@ -286,6 +317,7 @@ function stateText() {
     `next tile to lay/check: ${next ?? 'none'}`,
     `laptop link: ${S.link}`,
     `music: ${media.state}${media.title ? ' – ' + media.title : ''}, volume ${media.volume}%`,
+    `spotify: ${!spotify.clientId ? 'not set up' : !spotify.signedIn ? 'not connected' : spotify.state + (spotify.title ? ' – ' + spotify.title : '') + (spotify.device ? ' (plays on the headset)' : ' (plays on another Spotify device)')}`,
   ].join('\n');
 }
 const WMO = { 0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle',
@@ -316,7 +348,12 @@ function openWebsite(url) {
   return `The browser needs a tap to open it: a link to ${url} is now shown at the top of the page (outside AR). Tell the user to tap it.`;
 }
 function runTool(name, input) {
+  if (name === 'spotify') {
+    if (input.action === 'play') { if (media.state === 'playing') media.pause(); return spotify.play(input.query); }
+    return spotify.control(input.action, input.volume);
+  }
   if (name === 'media') {
+    if (input.action === 'play' && spotify.state === 'playing') spotify.pause();
     switch (input.action) {
       case 'play': return media.play(input.video_id, input.title).catch(e => 'Could not start the player: ' + (e.message || e));
       case 'pause': return media.pause();
@@ -621,46 +658,220 @@ document.getElementById('all').onclick = () => act('all');
 document.getElementById('scaleBtn').onclick = () => act('scale');
 
 // ---------- in-headset menu ----------
-const MW = 512, MH = 780, SH = 270, BH = (MH - SH) / 6;
-const BUTTONS = [
-  ['align', () => 'Align A·B·C·D'], ['measure', () => 'Check tile'],
-  ['lock', () => S.locked ? 'Unlock' : 'Lock placement'], ['tip', () => 'Calibrate tip'],
-  ['rowPrev', () => '◀ Row'], ['rowNext', () => 'Row ▶'],
-  ['scale', () => `Scale 1:${SCALES[S.scaleIdx]}`], ['all', () => S.showAll ? 'Hide later rows' : 'Show all rows'],
-  ['grid', () => S.grid ? 'Floor grid: on' : 'Floor grid: off'], ['labels', () => S.labels ? 'Labels: on' : 'Labels: off'],
-  ['drift', () => 'Drift check'], [() => S.mode !== 'idle' ? 'cancel' : 'undo', () => S.mode !== 'idle' ? 'Cancel' : 'Delete last check'],
-];
-const btnId = b => typeof b[0] === 'function' ? b[0]() : b[0];
+// Tabs: Build · Place · Material · Analysis – the same controls as the laptop app, pointed at with the right controller.
+const MW = 512, MH = 940, SH = 214, TH = 60;
+const TABS = [['build', 'Build'], ['place', 'Place'], ['material', 'Material'], ['analysis', 'Analysis']];
+let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
+if (!TABS.some(t => t[0] === tab)) tab = 'build';
+const btn = (id, label, wide = false) => ({ id, label, wide });
+const info = (h, lines) => ({ info: true, h, lines });            // lines: [[text, colour?, bold?], …]
+const stepMM = () => STEPS_MM[S.stepIdx];
+const PAGES = {
+  build: () => [
+    [btn('measure', S.mode === 'check' ? `Check tile (${S.tmp.length}/4)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
+    [btn('rowPrev', '◀ Row'), btn('rowNext', 'Row ▶')],
+    [btn('all', S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
+    [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
+    [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
+    [btn('lock', S.locked ? 'Unlock' : 'Lock placement', true)],
+  ],
+  place: () => [
+    info(58, [['Hold the RIGHT GRIP to move the vault;', '#2ee6d6', true], ['right thumbstick turns it while holding.', '#9fb0c0']]),
+    [btn('auto', 'Put in front of me'), btn('place', 'Touch floor: put here')],
+    [btn('up', `▲ Raise ${stepMM()} mm`), btn('down', `▼ Lower ${stepMM()} mm`)],
+    [btn('floor', 'Touch floor: level'), btn('height0', `Height 0 (now ${heightMM() > 0 ? '+' : ''}${heightMM()})`)],
+    [btn('step', `Step: ${stepMM()} mm`), btn('scale', `Scale 1:${SCALES[S.scaleIdx]}`)],
+    [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('align', 'Align to marks')],
+    [btn('tip', 'Calibrate tip'), btn(S.mode !== 'idle' ? 'cancel' : 'resetNudge', S.mode !== 'idle' ? 'Cancel' : 'Undo nudges')],
+  ],
+  material: () => {
+    const m = AN.MATERIALS[ST.material], j = AN.JOINTS[ST.joint];
+    return [
+      info(236, [[m.label, '#2ee6d6', true], ...wrapText(m.note, 2, '#9fb0c0'),
+        [`${ST.layers ? `${ST.layers} × ${ST.layerMM} mm = ` : ''}${ST.thick} mm · ${ST.density} kg/m³ · ${ST.fc} MPa`, '#e6edf3'],
+        [`Joints: ${j.label}`, '#e6edf3'],
+        [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffd60a']]),
+      [btn('matPrev', '◀ Material'), btn('matNext', 'Material ▶')],
+      [btn('layersDown', 'Layers −'), btn('layersUp', 'Layers +')],
+      [btn('jointPrev', '◀ Joints'), btn('jointNext', 'Joints ▶')],
+      [btn('tolDown', 'Tolerance tighter'), btn('tolUp', 'Tolerance looser')],
+    ];
+  },
+  analysis: () => [
+    info(318, analysisLines()),
+    [btn('thrust', S.thrust ? 'Thrust line: on' : 'Thrust line: off', true)],
+    [btn('loadRowPrev', `◀ Load row ${ST.loadRow}`), btn('loadRowNext', `Load row ${ST.loadRow} ▶`)],
+    [btn('loadDown', `Load − (${ST.loadKg} kg)`), btn('loadUp', `Load + (${ST.loadKg} kg)`)],
+  ],
+};
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
-const menu = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16 * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
+const menu = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15 * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
 menu.renderOrder = 20;
-let hover = -1;
-function drawMenu() {
-  const g = menuCanvas.getContext('2d');
-  g.clearRect(0, 0, MW, MH);
-  g.fillStyle = 'rgba(10,12,14,0.9)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 22); g.fill();
-  g.fillStyle = S.locked ? '#ff8a80' : '#fff'; g.font = 'bold 28px system-ui, sans-serif';
-  g.fillText(`Row ${S.row}/${NROWS}  ·  1:${SCALES[S.scaleIdx]}  ·  ${S.locked ? 'LOCKED' : 'unlocked'}`, 18, 38);
-  g.font = '20px system-ui, sans-serif'; g.fillStyle = '#9fb0c0';
-  const nA = SETOUT_KEYS.filter(k => anchors[k]).length;
-  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop: ${S.link} · voice: ${voice.on ? 'on' : 'off'}`, 18, 68);
-  g.fillStyle = SCALES[S.scaleIdx] === 1 ? '#e6edf3' : '#ffb020'; g.font = '21px system-ui, sans-serif';
-  let y = 100, line = '';
-  for (const w of S.msg.split(' ')) {
-    if (g.measureText(line + w).width > MW - 36) { if (y > SH - 14) break; g.fillText(line, 18, y); line = ''; y += 26; }
+let hover = -1, menuRects = [];
+const mctx = menuCanvas.getContext('2d');
+function wrapText(text, maxLines, colour, font = '20px system-ui, sans-serif', width = MW - 36) {
+  mctx.font = font; const out = []; let line = '';
+  for (const w of String(text).split(' ')) {
+    if (mctx.measureText(line + w).width > width && line) { out.push([line.trim(), colour]); line = ''; if (out.length >= maxLines) return out; }
     line += w + ' ';
   }
-  if (y <= SH - 14) g.fillText(line, 18, y);
-  BUTTONS.forEach((b, i) => {
-    const id = btnId(b), cx = (i % 2) * (MW / 2), cy = SH + Math.floor(i / 2) * BH;
-    const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift' }[id] === S.mode;
-    g.fillStyle = i === hover ? '#2f6fd6' : active ? '#7a5a10' : (id === 'lock' && S.locked) ? '#6a2a2a' : '#262c33';
-    g.beginPath(); g.roundRect(cx + 8, cy + 6, MW / 2 - 16, BH - 12, 12); g.fill();
-    g.fillStyle = '#fff'; g.font = 'bold 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(b[1](), cx + MW / 4, cy + BH / 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  if (line.trim() && out.length < maxLines) out.push([line.trim(), colour]);
+  return out;
+}
+function fitFont(g, text, w, size) { do { g.font = `bold ${size}px system-ui, sans-serif`; size--; } while (g.measureText(text).width > w && size > 13); }
+function drawMenu() {
+  const g = mctx;
+  g.clearRect(0, 0, MW, MH); menuRects = [];
+  g.fillStyle = 'rgba(8,9,11,0.92)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 22); g.fill();
+  g.fillStyle = S.locked ? '#ff8a80' : '#fff'; g.font = 'bold 26px system-ui, sans-serif';
+  g.fillText(`Row ${S.row}/${NROWS}  ·  1:${SCALES[S.scaleIdx]}  ·  ${S.locked ? 'LOCKED' : 'unlocked'}`, 18, 36);
+  g.font = '19px system-ui, sans-serif'; g.fillStyle = '#9fb0c0';
+  const nA = SETOUT_KEYS.filter(k => anchors[k]).length;
+  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop: ${S.link} · voice: ${!voice.on ? 'off' : voice.quiet ? 'quiet' : 'on'}`, 18, 63);
+  const lines = wrapText(S.msg, 5, SCALES[S.scaleIdx] === 1 ? '#e6edf3' : '#ffb020');
+  g.font = '20px system-ui, sans-serif';
+  lines.forEach(([t, c], i) => { g.fillStyle = c; g.fillText(t, 18, 92 + i * 24); });
+  // tabs
+  TABS.forEach(([id, name], i) => {
+    const x = i * MW / 4, r = { x: x + 5, y: SH + 4, w: MW / 4 - 10, h: TH - 10, id: 'tab:' + id };
+    const n = menuRects.push(r) - 1;
+    g.fillStyle = id === tab ? '#2ee6d6' : n === hover ? '#2f6fd6' : '#1b2026';
+    g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 10); g.fill();
+    g.fillStyle = id === tab ? '#001514' : '#e6edf3'; fitFont(g, name, r.w - 8, 22);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, r.x + r.w / 2, r.y + r.h / 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   });
+  // page
+  const rowsP = PAGES[tab](), top = SH + TH;
+  const fixed = rowsP.reduce((a, r) => a + (r.info ? r.h : 0), 0), nBtn = rowsP.filter(r => !r.info).length;
+  const bh = Math.min(92, (MH - top - fixed - 8) / Math.max(1, nBtn));
+  let y = top;
+  for (const row of rowsP) {
+    if (row.info) {
+      g.fillStyle = '#11161b'; g.beginPath(); g.roundRect(8, y + 2, MW - 16, row.h - 4, 12); g.fill();
+      row.lines.forEach(([t, c, b], i) => { g.fillStyle = c || '#e6edf3'; g.font = `${b ? 'bold ' : ''}20px system-ui, sans-serif`; g.fillText(t, 20, y + 27 + i * 25); });
+      y += row.h; continue;
+    }
+    const cells = row.length === 1 && row[0].wide ? [[row[0], 0, MW]] : row.map((b, i) => [b, i * MW / 2, MW / 2]);
+    for (const [b, x, w] of cells) {
+      const r = { x: x + 8, y: y + 5, w: w - 16, h: bh - 10, id: b.id };
+      const n = menuRects.push(r) - 1;
+      const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor' }[b.id] === S.mode;
+      const on = (b.id === 'thrust' && S.thrust) || (b.id === 'lock' && S.locked);
+      g.fillStyle = n === hover ? '#2f6fd6' : active ? '#7a5a10' : on ? (b.id === 'lock' ? '#6a2a2a' : '#0f5e57') : '#262c33';
+      g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 12); g.fill();
+      g.fillStyle = '#fff'; fitFont(g, b.label, r.w - 14, 23);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.label, r.x + r.w / 2, r.y + r.h / 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    }
+    y += bh;
+  }
   menuTex.needsUpdate = true;
+}
+// what a menu button does (most are the same actions as the laptop's buttons)
+function menuAction(id) {
+  if (id.startsWith('tab:')) { tab = id.slice(4); localStorage.setItem('vaultAR.menuTab', tab); if (tab === 'analysis' && !AR) scheduleAnalysis(); drawMenu(); return; }
+  const keys = Object.keys(AN.MATERIALS), jk = Object.keys(AN.JOINTS);
+  const cyc = (list, cur, d) => list[(list.indexOf(cur) + d + list.length) % list.length];
+  switch (id) {
+    case 'up': case 'down': nudge(0, 0, 0, (id === 'up' ? 1 : -1) * stepMM() / 1000); break;
+    case 'height0': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;
+    case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges and height reset.'); dirty = true; } break;
+    case 'heat': heatGroup.visible = !heatGroup.visible; localStorage.setItem('vaultAR.heat', heatGroup.visible ? '1' : '0'); break;
+    case 'voice': if (voice.on && voice.quiet) { voice.wake(); speak(['yes_sir']); } else toggleVoice(); break;
+    case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
+    case 'matPrev': case 'matNext': {
+      const k = cyc(keys, ST.material, id === 'matNext' ? 1 : -1);
+      Object.assign(ST, materialPreset(k)); if (!ST.layers) ST.layers = 1; ST.thick = +(ST.layers * ST.layerMM).toFixed(1);
+      applyTolerances(); saveST(); msg(`Material: ${AN.MATERIALS[k].label}. Tolerances OK ≤ ${ST.tol[0]} mm, CHECK ≤ ${ST.tol[1]} mm.`); break;
+    }
+    case 'layersDown': case 'layersUp':
+      ST.layers = Math.max(1, Math.min(8, (ST.layers || 1) + (id === 'layersUp' ? 1 : -1))); ST.thick = +(ST.layers * ST.layerMM).toFixed(1); saveST(); break;
+    case 'jointPrev': case 'jointNext': ST.joint = cyc(jk, ST.joint, id === 'jointNext' ? 1 : -1); ST.ft = AN.JOINTS[ST.joint].ft; saveST(); break;
+    case 'tolDown': case 'tolUp': {
+      const d = id === 'tolUp' ? 1 : -1;
+      ST.tol[0] = Math.max(0.5, +(ST.tol[0] + d * 0.5).toFixed(1)); ST.tol[1] = Math.max(ST.tol[0], +(ST.tol[1] + d).toFixed(1));
+      applyTolerances(); saveST(); break;
+    }
+    case 'loadRowPrev': case 'loadRowNext': ST.loadRow = Math.max(1, Math.min(NROWS, ST.loadRow + (id === 'loadRowNext' ? 1 : -1))); saveST(); break;
+    case 'loadDown': case 'loadUp': {
+      const v = ST.loadKg, d = v < 2 ? 0.5 : v < 10 ? 1 : 5;
+      ST.loadKg = Math.max(0, +(v + (id === 'loadUp' ? d : -d)).toFixed(1)); saveST(); break;
+    }
+    default: act(id); return;
+  }
+  drawMenu(); dirty = true;
+}
+
+// ---------- material + structural analysis in the headset (same maths and values as the laptop app) ----------
+const geoA = AN.geometry(data), tileLayer = +(geoA.thick * 1000).toFixed(1);
+function materialPreset(key) {
+  const m = AN.MATERIALS[key] || AN.MATERIALS.tile;
+  return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() };
+}
+let ST = { ...materialPreset('tile'), layers: 1, loadRow: 3, loadKg: 5, ...JSON.parse(localStorage.getItem('vaultAR.struct') || '{}') };
+if (!AN.MATERIALS[ST.material]) Object.assign(ST, materialPreset('tile'));
+if (ST.thick == null || ST.layers) ST.thick = +((ST.layers || 1) * ST.layerMM).toFixed(1);
+let AR = null, arTimer = 0;
+S.thrust = localStorage.getItem('vaultAR.thrust') === '1';
+heatGroup.visible = localStorage.getItem('vaultAR.heat') !== '0';
+function saveST(push = true) {
+  localStorage.setItem('vaultAR.struct', JSON.stringify(ST)); AR = null;
+  if (S.thrust || tab === 'analysis') scheduleAnalysis(); else drawThrust();
+  if (push) link?.send({ type: 'struct', struct: ST });
+}
+function applyTolerances() {                       // the material's tolerances are the ones used for tile checks
+  const [okMM, warnMM, okDeg, warnDeg] = ST.tol;
+  settings = { ...settings, okMM, warnMM: Math.max(okMM, warnMM), okDeg, warnDeg: Math.max(okDeg, warnDeg) };
+  saveSettings(settings); drawHeat();
+}
+function scheduleAnalysis() { clearTimeout(arTimer); arTimer = setTimeout(runAnalysis, 40); }
+function runAnalysis() {
+  const A = AN.archSetup(geoA, { thickMM: ST.thick, density: ST.density, fc: ST.fc, ft: ST.ft });
+  const self = AN.analyse(A), kg = N => N * geoA.width / 9.81;
+  const caps = [];
+  for (let r = 1; r <= NROWS; r++) {
+    const k = AN.jointOfRow(A, data, r); if (k == null) continue;
+    const foot = k <= 2 || k >= A.N - 2;
+    caps.push({ row: r, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) });
+  }
+  const weakest = caps.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null);
+  const k = AN.jointOfRow(A, data, ST.loadRow);
+  const load = k == null ? null : AN.analyse(A, { k, W: ST.loadKg * 9.81 / geoA.width });
+  AR = { A, self, caps, weakest, load, cap: caps.find(c => c.row === ST.loadRow), selfKg: kg(A.Wself) };
+  drawThrust(); drawMenu(); dirty = true;
+}
+function analysisLines() {
+  if (!AR) return [['Calculating…', '#9fb0c0']];
+  const { self, weakest, load, cap, selfKg } = AR, m = AN.MATERIALS[ST.material].label.split(' (')[0];
+  const verdict = self.safe && self.geomSafe && self.gsf >= 2 ? ['Safe under its own weight', '#2ee66b']
+    : self.safe && self.geomSafe ? ['Stands, little margin (aim for 2+)', '#ffb020']
+    : self.safe ? ['Stands only because the joints hold', '#ffb020']
+    : self.crushLimited ? ['The material would crush', '#ff4b3e'] : ['No line of thrust fits – too thin', '#ff4b3e'];
+  const L = [[`${m} · ${ST.thick} mm · ${selfKg < 10 ? selfKg.toFixed(2) : selfKg.toFixed(0)} kg`, '#2ee6d6', true], [verdict[0], verdict[1], true],
+    [`Safety factor (shape): ${self.gsf.toFixed(2)}`, '#e6edf3'],
+    [`Needs ${isFinite(self.tMinMM) ? self.tMinMM.toFixed(1) : '–'} mm with dry joints`, '#9fb0c0'],
+    [`Strength used: ${((self.crushUse || 0) * 100).toFixed(self.crushUse < 0.01 ? 2 : 0)} %`, '#9fb0c0'],
+    [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#e6edf3']];
+  if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#9fb0c0']);
+  else if (load) {
+    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#2ee66b' : '#ff4b3e', true]);
+    if (cap) L.push([`Collapse there at about ${cap.kg.toFixed(1)} kg`, '#9fb0c0']);
+  }
+  L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#9fb0c0']);
+  return L;
+}
+// the line of thrust drawn on the vault in AR (8 strips across the width, like the laptop's 3D view)
+const thrustGroup = new THREE.Group(); model.add(thrustGroup);
+function drawThrust() {
+  thrustGroup.children.forEach(o => o.geometry?.dispose()); thrustGroup.clear();
+  if (!S.thrust || !AR) return;
+  const line = AR.self.best || AR.self.crit; if (!line) return;
+  const ys = Array.from({ length: 8 }, (_, i) => geoA.yMin + geoA.width * i / 7), segs = [], ties = [];
+  for (const y of ys) for (let k = 1; k < line.pts.length; k++) segs.push([toV([line.pts[k - 1][0], y, line.pts[k - 1][1]]), toV([line.pts[k][0], y, line.pts[k][1]])]);
+  for (let k = 0; k < line.pts.length; k += 5) for (let i = 1; i < ys.length; i++) ties.push([toV([line.pts[k][0], ys[i - 1], line.pts[k][1]]), toV([line.pts[k][0], ys[i], line.pts[k][1]])]);
+  const col = AR.self.safe ? 0xffd60a : 0xff4b3e;
+  thrustGroup.add(rods(segs, 0.0022, col), rods(ties, 0.0011, col, 0.45));
+  dirty = true;
 }
 
 // ---------- controllers ----------
@@ -670,18 +881,18 @@ const controllers = [0, 1].map(i => {
   const ballMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
   const tipGeo = new THREE.ConeGeometry(0.0045, 0.03, 20); tipGeo.rotateX(-Math.PI / 2); tipGeo.translate(0, 0, 0.015);   // apex at the origin, pointing forward
   const tip = new THREE.Mesh(tipGeo, ballMat);
-  const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffe600 }));
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 1, 8), ballMat);   // thin yellow stick from the controller to the cone
   const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 1, 6), new THREE.MeshBasicMaterial({ color: 0x6fa8ff }));
   ray.rotation.x = Math.PI / 2; ray.visible = false;
   c.add(tip, stem, ray);
   c.userData = { tip, stem, ray, ballMat, hand: null };
   c.addEventListener('connected', e => {
     c.userData.hand = e.data.handedness; setTip(c);
-    if (e.data.handedness === 'left') { menu.position.set(0, 0.1, -0.06); menu.rotation.x = -0.7; c.add(menu); drawMenu(); }
+    if (e.data.handedness === 'left') { menu.position.set(0, 0.115, -0.07); menu.rotation.x = -0.7; c.add(menu); drawMenu(); }
   });
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
-    if (c.userData.hand === 'right' && hover >= 0) { act(btnId(BUTTONS[hover])); return; }
+    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { menuAction(menuRects[hover].id); return; }
     if (S.mode === 'tip') { S.pivot = { c, mats: [], t0: performance.now() }; msg('Keep the tip on the point and tilt the controller around it…'); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
@@ -689,9 +900,10 @@ const controllers = [0, 1].map(i => {
   return c;
 });
 function setTip(c) {
-  const o = settings.tip[c.userData.hand] || [0, 0, -0.035];
+  const o = settings.tip[c.userData.hand] || [0, 0, -0.09];
   c.userData.tip.position.fromArray(o);
-  c.userData.stem.geometry.setFromPoints([new THREE.Vector3(), new THREE.Vector3().fromArray(o)]);
+  const v = new THREE.Vector3().fromArray(o), len = Math.max(0.001, v.length() - 0.03), st = c.userData.stem;   // stick ends at the cone's base
+  st.scale.set(1, len, 1); st.position.copy(v).setLength(len / 2); st.quaternion.setFromUnitVectors(UP, v.clone().normalize());
 }
 const tipWorld = c => c.userData.tip.getWorldPosition(new THREE.Vector3());
 
@@ -733,8 +945,7 @@ function updatePointer() {
     if (hit) {
       right.userData.ray.scale.set(1, hit.distance, 1); right.userData.ray.position.set(0, 0, -hit.distance / 2);
       const px = hit.uv.x * MW, py = (1 - hit.uv.y) * MH;
-      if (py > SH) h = Math.floor((py - SH) / BH) * 2 + Math.floor(px / (MW / 2));
-      if (h >= BUTTONS.length) h = -1;
+      h = menuRects.findIndex(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
     }
   }
   if (h !== hover) { hover = h; drawMenu(); }
@@ -872,9 +1083,16 @@ function onLinkMessage(m) {
     case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0, (m.dy || 0) / 1000); break;
     case 'setScale': { const i = SCALES.indexOf(+m.scale); if (i >= 0 && i !== S.scaleIdx) { S.scaleIdx = (i - 1 + SCALES.length) % SCALES.length; act('scale'); } break; }
     case 'resetHeight': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;
-    case 'settings':
+    case 'settings': {
+      const keys = ['okMM', 'warnMM', 'okDeg', 'warnDeg', 'cloudMM', 'holdMM', 'captureFrames'];
+      const changed = keys.some(k => m.settings[k] != null && m.settings[k] !== settings[k]);
       settings = { ...settings, ...m.settings, tip: settings.tip }; saveSettings(settings); drawHeat();
-      msg('Settings updated from the laptop.'); break;
+      if (changed) msg('Settings updated from the laptop.');
+      break;
+    }
+    case 'struct':                                 // material / layers / test load chosen on the laptop
+      if (m.struct && AN.MATERIALS[m.struct.material]) { ST = { ...ST, ...m.struct, tol: (m.struct.tol || ST.tol).slice() }; saveST(false); drawMenu(); }
+      break;
     case 'delete': results = results.filter(r => r.id !== m.id); saveResults(); break;
     case 'clear': results = []; saveResults(); break;
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
@@ -945,5 +1163,7 @@ renderer.setAnimationLoop((t, frame) => {
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
-window.__vault = { data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+// back from the Spotify sign-in page? finish it, then make this page a Spotify player
+spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
+window.__vault = { spotify, runTool, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
