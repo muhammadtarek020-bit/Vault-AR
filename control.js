@@ -167,14 +167,37 @@ const setRail = open => { $('workbody').classList.toggle('norail', !open); local
 $('railClose').onclick = () => setRail(false); $('railOpen').onclick = () => setRail(true);
 setRail(localStorage.getItem('vaultAR.desk.rail') !== '0');
 const mainEl = $('split');
-const setSplit = f => { f = Math.min(0.78, Math.max(0.25, f)); mainEl.style.gridTemplateColumns = `${f}fr 6px ${1 - f}fr`; localStorage.setItem('vaultAR.desk.split', f); };
-setSplit(+localStorage.getItem('vaultAR.desk.split') || 0.5);
+// Two layouts: 'side' (vault | headset view) and 'top' (headset view strip on top, vault below).
+// In 'top' the strip height follows the shape of the picture (cast or live view), so it fills the width without gaps,
+// until you drag the divider yourself; double-click the divider to go back to automatic.
+const lay = { mode: localStorage.getItem('vaultAR.desk.layout') === 'side' ? 'side' : 'top',   // default: headset view on top
+  f: +localStorage.getItem('vaultAR.desk.split') || 0.5, t: +localStorage.getItem('vaultAR.desk.top') || 0, aspect: 16 / 9 };
+function applyLayout() {
+  const top = lay.mode === 'top';
+  mainEl.classList.toggle('stacked', top);
+  if (top) {
+    const H = mainEl.clientHeight, W = mainEl.clientWidth, bar = document.querySelector('.hsbar').offsetHeight;
+    const auto = (W / lay.aspect + bar) / H;                 // strip height that fits the picture exactly
+    const t = Math.min(lay.t ? 0.85 : 0.7, Math.max(0.25, lay.t || auto));   // automatic height leaves the vault at least 30%
+    mainEl.style.gridTemplateColumns = ''; mainEl.style.gridTemplateRows = `${Math.round(t * H)}px 6px minmax(0, 1fr)`;
+  } else {
+    const f = Math.min(0.78, Math.max(0.25, lay.f));
+    mainEl.style.gridTemplateRows = ''; mainEl.style.gridTemplateColumns = `${f}fr 6px ${1 - f}fr`;
+  }
+  $('layoutBtn').innerHTML = top ? '&#9707; Side by side' : '&#11026; Cast on top';
+}
+const setSplit = f => { lay.f = f; localStorage.setItem('vaultAR.desk.split', f); applyLayout(); };
+const setTop = t => { lay.t = t; localStorage.setItem('vaultAR.desk.top', t); applyLayout(); };
+function setPictureAspect(a) { if (a > 0.5 && a < 5 && Math.abs(a - lay.aspect) > 0.02) { lay.aspect = a; if (lay.mode === 'top' && !lay.t) applyLayout(); } }
+$('layoutBtn').onclick = () => { lay.mode = lay.mode === 'top' ? 'side' : 'top'; localStorage.setItem('vaultAR.desk.layout', lay.mode); applyLayout(); };
+new ResizeObserver(() => { if (lay.mode === 'top') applyLayout(); }).observe(document.body);
+applyLayout();
 $('divider').onpointerdown = e => {
   const d = $('divider'); d.setPointerCapture(e.pointerId); d.classList.add('drag');
-  d.onpointermove = ev => { const r = mainEl.getBoundingClientRect(); setSplit((ev.clientX - r.left) / r.width); };
+  d.onpointermove = ev => { const r = mainEl.getBoundingClientRect(); lay.mode === 'top' ? setTop((ev.clientY - r.top) / r.height) : setSplit((ev.clientX - r.left) / r.width); };
   d.onpointerup = () => { d.classList.remove('drag'); d.onpointermove = d.onpointerup = null; };
 };
-$('divider').ondblclick = () => setSplit(0.5);
+$('divider').ondblclick = () => (lay.mode === 'top' ? setTop(0) : setSplit(0.5));   // top: back to automatic height
 
 // ---------- headset view (right half) ----------
 // The Quest sends its head and controller poses in vault coordinates ~24 times a second; this view draws the same
@@ -260,6 +283,7 @@ function renderHeadsetView() {
 function setSource(src) {
   document.querySelectorAll('#hsSrc button').forEach(b => b.classList.toggle('on', b.dataset.src === src));
   $('hsLive').hidden = src !== 'live'; $('hsCast').hidden = src !== 'cast';
+  try { if (src === 'live') setPictureAspect(16 / 9); else if (cast.crop) setPictureAspect((cast.crop.x1 - cast.crop.x0) / (cast.crop.y1 - cast.crop.y0)); } catch (e) { }   // cast is set up further down
   localStorage.setItem('vaultAR.desk.hsSrc', src);
 }
 document.querySelectorAll('#hsSrc button').forEach(b => { b.onclick = () => setSource(b.dataset.src); });
@@ -287,6 +311,7 @@ function findPicture() {                       // bounding box of non-black pixe
   const c = cast.crop;
   const grown = !c ? box : { x0: Math.min(c.x0, box.x0), y0: Math.min(c.y0, box.y0), x1: Math.max(c.x1, box.x1), y1: Math.max(c.y1, box.y1) };
   if (!c || Object.keys(grown).some(key => Math.abs(grown[key] - c[key]) > 2)) { cast.crop = grown; layoutCast(); }
+  if (castStream && !$('hsCast').hidden) setPictureAspect((cast.crop.x1 - cast.crop.x0) / (cast.crop.y1 - cast.crop.y0));
 }
 function layoutCast() {
   const vw = cv.videoWidth, vh = cv.videoHeight, W = castBox.clientWidth, H = castBox.clientHeight; if (!vw || !W) return;
@@ -294,7 +319,7 @@ function layoutCast() {
   const s = (cast.fill ? Math.max(W / cw, H / ch) : Math.min(W / cw, H / ch)) * cast.zoom;
   cv.style.width = vw * s + 'px'; cv.style.height = vh * s + 'px';
   cv.style.left = (W / 2 - (c.x0 + cw / 2) * s + cast.panX) + 'px'; cv.style.top = (H / 2 - (c.y0 + ch / 2) * s + cast.panY) + 'px';
-  $('castFit').textContent = cast.fill ? 'Fit whole picture' : 'Fill the half';
+  $('castFit').textContent = cast.fill ? 'Fit whole picture' : 'Fill (no gaps)';
 }
 new ResizeObserver(layoutCast).observe(castBox);
 cv.addEventListener('loadedmetadata', layoutCast); cv.addEventListener('resize', () => { findPicture(); layoutCast(); });
