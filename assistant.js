@@ -1,7 +1,7 @@
 // Catalan Vault AR – talk to Claude from the headset.
 // The question (from speech recognition) goes to the Claude API together with the app's live state;
 // the answer streams back sentence by sentence so the headset can start speaking early.
-// Claude can also operate the app through two tools (app_action, tile_info).
+// Claude can also operate the app (app_action, tile_info), look up the weather (get_weather) and search the web.
 // The API key is stored only on this device (localStorage), never in the website files.
 import Anthropic from 'https://esm.sh/@anthropic-ai/sdk@1.20.0';
 
@@ -10,6 +10,7 @@ const KEY = 'vaultAR.claudeKey';
 const MAX_MESSAGES = 40;             // start a fresh conversation after this many messages…
 const IDLE_RESET_MS = 20 * 60e3;     // …or after 20 minutes of silence
 
+let fast = true;                     // fast output mode (about 2.5× quicker speech start); switched off if the account can't use it
 export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_to_row', 'lock', 'unlock',
   'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result'];
 
@@ -43,6 +44,20 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_weather',
+    description: 'Current weather and the forecast for today and the next two days. Default place is the build site in Barcelona (UPC). Use for any weather question.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { place: { type: 'string', description: 'City or place name, or empty string for the build site in Barcelona.' } },
+      required: ['place'],
+      additionalProperties: false,
+    },
+  },
+  // live information from the internet (news, facts, prices, opening hours…); runs on Anthropic's side
+  { type: 'web_search_20250305', name: 'web_search', max_uses: 3 },
 ];
 
 export const getKey = () => localStorage.getItem(KEY) || '';
@@ -56,6 +71,7 @@ function validate(name, input) {
     return null;
   }
   if (name === 'tile_info') return typeof input.tile === 'string' && input.tile ? null : 'tile must be a name like C04-R03';
+  if (name === 'get_weather') return typeof input.place === 'string' ? null : 'place must be a string';
   return 'unknown tool';
 }
 
@@ -72,7 +88,7 @@ function sentenceSplitter(onSentence) {
   };
 }
 
-export function createAssistant({ system, getState, runTool, onSentence, onStatus }) {
+export function createAssistant({ system, getState, runTool, onSentence, onStatus, onWorking }) {
   let messages = [], lastAt = 0, current = null, client = null, clientKey = '';
   const status = s => onStatus?.(s);
 
@@ -101,21 +117,28 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
         const split = sentenceSplitter(s => { if (!myRun.aborted) onSentence(s); });
         const stream = c.beta.messages.stream({
           model: MODEL,
-          max_tokens: 4096,
+          max_tokens: 2048,
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           tools: TOOLS,
           messages,
-          output_config: { effort: 'medium' },       // careful answers; still quick enough to talk
+          output_config: { effort: 'low' },          // spoken conversation: answer straight away
+          ...(fast ? { speed: 'fast' } : {}),
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });
         myRun.stream = stream;
         stream.on('text', d => { answer += d; split.push(d); });
+        // a lookup (web search, weather) takes a few seconds: let the user know straight away, once per question
+        stream.on('streamEvent', ev => {
+          if (ev.type === 'content_block_start' && (ev.content_block.type === 'server_tool_use' || ev.content_block.name === 'get_weather') && !myRun.told) { myRun.told = true; onWorking?.(); }
+        });
         let message;
         try {
           message = await stream.finalMessage();
         } catch (err) {
           if (myRun.aborted) return answer;
+          // fast mode not available for this key (or its own limit reached): carry on at normal speed
+          if (fast && err instanceof Anthropic.APIError && (err.status === 429 || (err.status === 400 && /speed|fast/i.test(err.message)))) { fast = false; turn--; continue; }
           if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
           continue;                                     // unparseable tool input or dropped connection: re-issue once
         }

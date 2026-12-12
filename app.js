@@ -11,9 +11,9 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=7';
-import { createSpeaker, ENGINES } from './tts.js?v=7';
-import { createAssistant, setKey } from './assistant.js?v=7';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=8';
+import { createSpeaker } from './tts.js?v=8';
+import { createAssistant, setKey } from './assistant.js?v=8';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -208,6 +208,7 @@ document.getElementById('voiceBtn').onclick = toggleVoice;
 // ---------- Claude (free questions) ----------
 let ownCtx = null;
 const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b),
+  onUnavailable: () => voice.say(['need_laptop']),
   remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }) } });
 let battery = null;
 navigator.getBattery?.().then(b => { battery = b; }).catch(() => { });
@@ -224,15 +225,16 @@ const SYSTEM = (() => {
   return `You are the voice assistant inside a Meta Quest 2 headset, helping a UPC student build a Catalan (timbrel) vault with mixed reality guidelines. ` +
 `The user talks to you while building, with their hands busy; you answer out loud through the headset speakers.
 
-How to answer:
-- Talk like a knowledgeable, friendly person standing next to them on site: a mix of a master Catalan-vault mason, a site engineer and a helpful tech assistant. Natural, warm, confident, never robotic. Answer exactly what was asked, accurately, using the real numbers from this project and the live state. You may call the user "sir" now and then, not in every sentence.
-- Your reply is read aloud by a text-to-speech voice, so write only plain spoken sentences: no markdown, bullet points, numbered lists, headings, emojis, brackets or symbols. Say units in words ("12 millimetres", "72 degrees", "the A B foot line"). Round numbers sensibly for speech.
-- Match the length to the question. A simple fact (battery, time, which row): one or two sentences. A how-to question (how do I align the four anchor points, how do I lay the first tile, what do I do if a tile is too low): walk them through it step by step in spoken form ("First…, then…, after that…, finally…"), usually four to eight sentences, with the exact distances, angles and checks they need. An explanation question (why, what is the difference): a clear explanation of a few sentences. Do not pad and do not repeat the question.
-- Start with a short first sentence that gives the gist, so the voice can start speaking right away.
-- You can answer any question they ask, not just about this app: the Quest headset, construction, structures, materials, maths, general knowledge. For things only the app knows (alignment, rows, checks, battery, time) use the live <app_state>; if something is not there, say you cannot see it rather than guessing. The headset battery is in the state when the browser reports it; controller batteries are not available.
-- The question comes from speech recognition on the headset and is often partly misheard (for example "a line" for "align", "title" or "style" for "tile", "anchor" as "anger", "the vault" as "default", "for" for "four"). Work out the most likely meaning from the words and the situation and answer that. Only if it is truly unclear, ask one short question back. The wake word "Oculus" (maybe misheard) may appear at the start; ignore it.
-- You can operate the app with the app_action tool (start a tile check, start aligning, change row, lock, show all rows). Do it when they ask for it, then tell them what happens next. Look up a tile with tile_info when they ask about a specific tile.
-- It is a conversation: remember what was said before and answer follow-ups naturally.
+How to answer – this is a live voice conversation, like talking to a person:
+- Speed matters most. Start speaking at once: your first sentence must be short (under 12 words) and give the answer or the gist directly. Never open with filler such as "Sure", "Great question", "Of course" or "Let me".
+- Talk like a friendly, sharp assistant standing next to them: natural, warm, confident, human. Contractions are good. Call the user "sir" now and then, not every time.
+- Your words are read aloud, so write only plain spoken sentences: no markdown, bullet points, numbered lists, headings, emojis, brackets, URLs or symbols. Say units in words ("12 millimetres", "18 degrees", "the A B foot line"). Round numbers for speech.
+- Length follows the question. Quick facts (time, battery, weather, which row): one or two sentences. How-to questions: a spoken walk-through ("First…, then…, finally…") of four to eight short sentences with this project's real numbers. Explanations: a few clear sentences. Never pad or repeat the question.
+- You are a general assistant, not only for the vault: answer anything – the time and date, the weather (get_weather), news, facts, sport, prices, maths, translations, advice, construction and structures. For anything current or that you are not sure of, use web_search and give the answer in one or two spoken sentences (no links, no source lists).
+- Things only the app knows (alignment, rows, checks, headset battery, date and time) are in the live <app_state>. The headset battery is there when the browser reports it. The controllers' batteries are not available to web apps: say so briefly and tell them they can see it in the Quest menu, under the controllers. Never invent a reading.
+- The question comes from speech recognition and is often partly misheard (for example "a line" for "align", "title" or "style" for "tile", "anger" for "anchor", "for" for "four", "mordor" for "mortar", "default" for "the vault"). Work out the most likely meaning and answer that; only if it is truly unclear, ask one short question back. Ignore the wake word "Oculus" (maybe misheard) at the start.
+- You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
+- It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
 - Catalan vault, 1800 × 1190 × 1200 mm, ${data.tiles.length} flat tiles of 280 × 140 × 14 mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
 - Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
@@ -259,7 +261,7 @@ function stateText() {
   const last = results.slice(-5).map(r => `${r.tile} ${r.status}: X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm; advice: ${r.advice}`);
   const lastR = results.at(-1), next = lastR?.status === 'OK' && lastR.next ? lastR.next : nextUnchecked();
   return [
-    `time: ${new Date().toLocaleString()}`,
+    `local date and time: ${new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
     `headset battery: ${battery ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' (charging)' : ' (not charging)') : 'not reported by the browser'}`,
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
@@ -273,7 +275,27 @@ function stateText() {
     `laptop link: ${S.link}`,
   ].join('\n');
 }
+const WMO = { 0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle',
+  61: 'light rain', 63: 'rain', 65: 'heavy rain', 66: 'freezing rain', 67: 'heavy freezing rain', 71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains',
+  80: 'light showers', 81: 'showers', 82: 'violent showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with heavy hail' };
+async function weather(place) {
+  let lat = 41.389, lon = 2.113, name = 'Barcelona (UPC)';                       // build site default
+  if (place && place.trim()) {
+    const g = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=' + encodeURIComponent(place.trim())).then(r => r.json());
+    const h = g.results?.[0]; if (!h) return `No place called ${place} was found.`;
+    lat = h.latitude; lon = h.longitude; name = [h.name, h.admin1, h.country].filter(Boolean).join(', ');
+  }
+  const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=3` +
+    '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunset').then(r => r.json());
+  const c = w.current, d = w.daily;
+  return JSON.stringify({ place: name, local_time: c.time, now: { sky: WMO[c.weather_code] ?? c.weather_code, temperature_C: c.temperature_2m, feels_like_C: c.apparent_temperature,
+      humidity_pct: c.relative_humidity_2m, precipitation_mm: c.precipitation, wind_kmh: c.wind_speed_10m, gusts_kmh: c.wind_gusts_10m },
+    days: d.time.map((day, i) => ({ date: day, sky: WMO[d.weather_code[i]] ?? d.weather_code[i], min_C: d.temperature_2m_min[i], max_C: d.temperature_2m_max[i],
+      rain_chance_pct: d.precipitation_probability_max[i], rain_mm: d.precipitation_sum[i], max_wind_kmh: d.wind_speed_10m_max[i], sunset: d.sunset[i] })) });
+}
 function runTool(name, input) {
+  if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
     const id = input.tile.toUpperCase().replace(/\s+/g, '').replace(/^C(\d)-/, 'C0$1-').replace(/-R(\d)$/, '-R0$1');
     const t = data.byName[id];
@@ -311,6 +333,7 @@ function showChat() {
 const assistant = createAssistant({
   system: SYSTEM, getState: stateText, runTool,
   onSentence: s => { speaker.say(s); const c = chatLog.at(-1); if (c) { c.a = (c.a ? c.a + ' ' : '') + s; msg('Claude: ' + c.a); showChat(); } },
+  onWorking: () => voice.say(['one_moment']),
   onStatus: s => { if (s) { S.claude = s; document.getElementById('claudeStatus').textContent = s; } else document.getElementById('claudeStatus').textContent = assistant?.hasKey ? 'ready' : 'no API key'; },
 });
 async function askClaude(q) {
@@ -319,15 +342,11 @@ async function askClaude(q) {
   await assistant.ask(q);
   link?.send({ type: 'chat', q, a: chatLog.at(-1)?.a || '' });
   await speaker.say('');                    // wait until the answer has been spoken
-  voice.keepAwake(8000);                    // follow-up questions without "Oculus"
+  voice.keepAwake(15000);                   // conversation: follow-up questions without "Oculus" for 15 s
 }
 function setKeyStatus() { document.getElementById('claudeStatus').textContent = assistant.hasKey ? 'ready' : 'no API key'; dirty = true; }
 document.getElementById('claudeKeyBtn').onclick = () => { const i = document.getElementById('claudeKey'); setKey(i.value); i.value = ''; setKeyStatus(); };
 document.getElementById('askBtn').onclick = () => { const i = document.getElementById('askText'); if (i.value.trim()) { askClaude(i.value.trim()); i.value = ''; } };
-const engSel = document.getElementById('ttsEngine');
-engSel.innerHTML = Object.entries(ENGINES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-engSel.value = speaker.engine;
-engSel.onchange = () => { speaker.engine = engSel.value; speaker.say('This is how I sound.'); dirty = true; };
 setKeyStatus();
 
 // ---------- placement ----------

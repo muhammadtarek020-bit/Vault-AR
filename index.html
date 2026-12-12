@@ -58,7 +58,6 @@
     <button class="ui" id="claudeKeyBtn">Save key</button> <span class="muted" id="claudeStatus">no API key</span>
   </div>
   <div class="row">
-    <span>Voice</span><select id="ttsEngine" class="ui"></select>
     <input id="askText" placeholder="type a question…" style="width:170px;letter-spacing:0;font-size:14px"><button class="ui" id="askBtn">Ask</button>
   </div>
   <div id="chatLog" style="font-size:13px"></div>
@@ -95,12 +94,11 @@
   <h2>Talk to Claude</h2>
   <ol>
     <li>Put your Claude API key in once: on the laptop app (<b>Send to headset</b>) or in the box above. It stays on this headset only.</li>
-    <li>Say <b>"Oculus"</b>, wait for <i>"Yes sir?"</i>, then ask anything: <i>"How should I align the first tile?"</i>, <i>"What's the battery?"</i>, <i>"Which tile is next and how steep is it?"</i>. Or all in one go: <i>"Oculus, how far off was the last tile?"</i></li>
-    <li>The natural voice is made on the laptop: keep the <b>Catalan Vault AR</b> app open, connected and not minimised. Without it the headset answers in a robotic voice.</li>
-    <li>After an answer you have 8 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
+    <li>Say <b>"Oculus"</b>, wait for <i>"Yes sir?"</i>, then ask anything, or say it all in one go: <i>"Oculus, how do I align the four anchor points?"</i>, <i>"What time is it?"</i>, <i>"What's the weather today?"</i>, <i>"What's the battery?"</i>, <i>"Who won the match last night?"</i></li>
+    <li>It is a conversation: after each answer you have 15 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
+    <li>Every reply uses the one natural voice, which is made on the laptop: keep the <b>Catalan Vault AR</b> app open and connected. Without it the headset asks you to open the laptop app and shows the answer as text.</li>
     <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
-  </ol>
-  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
+  </ol>  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
   <h2>Tile checks (<span id="resCount">0</span>)</h2>
   <div class="row">
@@ -113,6 +111,6 @@
     <tbody id="results"></tbody>
   </table>
 </div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>
