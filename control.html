@@ -152,10 +152,11 @@
         <div class="msg" id="sMsg">Waiting for the headset…</div>
 
         <h3>1 · Put the vault on the floor</h3>
+        <div class="hint" style="margin-top:0">In the headset: <b>hold the right grip</b> – the vault follows your hand on the floor; right thumbstick turns it; let go to drop it. Then <b>Lock</b>.</div>
         <div class="btns">
           <button class="r wide primary" data-act="auto" title="Puts the vault on the floor 1.8 m in front of where you are looking, so you see the arch from the side.">⚡ Automatic – in front of me</button>
           <button class="r wide" data-act="place" title="Touch the floor with the right controller and pull the trigger: the middle of the vault goes there, facing you.">☝ Touch the floor where it goes</button>
-          <button class="r wide" data-act="align" title="Most accurate: touch the 4 taped marks A, B, C, D on the floor, in that order.">✚ Align to the 4 taped marks A·B·C·D</button>
+          <button class="r wide" data-act="align" title="Optional: only if you taped A, B, C, D on the floor – touch them in that order.">✚ Align to taped marks (optional)</button>
         </div>
 
         <h3>2 · Floor level and height</h3>
@@ -180,10 +181,10 @@
           <button class="r" id="lockBtn" data-act="lock">Lock</button>
           <button class="r" data-act="grid" id="gridBtn">Floor grid</button>
           <button class="r" data-act="tip">Calibrate tip</button>
-          <button class="r" data-act="drift" title="Touch any taped mark A, B, C or D: shows how far the headset's tracking has drifted since you aligned.">Drift check</button>
+          <button class="r" data-act="drift" title="Touch a piece of tape you put under a corner pole after locking: shows whether the vault has moved.">Drift check</button>
           <button class="r" data-act="cancel">Cancel</button>
         </div>
-        <div class="hint">Moving, turning and height are disabled while locked. Checks only work at 1:1.</div>
+        <div class="hint">Lock keeps it exactly where it is, also when you look away. Moving, turning and height are disabled while locked. Checks only work at 1:1.</div>
       </div>
     </details>
 
@@ -377,6 +378,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=23"></script>
+<script type="module" src="control.js?v=24"></script>
 </body>
 </html>

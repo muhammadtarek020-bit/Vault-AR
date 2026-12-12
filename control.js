@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
-  checksJSON, checksCSV, download } from './core.js?v=4';
+  checksJSON, checksCSV, download } from './core.js?v=5';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=10';
 import * as AN from './analysis.js?v=2';
@@ -46,7 +46,7 @@ try {
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'tts') lv?.request(m);
-      if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.quick ? ' (quick placement – shows the placement, not only drift)' : d.mm > 5 ? ' – <b>align A·B·C·D again</b>' : ' – tracking is holding'}.`); }
+      if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
@@ -415,7 +415,7 @@ function renderDetail() {
   $('dUnc').textContent = r.uncMM != null ? `±${r.uncMM} mm${r.sure === false ? ' – borderline' : ''}` : '– (older check)';
   $('dUnc').style.color = r.sure === false ? 'var(--check)' : '';
   $('dWarp').textContent = r.warpMM != null ? fmt(r.warpMM) + ' mm' : (r.nCorners === 3 ? 'only 3 corners' : '–');
-  $('dPlaced').textContent = r.placed === 'quick' ? 'quick placement ⚠' : r.placed === 'marks' ? 'A·B·C·D marks' : '–';
+  $('dPlaced').textContent = r.placed === 'free' ? 'placed by you' : r.placed === 'quick' ? 'quick placement ⚠' : r.placed === 'marks' ? 'A·B·C·D marks' : '–';
   $('dUncNote').innerHTML = r.uncParts ? 'Precision is made of: ' + Object.entries(r.uncParts).map(([k, v]) => `${k} ±${v}`).join(', ') + ' mm' +
     (r.uncNotes?.length ? '. <b>' + r.uncNotes.join('; ') + '.</b>' : '.') +
     (r.sure === false ? ' The result is within the precision of a tolerance limit, so it could be either side: measure again.' : '') : '';
@@ -447,11 +447,11 @@ function renderState() {
   $('sAligned').textContent = on ? (hs.aligned ? (hs.locked ? 'yes, locked' : 'yes') : 'no') : '–';
   {
     const parts = [];
-    if (on && hs.aligned) parts.push(hs.alignErr == null ? 'quick placement – not for measuring' : `marks fit ±${hs.alignErr} mm`);
-    if (on && hs.tipRMS != null) parts.push(`tip ±${hs.tipRMS} mm`); else if (on) parts.push('tip not calibrated');
+    if (on && hs.aligned) parts.push(hs.placedBy === 'marks' ? `marks fit ±${hs.alignErr} mm` : 'placed by you');
+    if (on && hs.tipRMS != null) parts.push(`tip ±${hs.tipRMS} mm`);
     if (on && hs.drift) parts.push(`drift ${hs.drift.mm} mm (${Math.round((Date.now() - hs.drift.t) / 60000)} min ago)`);
     $('sAcc').textContent = parts.length ? parts.join(' · ') : '–';
-    $('sAcc').style.color = on && hs.aligned && (hs.alignErr == null || (hs.drift && hs.drift.mm > 5)) ? 'var(--check)' : '';
+    $('sAcc').style.color = on && hs.drift && hs.drift.mm > 5 ? 'var(--check)' : '';
   }
   $('sAnchors').textContent = on ? `${hs.tracked} / ${hs.anchors || 4} tracked` : '–';
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=4';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=5';
 import { join } from './sync.js?v=3';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=12';
 import { createSpeaker } from './tts.js?v=10';
@@ -457,13 +457,13 @@ function act(id) {
     case 'drift':
       if (!S.fit) { msg('Place or align the vault first.'); break; }
       S.mode = 'drift'; S.tmp = [];
-      msg('DRIFT CHECK: touch any of the taped marks A, B, C or D – pull the trigger or say "mark".'); break;
+      msg('DRIFT CHECK: touch the tape you put under a corner pole (A, B, C or D) – pull the trigger or say "mark".'); break;
     case 'tip':
       S.mode = 'tip'; msg('TIP CALIBRATION: put the physical tip on a fixed point (tape cross), pull the trigger, then tilt the controller around that point in all directions for 6 s without the tip sliding.'); break;
     case 'lock':
       if (!S.locked && !S.fit) { msg('Align first, then lock.'); break; }
       S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
-      msg(S.locked ? 'LOCKED. The vault stays on the 4 anchors; aligning and nudging are disabled.' : 'Unlocked – you can align and nudge again.');
+      msg(S.locked ? 'LOCKED. The vault stays exactly here, also when you look away; moving is disabled. Tip: stick a small piece of tape under one corner pole – touching it later (Drift check) shows if anything moved.' : 'Unlocked – you can align and nudge again.');
       break;
     case 'cancel': S.mode = 'idle'; S.tmp = []; S.tmpSpread = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
     case 'auto': autoPlace(); break;
@@ -512,7 +512,7 @@ function placeAt(centre, how) {
   for (const k of SETOUT_KEYS) { const v = mS[k].clone().sub(mMid).applyMatrix4(R).add(centre); v.y = centre.y; S.world[k] = v; }
   refit();
   for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
-  anchors = {}; adjust.identity(); saveAdjust(); S.alignErr = null; S.drift = null;
+  anchors = {}; adjust.identity(); saveAdjust(); S.alignErr = null; S.placedBy = 'free'; S.drift = null;
   S.mode = 'idle'; S.tmp = []; pendingAnchors = { ...S.world };
   msg(`Placed ${how}. Turn and move it with the laptop if needed, then Lock. For building, align to the 4 taped marks.`);
   speak(['aligned']);
@@ -545,7 +545,7 @@ function capture(p, spread = 0) {
     pendingAnchors = { ...S.world };
     const res = fit.residuals.map((r, i) => `${SETOUT_KEYS[i]} ${r.xy.toFixed(0)}`).join(', ');
     const worst = Math.max(...fit.residuals.map(r => r.xy)), level = Math.max(...fit.residuals.map(r => Math.abs(r.dz)));
-    S.alignErr = +Math.sqrt(fit.residuals.reduce((a, r) => a + r.xy * r.xy + r.dz * r.dz, 0) / fit.residuals.length).toFixed(1); S.drift = null;
+    S.alignErr = +Math.sqrt(fit.residuals.reduce((a, r) => a + r.xy * r.xy + r.dz * r.dz, 0) / fit.residuals.length).toFixed(1); S.placedBy = 'marks'; S.drift = null;
     msg(`Aligned on 4 marks. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
       (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : ' Saving 4 anchors…'));
     speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
@@ -555,12 +555,11 @@ function capture(p, spread = 0) {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
     const k = SETOUT_KEYS.reduce((a, k) => (Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) < Math.hypot(local.x - data.setout[a][0], local.y - data.setout[a][1]) ? k : a));
     const sideMM = Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) * 1000, upMM = (local.z - data.setout[k][2]) * 1000;
-    S.drift = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now(), quick: S.alignErr == null };
+    S.drift = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now() };
     S.mode = 'idle'; S.tmp = [];
     const big = S.drift.mm > 5;
     msg(`DRIFT at mark ${k}: ${sideMM.toFixed(0)} mm sideways, ${upMM >= 0 ? '+' : ''}${upMM.toFixed(0)} mm up/down.` +
-      (S.drift.quick ? ' (The vault was placed quickly, so this shows the placement, not only drift.)' :
-        big ? ' TOO MUCH – align to A·B·C·D again before checking more tiles.' : ' Good – tracking is holding.'));
+      (big ? ' TOO MUCH – the vault has moved: unlock, put it back with the grip, and lock again.' : ' Good – it is holding still.'));
     speak(big ? ['check_marks'] : ['ok']); link?.send({ type: 'drift', drift: S.drift }); dirty = true;
     return;
   }
@@ -576,8 +575,9 @@ function capture(p, spread = 0) {
 const DRIFT_MAX_AGE = 30 * 60 * 1000;
 function quality() {
   return {
-    touchMM: S.tmpSpread || [], tipMM: settings.tipRMS ?? null, alignMM: S.alignErr ?? null,
-    driftMM: S.drift && !S.drift.quick && Date.now() - S.drift.t < DRIFT_MAX_AGE ? S.drift.mm : null,
+    touchMM: S.tmpSpread || [], tipMM: settings.tipRMS ?? null, placed: S.placedBy || 'free',
+    alignMM: S.placedBy === 'marks' ? (S.alignErr ?? null) : 0,
+    driftMM: S.drift && Date.now() - S.drift.t < DRIFT_MAX_AGE ? S.drift.mm : null,
   };
 }
 function finishCheck() {
@@ -589,7 +589,6 @@ function finishCheck() {
   let t = r.summary + (r.status === 'OK' ? ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}` : ' FIX: ' + r.advice + '.');
   if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
-  if (r.placed === 'quick') t += ' NOTE: the vault was placed quickly – align to A·B·C·D for real measurements.';
   msg(t); link?.send({ type: 'check', result: r });
 }
 function saveResults() {
@@ -669,7 +668,8 @@ const raycaster = new THREE.Raycaster();
 const controllers = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
   const ballMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.005, 16, 12), ballMat);
+  const tipGeo = new THREE.ConeGeometry(0.0045, 0.03, 20); tipGeo.rotateX(-Math.PI / 2); tipGeo.translate(0, 0, 0.015);   // apex at the origin, pointing forward
+  const tip = new THREE.Mesh(tipGeo, ballMat);
   const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffe600 }));
   const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 1, 6), new THREE.MeshBasicMaterial({ color: 0x6fa8ff }));
   ray.rotation.x = Math.PI / 2; ray.visible = false;
@@ -741,11 +741,48 @@ function updatePointer() {
 }
 const prevBtn = new Map();
 const pressed = (key, now) => { const was = prevBtn.get(key); prevBtn.set(key, now); return now && !was; };
+// ---------- grab the vault: hold the right grip, the vault follows your hand on the floor; thumbstick turns it ----------
+let grab = null;
+function grabStart() {
+  const c = controllers.find(c => c.userData.hand === 'right'); if (!c || S.cap || S.mode !== 'idle') return;
+  if (S.locked) { msg('Placement is LOCKED. Unlock it first to move the vault.'); return; }
+  c.updateMatrixWorld();
+  if (!S.fit) { const p = tipWorld(c); placeAt(new THREE.Vector3(p.x, S.floorY ?? 0, p.z), 'at your hand'); }
+  for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
+  anchors = {}; pendingAnchors = null;                              // anchors would pull it back while moving
+  const W0 = Object.fromEntries(SETOUT_KEYS.map(k => [k, S.world[k].clone()]));
+  const c0 = SETOUT_KEYS.reduce((a, k) => a.add(W0[k]), new THREE.Vector3()).multiplyScalar(0.25);
+  grab = { c, p0: tipWorld(c), W0, c0, turn: 0 };
+  c.userData.ballMat.color.set(0x2ee6d6);
+  msg('MOVING: keep holding the grip and move your hand or walk – the vault follows on the floor. Right thumbstick left/right turns it. Let go to drop it.');
+}
+function grabUpdate(dt, sx) {
+  if (!grab) return;
+  if (Math.abs(sx) > 0.2) grab.turn += -Math.sign(sx) * (Math.abs(sx) - 0.2) / 0.8 * dt * THREE.MathUtils.degToRad(40);   // up to 40°/s
+  const d = tipWorld(grab.c).sub(grab.p0); d.y = 0;
+  const R = new THREE.Matrix4().makeRotationY(grab.turn);
+  S.world = {};
+  for (const k of SETOUT_KEYS) S.world[k] = grab.W0[k].clone().sub(grab.c0).applyMatrix4(R).add(grab.c0).add(d);
+  refit(); dirty = true;
+}
+function grabEnd() {
+  if (!grab) return;
+  grab.c.userData.ballMat.color.set(0xffe600); grab = null;
+  S.alignErr = null; S.placedBy = 'free'; S.drift = null; pendingAnchors = { ...S.world };
+  msg('Dropped. Move it again with the grip, raise/lower it from the laptop, then press LOCK – it then stays exactly there. Saving anchors…');
+  speak(['ok']);
+}
+let lastPoll = performance.now();
 function pollInput() {
+  const nowT = performance.now(), dt = Math.min(0.1, (nowT - lastPoll) / 1000); lastPoll = nowT;
   for (const src of session.inputSources) {
     const gp = src.gamepad; if (!gp) continue;
     const b = gp.buttons, sx = gp.axes[2] || 0, sy = gp.axes[3] || 0;
     if (src.handedness === 'right') {
+      const g = !!b[1]?.pressed, wasG = prevBtn.get('rGrip'); prevBtn.set('rGrip', g);
+      if (g && !wasG) grabStart();
+      if (!g && wasG) grabEnd();
+      if (grab) { grabUpdate(dt, sx); continue; }                    // while moving, the thumbstick turns the vault
       if (pressed('rA', b[4]?.pressed)) act('align');
       if (pressed('rB', b[5]?.pressed)) act('measure');
       if (pressed('rR', sx > 0.7)) act('rowNext');
@@ -771,8 +808,9 @@ function pollInput() {
 // ---------- anchors ----------
 async function createAnchors(frame) {
   const req = pendingAnchors; pendingAnchors = null;
-  const base = S.msg.replace(' Saving 4 anchors…', '');
-  if (!frame.createAnchor) { msg(base + ' (No anchor support here – re-align if it shifts.)'); return; }
+  const base = S.msg.replace(' Saving 4 anchors…', '').replace(' Saving anchors…', '');
+  const note = s => { if (/Saving (4 )?anchors…/.test(S.msg)) msg(s); };   // only update the message that announced it
+  if (!frame.createAnchor) { note(base + ' (No anchor support here – re-align if it shifts.)'); return; }
   try {
     const made = await Promise.all(SETOUT_KEYS.map(k => frame.createAnchor(new XRRigidTransform({ x: req[k].x, y: req[k].y, z: req[k].z }), refSpace)));
     anchors = {}; SETOUT_KEYS.forEach((k, i) => { anchors[k] = { anchor: made[i], tracked: true }; });
@@ -781,10 +819,10 @@ async function createAnchors(frame) {
       if (old && session.deletePersistentAnchor) for (const u of Object.values(old)) { try { await session.deletePersistentAnchor(u); } catch (e) { } }
       const saved = {};
       for (const k of SETOUT_KEYS) saved[k] = await anchors[k].anchor.requestPersistentHandle();
-      localStorage.setItem(K.anchors, JSON.stringify(saved)); localStorage.setItem('vaultAR.alignErr', S.alignErr == null ? '' : String(S.alignErr));
-      msg(base + ' 4 anchors saved – press Lock placement to freeze it.');
-    } else msg(base + ' Anchored (not saved between visits here).');
-  } catch (e) { msg('Placed, but anchors failed: ' + e.message); }
+      localStorage.setItem(K.anchors, JSON.stringify(saved)); localStorage.setItem('vaultAR.alignErr', S.alignErr == null ? '' : String(S.alignErr)); localStorage.setItem('vaultAR.placedBy', S.placedBy || 'free');
+      note(base + ' 4 anchors saved – press Lock placement to freeze it.');
+    } else note(base + ' Anchored (not saved between visits here).');
+  } catch (e) { note('Placed, but anchors failed: ' + e.message); }
 }
 async function restoreAnchors() {
   const saved = JSON.parse(localStorage.getItem(K.anchors) || 'null');
@@ -793,8 +831,8 @@ async function restoreAnchors() {
   anchors = {};
   got.forEach((g, i) => { if (g.status === 'fulfilled') anchors[SETOUT_KEYS[i]] = { anchor: g.value, tracked: false }; });
   const n = Object.keys(anchors).length;
-  const ae = localStorage.getItem('vaultAR.alignErr'); S.alignErr = ae ? +ae : null; S.drift = null;
-  if (n >= 2) msg(`Restored the saved placement (${n}/4 anchors)${S.locked ? ' – LOCKED' : ''}. Do a Drift check at a mark before measuring.`);
+  const ae = localStorage.getItem('vaultAR.alignErr'); S.alignErr = ae ? +ae : null; S.placedBy = localStorage.getItem('vaultAR.placedBy') || (ae ? 'marks' : 'free'); S.drift = null;
+  if (n >= 2) msg(`Restored the saved placement (${n}/4 anchors)${S.locked ? ' – LOCKED' : ''}. Locked placements stay where you left them.`);
   else msg('Saved anchors not found in this room. Align A, B, C, D.');
 }
 
@@ -821,7 +859,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
@@ -907,5 +945,5 @@ renderer.setAnimationLoop((t, frame) => {
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
-window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

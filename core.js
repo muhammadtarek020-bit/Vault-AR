@@ -207,9 +207,9 @@ export function uncertainty(fitMM, q = {}) {
   };
   const total = Math.sqrt(Object.values(parts).reduce((a, v) => a + v * v, 0));
   const notes = [];
-  if (q.tipMM == null) notes.push('tip not calibrated (assumed ±3 mm)');
-  if (q.alignMM == null) notes.push('vault placed quickly, not on the A·B·C·D marks (assumed ±20 mm)');
-  if (q.driftMM == null) notes.push('no drift check yet');
+  if (q.tipMM == null) notes.push('yellow tip placed by eye (assumed ±3 mm)');
+  if (q.alignMM == null) notes.push('placement not known (assumed ±20 mm)');
+  if (q.driftMM == null) notes.push('no drift check in the last 30 min');
   return { total, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, +v.toFixed(1)])), notes };
 }
 
@@ -294,7 +294,7 @@ export function evaluateCheck(data, pts, s, results = [], q = {}) {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
     tile: t.name, row: t.row, col: t.col, time: new Date().toISOString(), status: status2,
     nCorners: pts.length, corners, warpMM, slipMM: +slipMM.toFixed(1), badTouch, uncMM: +unc.toFixed(1), uncParts: U.parts, uncNotes: U.notes, sure,
-    placed: q.alignMM == null ? 'quick' : 'marks',
+    placed: q.placed || (q.alignMM == null ? 'quick' : 'marks'),
     dx: +dC.x.toFixed(1), dy: +dC.y.toFixed(1), dz: +dC.z.toFixed(1),
     angleDesign: +angleDesign.toFixed(2), angleMeasured: +angleMeasured.toFixed(2),
     dAngle: +dAngle.toFixed(2), dTwist: +dTwist.toFixed(2),
