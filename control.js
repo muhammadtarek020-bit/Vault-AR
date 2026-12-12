@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=3';
 import { host } from './sync.js?v=3';
-import { createLaptopVoice, VOICES } from './laptopvoice.js?v=8';
+import { createLaptopVoice, VOICES } from './laptopvoice.js?v=9';
 
 const $ = id => document.getElementById(id);
 const data = await loadData();
@@ -62,7 +62,7 @@ $('voiceTest').onclick = () => { if (!link?.connected) { toast('Connect the head
 let chat = [];
 function renderChat() {
   const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  document.getElementById('chatLog').innerHTML = chat.slice(-20).reverse().map(c => `<p style="margin:6px 0"><b>You:</b> ${esc(c.q)}<br><b>Claude:</b> ${esc(c.a)}</p>`).join('');
+  document.getElementById('chatLog').innerHTML = chat.slice(-20).reverse().map(c => `<p style="margin:6px 0"><b>You:</b> ${esc(c.q)}<br><b>Claude:</b> ${esc(c.a)}${c.secs != null ? ` <span style="opacity:.6">(started speaking after ${c.secs} s)</span>` : ''}</p>`).join('');
 }
 document.getElementById('claudeKey').value = localStorage.getItem(KEYSTORE) || '';
 document.getElementById('sendKey').onclick = () => {
@@ -255,7 +255,7 @@ function renderState() {
   $('sAnchors').textContent = on ? `${hs.tracked} / ${hs.anchors || 4} tracked` : '–';
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';
-  $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + (hs.tts === 'laptop' ? 'natural (from this laptop)' : hs.tts === 'none' ? 'waiting for the natural voice on this laptop' : hs.tts) : '') + (hs.ttsError ? ' · last voice problem: ' + hs.ttsError : '') : 'Headset: not connected';
+  $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + (hs.tts === 'laptop' ? 'natural (from this laptop)' : hs.tts === 'none' ? 'waiting for the natural voice on this laptop' : hs.tts) : '') + (hs.claudeFast === false ? ' · fast mode not available on this key' : '') + (hs.ttsError ? ' · last voice problem: ' + hs.ttsError : '') : 'Headset: not connected';
   $('sVoice').textContent = on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–';
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';

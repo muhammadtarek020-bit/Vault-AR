@@ -3,7 +3,7 @@
 // same Web Audio path as the "Yes sir" clips. There is deliberately no other voice: if the laptop voice is not
 // available, the sentence is shown as text and the headset says (in the same recorded voice) that the laptop
 // app is needed.
-export function createSpeaker({ getCtx, onSpeaking, remote, onUnavailable }) {
+export function createSpeaker({ getCtx, onSpeaking, remote, onUnavailable, onPlay, waitClips }) {
   let current = [], chain = Promise.resolve(), pending = 0, gen = 0, lastError = '', toldGen = -1;
   const waiting = new Map();                       // laptop requests: id -> {chunks, resolve, reject, timer}
   const busy = d => { pending += d; onSpeaking?.(pending > 0); };
@@ -50,6 +50,7 @@ export function createSpeaker({ getCtx, onSpeaking, remote, onUnavailable }) {
     chain = chain.then(async () => {
       try {
         const buf = await audio;
+        if (buf && myGen === gen) { await waitClips?.(); onPlay?.(); }      // never talk over a "one moment" clip
         if (buf) await playBuffer(buf, myGen);
         else if (myGen === gen && toldGen !== gen) { toldGen = gen; await onUnavailable?.(); }   // once per answer
       } finally { busy(-1); }

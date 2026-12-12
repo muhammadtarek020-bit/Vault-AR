@@ -11,9 +11,9 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=8';
-import { createSpeaker } from './tts.js?v=8';
-import { createAssistant, setKey } from './assistant.js?v=8';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=9';
+import { createSpeaker } from './tts.js?v=9';
+import { createAssistant, setKey } from './assistant.js?v=9';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -209,6 +209,7 @@ document.getElementById('voiceBtn').onclick = toggleVoice;
 let ownCtx = null;
 const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b),
   onUnavailable: () => voice.say(['need_laptop']),
+  onPlay: () => replyStarted(), waitClips: () => voice.say([]),
   remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }) } });
 let battery = null;
 navigator.getBattery?.().then(b => { battery = b; }).catch(() => { });
@@ -333,15 +334,32 @@ function showChat() {
 const assistant = createAssistant({
   system: SYSTEM, getState: stateText, runTool,
   onSentence: s => { speaker.say(s); const c = chatLog.at(-1); if (c) { c.a = (c.a ? c.a + ' ' : '') + s; msg('Claude: ' + c.a); showChat(); } },
-  onWorking: () => voice.say(['one_moment']),
+  onWorking: () => fill('first', 'one_moment'),          // a web search / weather lookup has started
   onStatus: s => { if (s) { S.claude = s; document.getElementById('claudeStatus').textContent = s; } else document.getElementById('claudeStatus').textContent = assistant?.hasKey ? 'ready' : 'no API key'; },
 });
+// If the answer is slow to start, say so in the same voice instead of staying silent:
+// after 1.8 s "One moment" / "Let me check" / "Give me a second", after 8 s "Still on it, sir…".
+let reply = null;
+const FILLERS = ['one_moment', 'let_me_check', 'one_sec'];
+function fill(slot, key) {
+  const r = reply; if (!r || r.played || r[slot]) return;
+  r[slot] = true; voice.say([key || FILLERS[r.n++ % FILLERS.length]]);
+}
+function replyStarted() {
+  const r = reply; if (!r || r.played) return;
+  r.played = true; r.secs = (performance.now() - r.t0) / 1000; r.timers.forEach(clearTimeout);
+}
+let fillerTurn = 0;
 async function askClaude(q) {
   speaker.stop(); assistant.abort();
+  reply?.timers.forEach(clearTimeout);
+  const r = reply = { t0: performance.now(), played: false, n: fillerTurn++, timers: [] };
+  r.timers.push(setTimeout(() => fill('first'), 1800), setTimeout(() => fill('still', 'still_working'), 8000));
   chatLog.push({ q, a: '' }); showChat(); msg('You: ' + q);
   await assistant.ask(q);
-  link?.send({ type: 'chat', q, a: chatLog.at(-1)?.a || '' });
+  r.timers.forEach(clearTimeout);           // the whole answer is in: no more fillers
   await speaker.say('');                    // wait until the answer has been spoken
+  link?.send({ type: 'chat', q, a: chatLog.at(-1)?.a || '', secs: r.secs ? +r.secs.toFixed(1) : null });
   voice.keepAwake(15000);                   // conversation: follow-up questions without "Oculus" for 15 s
 }
 function setKeyStatus() { document.getElementById('claudeStatus').textContent = assistant.hasKey ? 'ready' : 'no API key'; dirty = true; }
@@ -702,7 +720,7 @@ function state() {
     scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    claudeKey: assistant.hasKey, tts: speaker.active, ttsError: speaker.lastError };
+    claudeKey: assistant.hasKey, claudeFast: assistant.fast, tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {

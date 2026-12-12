@@ -68,7 +68,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   const speaking = () => extSpeaking || performance.now() < speakingUntil;
 
   async function loadSprite() {
-    const [meta, buf] = await Promise.all([fetch('voice.json?v=7').then(r => r.json()), fetch('voice.wav?v=7').then(r => r.arrayBuffer())]);
+    const [meta, buf] = await Promise.all([fetch('voice.json?v=8').then(r => r.json()), fetch('voice.wav?v=8').then(r => r.arrayBuffer())]);
     clips = meta.clips; sprite = await ctx.decodeAudioData(buf);
   }
   function say(keys) {
@@ -112,9 +112,9 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     const t0 = performance.now();
     try {
       onListening?.(true);
-      // keep listening while the recogniser is still hearing words; stop 1 s after the last word (25 s at most).
+      // keep listening while the recogniser is still hearing words; stop 0.8 s after the last word (25 s at most).
       // A long sentence is only delivered when it ends, so the first piece may arrive several seconds from now.
-      while (performance.now() - t0 < 25000 && (freePartial || performance.now() - freeActive < 1000 || (!freeLog.some(f => f.t > t0 - 1000) && performance.now() - t0 < 3000)))
+      while (performance.now() - t0 < 25000 && (freePartial || performance.now() - freeActive < 800 || (!freeLog.some(f => f.t > t0 - 1000) && performance.now() - t0 < 3000)))
         await sleep(80);
       let text = freeLog.filter(f => f.t > t0 - 1000).map(f => f.text).join(' ');
       text = text.trim();

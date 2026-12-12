@@ -57,7 +57,7 @@ const TOOLS = [
     },
   },
   // live information from the internet (news, facts, prices, opening hours…); runs on Anthropic's side
-  { type: 'web_search_20250305', name: 'web_search', max_uses: 3 },
+  { type: 'web_search_20250305', name: 'web_search', max_uses: 2 },
 ];
 
 export const getKey = () => localStorage.getItem(KEY) || '';
@@ -76,13 +76,15 @@ function validate(name, input) {
 }
 
 // splits streamed text into sentences for speaking
+// (the very first piece may end at a comma, so the voice can start as early as possible)
 function sentenceSplitter(onSentence) {
-  let buf = '';
+  let buf = '', first = true;
   return {
     push(delta) {
       buf += delta;
       let m;
-      while ((m = /^([\s\S]*?[.!?])(\s+)/.exec(buf)) && m[1].trim().length >= 12) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); }
+      if (first && (m = /^([\s\S]*?[,;:])(\s+)/.exec(buf)) && m[1].trim().length >= 25 && !/[.!?]/.test(m[1])) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); first = false; }
+      while ((m = /^([\s\S]*?[.!?])(\s+)/.exec(buf)) && m[1].trim().length >= 12) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); first = false; }
     },
     flush() { if (buf.trim()) onSentence(buf.trim()); buf = ''; },
   };
@@ -122,6 +124,7 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
           tools: TOOLS,
           messages,
           output_config: { effort: 'low' },          // spoken conversation: answer straight away
+          cache_control: { type: 'ephemeral' },      // cache the conversation so far: follow-ups start faster
           ...(fast ? { speed: 'fast' } : {}),
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
@@ -181,5 +184,5 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
     }
   }
   function abort() { if (current) { current.aborted = true; try { current.stream?.abort(); } catch (e) { } } }
-  return { ask, abort, reset: () => { messages = []; }, get busy() { return !!current; }, get hasKey() { return !!getKey(); } };
+  return { ask, abort, reset: () => { messages = []; }, get busy() { return !!current; }, get hasKey() { return !!getKey(); }, get fast() { return fast; } };
 }
