@@ -5,7 +5,14 @@
 // The API key is stored only on this device (localStorage), never in the website files.
 import Anthropic from 'https://esm.sh/@anthropic-ai/sdk@1.20.0';
 
-const MODEL = 'claude-opus-5-5';
+// Which Claude answers. Sonnet 5.5 with thinking off is the default: it starts talking about 2–3× sooner than Opus.
+export const MODELS = {
+  sonnet: { label: 'Sonnet 5.5 – fast (default)', model: 'claude-sonnet-5-5', thinking: { type: 'between_tools' }, fallbacks: true },
+  haiku: { label: 'Haiku 5.5 – fastest, simpler answers', model: 'claude-haiku-5-5', thinking: { type: 'disabled' }, fallbacks: false },
+  opus: { label: 'Opus 5.5 – deepest, slowest', model: 'claude-opus-5-5', fast: true, fallbacks: true },
+};
+const MODEL_KEY = 'vaultAR.claudeModel';
+export const getModel = () => MODELS[localStorage.getItem(MODEL_KEY)] ? localStorage.getItem(MODEL_KEY) : 'sonnet';
 const KEY = 'vaultAR.claudeKey';
 const MAX_MESSAGES = 40;             // start a fresh conversation after this many messages…
 const IDLE_RESET_MS = 20 * 60e3;     // …or after 20 minutes of silence
@@ -56,6 +63,35 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'media',
+    description: 'Play music or a video from YouTube on the headset (it keeps playing in AR), or control what is playing. To play something, first find it with web_search (e.g. "<song> <artist> youtube") and pass the 11-character YouTube video id from the youtube.com/watch?v= link. If it reports the video cannot play here, try another id for the same song.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['play', 'pause', 'resume', 'stop', 'set_volume'] },
+        video_id: { type: 'string', description: 'YouTube video id for play, otherwise empty string.' },
+        title: { type: 'string', description: 'Song or video name for play, otherwise empty string.' },
+        volume: { type: 'integer', description: 'Volume 0–100 for set_volume, otherwise 0.' },
+      },
+      required: ['action', 'video_id', 'title', 'volume'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'open_website',
+    description: 'Open a web page in a new browser tab on the headset (for example a YouTube page, a map, a document). Opening a tab leaves AR, so only do it when the user asks to open a website, not for music.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { url: { type: 'string', description: 'Full https:// address.' } },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
   // live information from the internet (news, facts, prices, opening hours…); runs on Anthropic's side
   { type: 'web_search_20250305', name: 'web_search', max_uses: 2 },
 ];
@@ -72,6 +108,8 @@ function validate(name, input) {
   }
   if (name === 'tile_info') return typeof input.tile === 'string' && input.tile ? null : 'tile must be a name like C04-R03';
   if (name === 'get_weather') return typeof input.place === 'string' ? null : 'place must be a string';
+  if (name === 'media') return ['play', 'pause', 'resume', 'stop', 'set_volume'].includes(input.action) ? null : 'unknown media action';
+  if (name === 'open_website') return /^https?:\/\//i.test(input.url || '') ? null : 'url must start with https://';
   return 'unknown tool';
 }
 
@@ -91,7 +129,7 @@ function sentenceSplitter(onSentence) {
 }
 
 export function createAssistant({ system, getState, runTool, onSentence, onStatus, onWorking }) {
-  let messages = [], lastAt = 0, current = null, client = null, clientKey = '';
+  let messages = [], lastAt = 0, current = null, client = null, clientKey = '', lastModel = '';
   const status = s => onStatus?.(s);
 
   function getClient() {
@@ -111,6 +149,8 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
     if (Date.now() - lastAt > IDLE_RESET_MS || messages.length > MAX_MESSAGES) messages = [];
     lastAt = Date.now();
     messages.push({ role: 'user', content: `<app_state>\n${getState()}\n</app_state>\n\nSpoken question (from speech recognition, may contain misheard words): "${question}"` });
+    const M = MODELS[getModel()];
+    if (M.model !== lastModel) { if (lastModel) messages = messages.slice(-1); lastModel = M.model; }   // another model: fresh conversation
     const myRun = current = { aborted: false, stream: null };
     let answer = '', retries = 0;
     status('thinking…');
@@ -118,16 +158,16 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
       for (let turn = 0; turn < 6; turn++) {
         const split = sentenceSplitter(s => { if (!myRun.aborted) onSentence(s); });
         const stream = c.beta.messages.stream({
-          model: MODEL,
+          model: M.model,
+          ...(M.thinking ? { thinking: M.thinking } : {}),
           max_tokens: 2048,
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           tools: TOOLS,
           messages,
           output_config: { effort: 'low' },          // spoken conversation: answer straight away
           cache_control: { type: 'ephemeral' },      // cache the conversation so far: follow-ups start faster
-          ...(fast ? { speed: 'fast' } : {}),
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+          ...(fast && M.fast ? { speed: 'fast' } : {}),
+          ...(M.fallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
         });
         myRun.stream = stream;
         stream.on('text', d => { answer += d; split.push(d); });
@@ -141,7 +181,7 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
         } catch (err) {
           if (myRun.aborted) return answer;
           // fast mode not available for this key (or its own limit reached): carry on at normal speed
-          if (fast && err instanceof Anthropic.APIError && (err.status === 429 || (err.status === 400 && /speed|fast/i.test(err.message)))) { fast = false; turn--; continue; }
+          if (fast && M.fast && err instanceof Anthropic.APIError && (err.status === 429 || (err.status === 400 && /speed|fast/i.test(err.message)))) { fast = false; turn--; continue; }
           if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
           continue;                                     // unparseable tool input or dropped connection: re-issue once
         }
@@ -184,5 +224,6 @@ export function createAssistant({ system, getState, runTool, onSentence, onStatu
     }
   }
   function abort() { if (current) { current.aborted = true; try { current.stream?.abort(); } catch (e) { } } }
-  return { ask, abort, reset: () => { messages = []; }, get busy() { return !!current; }, get hasKey() { return !!getKey(); }, get fast() { return fast; } };
+  return { ask, abort, reset: () => { messages = []; }, get busy() { return !!current; }, get hasKey() { return !!getKey(); }, get fast() { return fast; }, get model() { return getModel(); },
+    setModel(k) { if (MODELS[k]) localStorage.setItem(MODEL_KEY, k); } };
 }

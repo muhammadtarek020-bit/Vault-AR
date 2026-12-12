@@ -61,6 +61,8 @@
     <input id="askText" placeholder="type a question…" style="width:170px;letter-spacing:0;font-size:14px"><button class="ui" id="askBtn">Ask</button>
   </div>
   <div id="chatLog" style="font-size:13px"></div>
+  <div class="row" hidden><a id="openLink" class="ui" target="_blank" rel="noopener" style="font-size:16px"></a></div>
+  <div id="ytBox" hidden style="margin:6px 0"></div>
   <div id="arSlot"></div>
   <div id="status">Loading…</div>
 
@@ -98,6 +100,8 @@
     <li>It is a conversation: after each answer you have 15 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
     <li>Every reply uses the one natural voice, which is made on the laptop: keep the <b>Catalan Vault AR</b> app open and connected. Without it the headset asks you to open the laptop app and shows the answer as text.</li>
     <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
+    <li>Music: <i>"Oculus, play Blinding Lights on YouTube"</i> – it plays inside this page, also in AR, and gets quieter while you talk. <i>"Pause the music"</i>, <i>"volume 30"</i>, or just <b>"stop"</b>. <i>"Open the UPC website"</i> opens a new tab (that leaves AR).</li>
+    <li>A web page cannot control the rest of the Quest (settings, other apps, system volume).</li>
   </ol>  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
   <h2>Tile checks (<span id="resCount">0</span>)</h2>
@@ -111,6 +115,6 @@
     <tbody id="results"></tbody>
   </table>
 </div>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

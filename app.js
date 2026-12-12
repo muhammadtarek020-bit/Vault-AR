@@ -11,9 +11,10 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=9';
-import { createSpeaker } from './tts.js?v=9';
-import { createAssistant, setKey } from './assistant.js?v=9';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=10';
+import { createSpeaker } from './tts.js?v=10';
+import { createAssistant, setKey } from './assistant.js?v=10';
+import { createMedia } from './media.js?v=10';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -160,6 +161,7 @@ const voice = createVoice({
   onStatus: s => { S.voice = s; document.getElementById('voiceStatus').textContent = s; document.getElementById('voiceBtn').textContent = voice?.on ? 'Turn voice off' : 'Enable voice'; drawMenu(); dirty = true; },
   onHeard: t => { S.heard = t; dirty = true; },
   onQuestion: q => askClaude(q),
+  onListening: b => { listening = b; duck(); },
 });
 const speak = keys => { if (voice.on) voice.say(keys); };
 function nextUnchecked() {
@@ -195,7 +197,9 @@ function voiceCommand(id) {
       return speak(name ? ['next_tile', ...tileKeys(name).slice(1)] : ['nothing_next']);
     }
     case 'cancel': act('cancel'); return speak(['cancelled']);
-    case 'stop': assistant.abort(); speaker.stop(); return;
+    case 'stop':                                   // stop talking; if she is quiet, stop the music
+      if (speaker.speaking || assistant.busy) { assistant.abort(); speaker.stop(); } else if (media.state === 'playing') media.pause();
+      return;
   }
 }
 async function toggleVoice() {
@@ -207,7 +211,11 @@ document.getElementById('voiceBtn').onclick = toggleVoice;
 
 // ---------- Claude (free questions) ----------
 let ownCtx = null;
-const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b),
+// music from YouTube (dips while you talk or she speaks)
+let listening = false, talking = false, pendingLink = null;
+const media = createMedia({ box: document.getElementById('ytBox'), onChange: () => { dirty = true; } });
+const duck = () => media.duck(listening || talking || !!assistant?.busy);
+const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => { voice.setSpeaking(b); talking = b; duck(); },
   onUnavailable: () => voice.say(['need_laptop']),
   onPlay: () => replyStarted(), waitClips: () => voice.say([]),
   remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }) } });
@@ -234,6 +242,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You are a general assistant, not only for the vault: answer anything – the time and date, the weather (get_weather), news, facts, sport, prices, maths, translations, advice, construction and structures. For anything current or that you are not sure of, use web_search and give the answer in one or two spoken sentences (no links, no source lists).
 - Things only the app knows (alignment, rows, checks, headset battery, date and time) are in the live <app_state>. The headset battery is there when the browser reports it. The controllers' batteries are not available to web apps: say so briefly and tell them they can see it in the Quest menu, under the controllers. Never invent a reading.
 - The question comes from speech recognition and is often partly misheard (for example "a line" for "align", "title" or "style" for "tile", "anger" for "anchor", "for" for "four", "mordor" for "mortar", "default" for "the vault"). Work out the most likely meaning and answer that; only if it is truly unclear, ask one short question back. Ignore the wake word "Oculus" (maybe misheard) at the start.
+- Music and videos: to play a song, search YouTube with web_search, then call media with action play and the video id; say in a few words what is playing. Pause, resume, stop and volume also go through media. To open a website use open_website (it leaves AR). You cannot control the rest of the Quest (system settings, other apps, brightness, the system volume) – a web page is not allowed to; say so briefly if asked.
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
@@ -274,6 +283,7 @@ function stateText() {
     `latest checks:${last.length ? '\n  ' + last.join('\n  ') : ' none'}`,
     `next tile to lay/check: ${next ?? 'none'}`,
     `laptop link: ${S.link}`,
+    `music: ${media.state}${media.title ? ' – ' + media.title : ''}, volume ${media.volume}%`,
   ].join('\n');
 }
 const WMO = { 0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'freezing fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle',
@@ -295,7 +305,25 @@ async function weather(place) {
     days: d.time.map((day, i) => ({ date: day, sky: WMO[d.weather_code[i]] ?? d.weather_code[i], min_C: d.temperature_2m_min[i], max_C: d.temperature_2m_max[i],
       rain_chance_pct: d.precipitation_probability_max[i], rain_mm: d.precipitation_sum[i], max_wind_kmh: d.wind_speed_10m_max[i], sunset: d.sunset[i] })) });
 }
+function openWebsite(url) {
+  const w = window.open(url, '_blank');
+  if (w) return `Opened ${url} in a new tab.`;
+  // the browser blocks tabs that were not opened by a tap: show a big link on the page instead
+  pendingLink = url;
+  const a = document.getElementById('openLink'); a.href = url; a.textContent = 'Open: ' + url; a.parentElement.hidden = false;
+  return `The browser needs a tap to open it: a link to ${url} is now shown at the top of the page (outside AR). Tell the user to tap it.`;
+}
 function runTool(name, input) {
+  if (name === 'media') {
+    switch (input.action) {
+      case 'play': return media.play(input.video_id, input.title).catch(e => 'Could not start the player: ' + (e.message || e));
+      case 'pause': return media.pause();
+      case 'resume': return media.resume();
+      case 'stop': return media.stop();
+      case 'set_volume': return media.setVolume(input.volume);
+    }
+  }
+  if (name === 'open_website') return openWebsite(input.url);
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
     const id = input.tile.toUpperCase().replace(/\s+/g, '').replace(/^C(\d)-/, 'C0$1-').replace(/-R(\d)$/, '-R0$1');
@@ -356,10 +384,12 @@ async function askClaude(q) {
   const r = reply = { t0: performance.now(), played: false, n: fillerTurn++, timers: [] };
   r.timers.push(setTimeout(() => fill('first'), 1800), setTimeout(() => fill('still', 'still_working'), 8000));
   chatLog.push({ q, a: '' }); showChat(); msg('You: ' + q);
-  await assistant.ask(q);
+  const asking = assistant.ask(q); duck();    // music dips while she thinks and talks
+  await asking;
   r.timers.forEach(clearTimeout);           // the whole answer is in: no more fillers
   await speaker.say('');                    // wait until the answer has been spoken
   link?.send({ type: 'chat', q, a: chatLog.at(-1)?.a || '', secs: r.secs ? +r.secs.toFixed(1) : null });
+  duck();
   voice.keepAwake(15000);                   // conversation: follow-up questions without "Oculus" for 15 s
 }
 function setKeyStatus() { document.getElementById('claudeStatus').textContent = assistant.hasKey ? 'ready' : 'no API key'; dirty = true; }
@@ -720,7 +750,7 @@ function state() {
     scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    claudeKey: assistant.hasKey, claudeFast: assistant.fast, tts: speaker.active, ttsError: speaker.lastError };
+    claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -736,6 +766,7 @@ function onLinkMessage(m) {
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
     case 'ask': if (m.text) askClaude(String(m.text)); break;
     case 'laptopVoice': S.laptopVoice = !!m.ready; dirty = true; break;
+    case 'claudeModel': assistant.setModel(m.model); dirty = true; break;
     case 'ttsAudio': speaker.receive(m); break;
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges reset.'); } break;
   }
@@ -800,5 +831,5 @@ renderer.setAnimationLoop((t, frame) => {
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
-window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM,
+window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
