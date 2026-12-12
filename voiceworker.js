@@ -2,7 +2,7 @@
 // Runs off the page's main thread so the work keeps going when the laptop window is in the background.
 // Messages in:  {op:'load'} | {op:'tts', id, text, voice}
 // Messages out: {op:'status', what, text, ready} | {op:'tts', id, pcm: Int16Array, rate} | {op:'error', id, kind, error}
-const KOKORO = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm';
+const KOKORO = 'https://unpkg.com/kokoro-js@1.2.1/dist/kokoro.web.js';      // self-contained browser build (some networks block jsdelivr)
 const KOKORO_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 
 let tts = null, ttsLoading = null, gpu = null;
@@ -17,7 +17,8 @@ async function hasGpu() {
 function loadTts() {
   return ttsLoading ||= (async () => {
     status('tts', 'loading natural voice (330 MB the first time, then cached)…');
-    const { KokoroTTS } = await import(KOKORO);
+    const { KokoroTTS, env } = await import(KOKORO);
+    env.wasmPaths = 'https://unpkg.com/@huggingface/transformers@3.5.1/dist/';   // its speech engine files, also from unpkg instead of jsdelivr
     const g = await hasGpu();
     tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, g ? { dtype: 'fp32', device: 'webgpu' } : { dtype: 'q8', device: 'wasm' });
     await tts.generate('Ready.', { voice: 'af_heart' });

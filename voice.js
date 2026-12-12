@@ -3,7 +3,7 @@
 // Questions: a second recogniser with the full vocabulary; anything that is not a plain command goes to Claude.
 // Speaking: pre-recorded voice clips (voice.wav + voice.json) played through the headset speakers,
 // because the Quest Browser's own speech functions are not reliable in AR.
-const VOSK_URL = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
+const VOSK_URL = 'https://unpkg.com/vosk-browser@0.0.8/dist/vosk.js';
 const MODEL_URL = 'https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz';
 const WAKE = ['oculus', 'hey vault', 'vault'];
 const COMMANDS = {

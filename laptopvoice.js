@@ -18,7 +18,7 @@ export function createLaptopVoice({ send, onStatus }) {
     if (workers) return;
     workers = {};
     for (const what of ['tts']) {
-      const w = workers[what] = new Worker(new URL('./voiceworker.js?v=7', import.meta.url), { type: 'module' });
+      const w = workers[what] = new Worker(new URL('./voiceworker.js?v=8', import.meta.url), { type: 'module' });
       w.onmessage = ({ data: m }) => {
         if (m.op === 'status') { st[m.what] = { text: m.text, ready: m.ready }; report(); return; }
         const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id);
