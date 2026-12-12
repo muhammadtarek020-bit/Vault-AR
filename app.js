@@ -11,9 +11,9 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=5';
-import { createSpeaker, ENGINES } from './tts.js?v=5';
-import { createAssistant, setKey } from './assistant.js?v=5';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=6';
+import { createSpeaker, ENGINES } from './tts.js?v=6';
+import { createAssistant, setKey } from './assistant.js?v=6';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -207,7 +207,8 @@ document.getElementById('voiceBtn').onclick = toggleVoice;
 
 // ---------- Claude (free questions) ----------
 let ownCtx = null;
-const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b) });
+const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b),
+  remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }) } });
 let battery = null;
 navigator.getBattery?.().then(b => { battery = b; }).catch(() => { });
 const tileDesign = t => {
@@ -678,7 +679,7 @@ function state() {
     scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    claudeKey: assistant.hasKey, tts: speaker.active };
+    claudeKey: assistant.hasKey, tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -693,6 +694,8 @@ function onLinkMessage(m) {
     case 'clear': results = []; saveResults(); break;
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
     case 'ask': if (m.text) askClaude(String(m.text)); break;
+    case 'laptopVoice': S.laptopVoice = !!m.ready; dirty = true; break;
+    case 'ttsAudio': speaker.receive(m); break;
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges reset.'); } break;
   }
 }

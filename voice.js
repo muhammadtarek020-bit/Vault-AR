@@ -65,7 +65,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
   const speaking = () => extSpeaking || performance.now() < speakingUntil;
 
   async function loadSprite() {
-    const [meta, buf] = await Promise.all([fetch('voice.json?v=4').then(r => r.json()), fetch('voice.wav?v=4').then(r => r.arrayBuffer())]);
+    const [meta, buf] = await Promise.all([fetch('voice.json?v=6').then(r => r.json()), fetch('voice.wav?v=6').then(r => r.arrayBuffer())]);
     clips = meta.clips; sprite = await ctx.decodeAudioData(buf);
   }
   function say(keys) {

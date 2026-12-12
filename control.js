@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=3';
 import { host } from './sync.js?v=3';
+import { createLaptopVoice, VOICES } from './laptopvoice.js?v=6';
 
 const $ = id => document.getElementById(id);
 const data = await loadData();
@@ -23,7 +24,7 @@ $('newCode').onclick = () => {
   if (!confirm('Make a new code? The Quest will need the new code to connect.')) return;
   localStorage.removeItem('vaultAR.desk.code'); location.reload();
 };
-let link = null;
+let link = null, lv = null;
 function linkStatus(s) {
   const p = $('linkPill');
   const txt = { waiting: 'waiting for headset', connected: 'headset connected', reconnecting: 'reconnecting…',
@@ -34,11 +35,12 @@ function linkStatus(s) {
 try {
   link = await host(code, {
     onStatus: linkStatus,
-    onJoin: c => c.send({ type: 'hello' }),
+    onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => lv?.announce(), 300); },
     onMessage: m => {
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
+      if (m.type === 'tts') lv?.request(m);
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
@@ -46,6 +48,13 @@ try {
 const send = m => link?.send(m);
 // ---------- Claude in the headset ----------
 const KEYSTORE = 'vaultAR.desk.claudeKey';
+lv = createLaptopVoice({ send, onStatus: s => { $('voiceInfo').textContent = 'Natural voice: ' + s; } });
+$('voicePick').innerHTML = Object.entries(VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('voicePick').value = lv.voice;
+$('voicePick').onchange = () => { lv.setVoice($('voicePick').value); lv.preview('Hello sir. This is how I will sound in the headset.').catch(() => { }); };
+$('naturalOn').checked = lv.enabled;
+$('naturalOn').onchange = () => lv.setEnabled($('naturalOn').checked);
+$('voiceTest').onclick = () => { if (!link?.connected) { toast('Connect the headset first.'); return; } send({ type: 'ask', text: 'Say one short friendly sentence to test your voice.' }); };
 let chat = [];
 function renderChat() {
   const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
