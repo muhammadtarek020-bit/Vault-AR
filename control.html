@@ -139,6 +139,17 @@
     </div>
 
     <div class="card">
+      <h2>Claude in the headset</h2>
+      <label class="f">Claude API key (stays on this laptop and the headset)</label>
+      <input type="password" id="claudeKey" placeholder="sk-ant-…" style="width:100%;box-sizing:border-box">
+      <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
+      <div class="hint" id="claudeInfo">Headset: –</div>
+      <label class="f" style="margin-top:8px">Ask from here (answer is spoken in the headset)</label>
+      <div class="btns" style="margin-top:2px"><input id="askText" placeholder="e.g. how should I align the first tile?" style="flex:1"><button id="askBtn">Ask</button></div>
+      <div id="chatLog" class="hint" style="max-height:220px;overflow:auto"></div>
+    </div>
+
+    <div class="card">
       <h2>Settings</h2>
       <div class="grid2">
         <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
@@ -197,6 +208,6 @@
   </aside>
 </main>
 <div id="toast"></div>
-<script type="module" src="control.js?v=4"></script>
+<script type="module" src="control.js?v=5"></script>
 </body>
 </html>

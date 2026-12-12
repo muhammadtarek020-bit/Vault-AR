@@ -9,9 +9,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download } from './core.js?v=3';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt } from './core.js?v=3';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=4';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=5';
+import { createSpeaker, ENGINES } from './tts.js?v=5';
+import { createAssistant, setKey } from './assistant.js?v=5';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -157,6 +159,7 @@ const voice = createVoice({
   onCommand: id => voiceCommand(id),
   onStatus: s => { S.voice = s; document.getElementById('voiceStatus').textContent = s; document.getElementById('voiceBtn').textContent = voice?.on ? 'Turn voice off' : 'Enable voice'; drawMenu(); dirty = true; },
   onHeard: t => { S.heard = t; dirty = true; },
+  onQuestion: q => askClaude(q),
 });
 const speak = keys => { if (voice.on) voice.say(keys); };
 function nextUnchecked() {
@@ -192,6 +195,7 @@ function voiceCommand(id) {
       return speak(name ? ['next_tile', ...tileKeys(name).slice(1)] : ['nothing_next']);
     }
     case 'cancel': act('cancel'); return speak(['cancelled']);
+    case 'stop': assistant.abort(); speaker.stop(); return;
   }
 }
 async function toggleVoice() {
@@ -200,6 +204,126 @@ async function toggleVoice() {
   catch (e) { voice.stop(); S.voice = 'could not start: ' + (e.message || e); document.getElementById('voiceStatus').textContent = S.voice; msg('Voice could not start: allow the microphone for this page and try again.'); }
 }
 document.getElementById('voiceBtn').onclick = toggleVoice;
+
+// ---------- Claude (free questions) ----------
+let ownCtx = null;
+const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => voice.setSpeaking(b) });
+let battery = null;
+navigator.getBattery?.().then(b => { battery = b; }).catch(() => { });
+const tileDesign = t => {
+  const info = tileInfo(t), c = info.outC;
+  return { centre_mm: [c.x, c.y, c.z].map(v => Math.round(v * 1000)), angle_with_horizontal_deg: +faceTilt(info.n).toFixed(1) };
+};
+const SYSTEM = (() => {
+  const rowLines = [];
+  for (let r = 1; r <= NROWS; r++) {
+    const ts = data.tiles.filter(t => t.row === r), ang = ts.map(t => faceTilt(tileInfo(t).n));
+    rowLines.push(`Row ${r}: ${ts.length} tiles (${ts[0].name} … ${ts.at(-1).name}), angle with horizontal ${Math.min(...ang).toFixed(0)}–${Math.max(...ang).toFixed(0)}°`);
+  }
+  return `You are the voice assistant inside a Meta Quest 2 headset, helping a UPC student build a Catalan (timbrel) vault with mixed reality guidelines. ` +
+`The user talks to you while building, with their hands busy; you answer out loud through the headset speakers.
+
+How to answer:
+- Your reply is spoken by a text-to-speech voice. Use plain spoken English: no markdown, lists, headings, emojis or symbols. Write "millimetres", "degrees", "A B foot line".
+- Keep it short: usually one to three sentences, about 50 words at most, unless the user asks for more detail or step-by-step instructions. Make the first sentence short so speech can start quickly.
+- Be warm and direct, like a capable site assistant. You may call the user "sir" now and then.
+- The question comes from offline speech recognition and can contain wrong words (for example "a line" for "align", "tile" heard as "style", "the vault" as "default"). Work out what they most likely meant from the context. The wake word "Oculus" may appear at the start, maybe misheard; ignore it.
+- If it is still unclear, ask one short question back.
+- Use the live <app_state> in each message for anything about the current situation (alignment, row, checks, battery, time). If something is not in the state, say you cannot see it from the app – do not make it up. The headset battery level is in the state when the browser reports it; controller batteries are not available to the app.
+- You can operate the app with the app_action tool (for example start a tile check, change row, lock). Do it when asked, then say briefly what happens next. You can look up a tile with tile_info.
+
+The project:
+- Catalan vault, 1800 × 1190 × 1200 mm, ${data.tiles.length} flat tiles of 280 × 140 × 14 mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
+- Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
+`A–B ${dist('A', 'B')} mm, C–D ${dist('C', 'D')} mm, A–C ${dist('A', 'C')} mm, B–D ${dist('B', 'D')} mm, diagonals ${dist('A', 'D')} mm (if both diagonals match, the rectangle is square).
+- Coordinates (mm, Rhino): X along A–B, Y from the A–B foot towards the C–D foot, Z up.
+${rowLines.join('\n')}
+
+How the app works:
+- Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
+- Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
+- Tile check: after laying a tile, "check the tile", then touch 3 top corners of that tile. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
+- Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
+- Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you.
+
+Catalan vault practice you can advise on: first layer laid with fast-setting gypsum (plaster) so each tile holds after a few seconds, pressing the tile against its neighbours along the guide; later layers with cement or lime mortar and staggered joints; wet the tiles before laying; keep joints about 10 mm; work symmetrically from both feet towards the crown; check each tile against the guideline before the plaster sets.`;
+})();
+
+function stateText() {
+  const counts = { OK: 0, CHECK: 0, FIX: 0 }; results.forEach(r => counts[r.status]++);
+  const last = results.slice(-5).map(r => `${r.tile} ${r.status}: X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm; advice: ${r.advice}`);
+  const lastR = results.at(-1), next = lastR?.status === 'OK' && lastR.next ? lastR.next : nextUnchecked();
+  return [
+    `time: ${new Date().toLocaleString()}`,
+    `headset battery: ${battery ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' (charging)' : ' (not charging)') : 'not reported by the browser'}`,
+    `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
+    `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
+    `current row: ${S.row} of ${NROWS}; show all rows: ${S.showAll}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
+    `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/3)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
+    `on-screen message: ${S.msg}`,
+    `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
+    `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
+    `latest checks:${last.length ? '\n  ' + last.join('\n  ') : ' none'}`,
+    `next tile to lay/check: ${next ?? 'none'}`,
+    `laptop link: ${S.link}`,
+  ].join('\n');
+}
+function runTool(name, input) {
+  if (name === 'tile_info') {
+    const id = input.tile.toUpperCase().replace(/\s+/g, '').replace(/^C(\d)-/, 'C0$1-').replace(/-R(\d)$/, '-R0$1');
+    const t = data.byName[id];
+    if (!t) return `No tile called ${input.tile}. Names look like C04-R03 (columns and rows with two digits).`;
+    const r = [...results].reverse().find(x => x.tile === t.name);
+    return JSON.stringify({ tile: t.name, row: t.row, column: t.col, ...tileDesign(t),
+      tiles_in_row: data.tiles.filter(x => x.row === t.row).length,
+      latest_check: r ? { status: r.status, dx: r.dx, dy: r.dy, dz: r.dz, dAngle: r.dAngle, maxMM: r.maxMM, advice: r.advice, time: r.time } : null });
+  }
+  const before = S.msg;
+  switch (input.action) {
+    case 'check_tile':
+      if (!S.fit) return 'Not possible: the vault is not aligned yet. The user must align (touch A, B, C, D) first.';
+      act('measure'); break;
+    case 'align': if (S.locked) return 'Not possible: placement is locked. Unlock first.'; act('align'); break;
+    case 'next_row': act('rowNext'); break;
+    case 'previous_row': act('rowPrev'); break;
+    case 'go_to_row': S.row = Math.min(NROWS, Math.max(1, input.row)); applyRows(); localStorage.setItem(K.row, S.row); break;
+    case 'lock': if (!S.fit) return 'Not possible: align first.'; if (!S.locked) act('lock'); break;
+    case 'unlock': if (S.locked) act('lock'); break;
+    case 'show_all_rows': if (!S.showAll) act('all'); break;
+    case 'hide_rows': if (S.showAll) act('all'); break;
+    case 'labels_on': if (!S.labels) act('labels'); break;
+    case 'labels_off': if (S.labels) act('labels'); break;
+    case 'cancel': act('cancel'); break;
+    case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
+  }
+  return `Done. Row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
+}
+const chatLog = [];
+function showChat() {
+  document.getElementById('chatLog').innerHTML = chatLog.slice(-6).map(c =>
+    `<div><b>You:</b> ${c.q.replace(/</g, '&lt;')}</div><div class="muted" style="margin-bottom:6px"><b>Claude:</b> ${(c.a || '…').replace(/</g, '&lt;')}</div>`).join('');
+}
+const assistant = createAssistant({
+  system: SYSTEM, getState: stateText, runTool,
+  onSentence: s => { speaker.say(s); const c = chatLog.at(-1); if (c) { c.a = (c.a ? c.a + ' ' : '') + s; msg('Claude: ' + c.a); showChat(); } },
+  onStatus: s => { if (s) { S.claude = s; document.getElementById('claudeStatus').textContent = s; } else document.getElementById('claudeStatus').textContent = assistant?.hasKey ? 'ready' : 'no API key'; },
+});
+async function askClaude(q) {
+  speaker.stop(); assistant.abort();
+  chatLog.push({ q, a: '' }); showChat(); msg('You: ' + q);
+  await assistant.ask(q);
+  link?.send({ type: 'chat', q, a: chatLog.at(-1)?.a || '' });
+  await speaker.say('');                    // wait until the answer has been spoken
+  voice.keepAwake(8000);                    // follow-up questions without "Oculus"
+}
+function setKeyStatus() { document.getElementById('claudeStatus').textContent = assistant.hasKey ? 'ready' : 'no API key'; dirty = true; }
+document.getElementById('claudeKeyBtn').onclick = () => { const i = document.getElementById('claudeKey'); setKey(i.value); i.value = ''; setKeyStatus(); };
+document.getElementById('askBtn').onclick = () => { const i = document.getElementById('askText'); if (i.value.trim()) { askClaude(i.value.trim()); i.value = ''; } };
+const engSel = document.getElementById('ttsEngine');
+engSel.innerHTML = Object.entries(ENGINES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+engSel.value = speaker.engine;
+engSel.onchange = () => { speaker.engine = engSel.value; speaker.say('This is how I sound.'); dirty = true; };
+setKeyStatus();
 
 // ---------- placement ----------
 function refit() {
@@ -553,7 +677,8 @@ function state() {
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
     scale: SCALES[S.scaleIdx], showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
-    voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '' };
+    voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
+    claudeKey: assistant.hasKey, tts: speaker.active };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -566,6 +691,8 @@ function onLinkMessage(m) {
       msg('Settings updated from the laptop.'); break;
     case 'delete': results = results.filter(r => r.id !== m.id); saveResults(); break;
     case 'clear': results = []; saveResults(); break;
+    case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
+    case 'ask': if (m.text) askClaude(String(m.text)); break;
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges reset.'); } break;
   }
 }
@@ -629,5 +756,5 @@ renderer.setAnimationLoop((t, frame) => {
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
-window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand,
+window.__vault = { data, model, mS, act, capture, nudge, controllers, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

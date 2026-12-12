@@ -15,6 +15,7 @@
   button.ui { background: #2f3640; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
   button.ui:hover { background: #3a434f; }
   input { background: #11151a; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 10px; font-size: 16px; width: 110px; letter-spacing: 2px; }
+  select.ui { padding: 6px 8px; }
   #rowLabel { min-width: 92px; text-align: center; font-weight: 600; }
   #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
                    margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
@@ -52,6 +53,15 @@
   <div class="row">
     <button class="ui" id="voiceBtn">Enable voice</button> <span class="muted" id="voiceStatus">voice off</span>
   </div>
+  <div class="row">
+    <span>Claude</span><input id="claudeKey" type="password" placeholder="API key" style="width:150px;letter-spacing:0;font-size:14px">
+    <button class="ui" id="claudeKeyBtn">Save key</button> <span class="muted" id="claudeStatus">no API key</span>
+  </div>
+  <div class="row">
+    <span>Voice</span><select id="ttsEngine" class="ui"></select>
+    <input id="askText" placeholder="type a question…" style="width:170px;letter-spacing:0;font-size:14px"><button class="ui" id="askBtn">Ask</button>
+  </div>
+  <div id="chatLog" style="font-size:13px"></div>
   <div id="arSlot"></div>
   <div id="status">Loading…</div>
 
@@ -82,6 +92,13 @@
     <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
     <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
   </ol>
+  <h2>Talk to Claude</h2>
+  <ol>
+    <li>Put your Claude API key in once: on the laptop app (<b>Send to headset</b>) or in the box above. It stays on this headset only.</li>
+    <li>Say <b>"Oculus"</b>, wait for <i>"Yes sir?"</i>, then ask anything: <i>"How should I align the first tile?"</i>, <i>"What's the battery?"</i>, <i>"Which tile is next and how steep is it?"</i>. Or all in one go: <i>"Oculus, how far off was the last tile?"</i></li>
+    <li>After an answer you have 8 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
+    <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
+  </ol>
   <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
 
   <h2>Tile checks (<span id="resCount">0</span>)</h2>
@@ -95,6 +112,6 @@
     <tbody id="results"></tbody>
   </table>
 </div>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

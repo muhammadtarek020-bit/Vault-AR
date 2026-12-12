@@ -1,0 +1,162 @@
+// Catalan Vault AR – talk to Claude from the headset.
+// The question (from speech recognition) goes to the Claude API together with the app's live state;
+// the answer streams back sentence by sentence so the headset can start speaking early.
+// Claude can also operate the app through two tools (app_action, tile_info).
+// The API key is stored only on this device (localStorage), never in the website files.
+import Anthropic from 'https://esm.sh/@anthropic-ai/sdk@1.20.0';
+
+const MODEL = 'claude-opus-5-5';
+const KEY = 'vaultAR.claudeKey';
+const MAX_MESSAGES = 40;             // start a fresh conversation after this many messages…
+const IDLE_RESET_MS = 20 * 60e3;     // …or after 20 minutes of silence
+
+export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_to_row', 'lock', 'unlock',
+  'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result'];
+
+const TOOLS = [
+  {
+    name: 'app_action',
+    description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches 3 top corners of the laid tile and says "mark" at each). ' +
+      'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
+      'Only use this when the user asks for the action or clearly wants it.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ACTIONS },
+        row: { type: 'integer', description: 'Row number for go_to_row, otherwise 0.' },
+      },
+      required: ['action', 'row'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'tile_info',
+    description: 'Design data for one tile (name like C04-R03): position of its centre, angle with the horizontal, neighbours, and its latest check result if any.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { tile: { type: 'string', description: 'Tile name, e.g. C04-R03' } },
+      required: ['tile'],
+      additionalProperties: false,
+    },
+  },
+];
+
+export const getKey = () => localStorage.getItem(KEY) || '';
+export const setKey = k => { k = (k || '').trim(); if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); };
+
+function validate(name, input) {
+  if (!input || typeof input !== 'object') return 'input is not an object';
+  if (name === 'app_action') {
+    if (!ACTIONS.includes(input.action)) return 'unknown action';
+    if (input.action === 'go_to_row' && !(Number.isInteger(input.row) && input.row > 0)) return 'go_to_row needs a row number';
+    return null;
+  }
+  if (name === 'tile_info') return typeof input.tile === 'string' && input.tile ? null : 'tile must be a name like C04-R03';
+  return 'unknown tool';
+}
+
+// splits streamed text into sentences for speaking
+function sentenceSplitter(onSentence) {
+  let buf = '';
+  return {
+    push(delta) {
+      buf += delta;
+      let m;
+      while ((m = /^([\s\S]*?[.!?])(\s+)/.exec(buf)) && m[1].trim().length >= 12) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); }
+    },
+    flush() { if (buf.trim()) onSentence(buf.trim()); buf = ''; },
+  };
+}
+
+export function createAssistant({ system, getState, runTool, onSentence, onStatus }) {
+  let messages = [], lastAt = 0, current = null, client = null, clientKey = '';
+  const status = s => onStatus?.(s);
+
+  function getClient() {
+    const key = getKey();
+    if (!key) return null;
+    if (!client || key !== clientKey) {
+      // the key belongs to the user and stays in this browser; requests go straight to the Claude API
+      client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 60e3 });
+      clientKey = key;
+    }
+    return client;
+  }
+
+  async function ask(question) {
+    const c = getClient();
+    if (!c) { onSentence('I need a Claude API key first. Enter it on the laptop app and press Send to headset.'); return ''; }
+    if (Date.now() - lastAt > IDLE_RESET_MS || messages.length > MAX_MESSAGES) messages = [];
+    lastAt = Date.now();
+    messages.push({ role: 'user', content: `<app_state>\n${getState()}\n</app_state>\n\nSpoken question (from offline speech recognition, may contain mistakes): "${question}"` });
+    const myRun = current = { aborted: false, stream: null };
+    let answer = '', retries = 0;
+    status('thinking…');
+    try {
+      for (let turn = 0; turn < 6; turn++) {
+        const split = sentenceSplitter(s => { if (!myRun.aborted) onSentence(s); });
+        const stream = c.beta.messages.stream({
+          model: MODEL,
+          max_tokens: 4096,
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+          tools: TOOLS,
+          messages,
+          output_config: { effort: 'low' },          // quick spoken answers
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+        });
+        myRun.stream = stream;
+        stream.on('text', d => { answer += d; split.push(d); });
+        let message;
+        try {
+          message = await stream.finalMessage();
+        } catch (err) {
+          if (myRun.aborted) return answer;
+          if (err instanceof Anthropic.APIError || retries++ >= 1) throw err;
+          continue;                                     // unparseable tool input or dropped connection: re-issue once
+        }
+        split.flush();
+        if (myRun.aborted) return answer;
+        if (message.stop_reason === 'refusal') { onSentence("Sorry, I can't help with that one."); messages.pop(); return answer; }
+        messages.push({ role: 'assistant', content: message.content });
+        if (message.stop_reason === 'pause_turn') continue;
+        const uses = message.content.filter(b => b.type === 'tool_use');
+        if (message.stop_reason !== 'tool_use' || !uses.length) break;
+        const results = [];
+        for (const u of uses) {
+          const bad = validate(u.name, u.input);
+          let content, is_error = false;
+          if (bad) { content = JSON.stringify({ INVALID_INPUT: bad }); is_error = true; }
+          else { try { content = String(await runTool(u.name, u.input)); } catch (e) { content = 'Error: ' + (e.message || e); is_error = true; } }
+          results.push({ type: 'tool_result', tool_use_id: u.id, content, is_error });
+        }
+        messages.push({ role: 'user', content: results });
+        status('thinking…');
+      }
+      status('');
+      if (!answer.trim() && !myRun.aborted) onSentence('Done.');
+      return answer;
+    } catch (err) {
+      status('');
+      // a failed question leaves no half turn behind: drop everything from this question on
+      const qi = messages.findLastIndex(m => m.role === 'user' && typeof m.content === 'string');
+      if (qi >= 0) messages.length = qi;
+      if (err instanceof Anthropic.AuthenticationError) onSentence('The Claude API key is not working. Check it on the laptop app.');
+      else if (err instanceof Anthropic.PermissionDeniedError) onSentence('The Claude API key is not allowed to use this model.');
+      else if (err instanceof Anthropic.RateLimitError) onSentence('Claude is busy or the credit limit is reached. Try again in a moment.');
+      else if (err instanceof Anthropic.APIConnectionError) onSentence("I can't reach Claude. Check the headset's Wi-Fi.");
+      else if (err instanceof Anthropic.APIError) onSentence('Claude returned an error. Try again.');
+      else onSentence('Something went wrong talking to Claude.');
+      console.warn('Claude error', err);
+      return answer;
+    } finally {
+      if (current === myRun) current = null;
+    }
+  }
+  function abort() { if (current) { current.aborted = true; try { current.stream?.abort(); } catch (e) { } } }
+  return { ask, abort, reset: () => { messages = []; }, get busy() { return !!current; }, get hasKey() { return !!getKey(); } };
+}

@@ -38,11 +38,31 @@ try {
     onMessage: m => {
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
+      if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
 } catch (e) { linkStatus('error'); }
 const send = m => link?.send(m);
+// ---------- Claude in the headset ----------
+const KEYSTORE = 'vaultAR.desk.claudeKey';
+let chat = [];
+function renderChat() {
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  document.getElementById('chatLog').innerHTML = chat.slice(-20).reverse().map(c => `<p style="margin:6px 0"><b>You:</b> ${esc(c.q)}<br><b>Claude:</b> ${esc(c.a)}</p>`).join('');
+}
+document.getElementById('claudeKey').value = localStorage.getItem(KEYSTORE) || '';
+document.getElementById('sendKey').onclick = () => {
+  const k = document.getElementById('claudeKey').value.trim();
+  if (!k) { toast('Paste the API key first.'); return; }
+  localStorage.setItem(KEYSTORE, k);
+  if (!link) { toast('Key saved on the laptop. Connect the headset, then press Send again.'); return; }
+  send({ type: 'claudeKey', key: k }); toast('Key sent to the headset.');
+};
+document.getElementById('forgetKey').onclick = () => { send({ type: 'claudeKey', key: '' }); toast('Key removed from the headset.'); };
+const askNow = () => { const i = document.getElementById('askText'); if (!i.value.trim()) return; if (!link) { toast('Connect the headset first.'); return; } send({ type: 'ask', text: i.value.trim() }); i.value = ''; };
+document.getElementById('askBtn').onclick = askNow;
+document.getElementById('askText').onkeydown = e => { if (e.key === 'Enter') askNow(); };
 const connected = () => !!link?.connected;
 
 // ---------- 3D view ----------
@@ -222,6 +242,7 @@ function renderState() {
   $('sAnchors').textContent = on ? `${hs.tracked} / ${hs.anchors || 4} tracked` : '–';
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';
+  $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + hs.tts : '') : 'Headset: not connected';
   $('sVoice').textContent = on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–';
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';

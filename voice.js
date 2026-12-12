@@ -1,5 +1,6 @@
 // Catalan Vault AR – voice control for the Quest page.
 // Listening: offline speech recognition in the headset (Vosk, small English model, limited command grammar).
+// Questions: a second recogniser with the full vocabulary; anything that is not a plain command goes to Claude.
 // Speaking: pre-recorded voice clips (voice.wav + voice.json) played through the headset speakers,
 // because the Quest Browser's own speech functions are not reliable in AR.
 const VOSK_URL = 'https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js';
@@ -13,7 +14,7 @@ const COMMANDS = {
   'show all rows': 'showAll', 'show all': 'showAll', 'hide rows': 'hideRows',
   'labels on': 'labelsOn', 'labels off': 'labelsOff',
   'repeat': 'repeat', 'what is next': 'next', "what's next": 'next',
-  'cancel': 'cancel', 'align': 'align',
+  'cancel': 'cancel', 'align': 'align', 'stop': 'stop',
 };
 const GRAMMAR = [...WAKE, ...Object.keys(COMMANDS), '[unk]'];
 const AWAKE_MS = 8000;
@@ -56,10 +57,12 @@ export function resultKeys(r) {
   return k;
 }
 
-export function createVoice({ onCommand, onStatus, onHeard }) {
+export function createVoice({ onCommand, onStatus, onHeard, onQuestion }) {
   let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
-  let model = null, rec = null, stream = null, node = null, awakeUntil = 0, status = 'off';
+  let model = null, rec = null, free = null, stream = null, node = null, awakeUntil = 0, status = 'off';
+  let lastFree = null, pendingQ = null, extSpeaking = false;
   const setStatus = s => { status = s; onStatus?.(s); };
+  const speaking = () => extSpeaking || performance.now() < speakingUntil;
 
   async function loadSprite() {
     const [meta, buf] = await Promise.all([fetch('voice.json?v=4').then(r => r.json()), fetch('voice.wav?v=4').then(r => r.arrayBuffer())]);
@@ -91,25 +94,52 @@ export function createVoice({ onCommand, onStatus, onHeard }) {
       return URL.createObjectURL(await resp.blob());
     } catch (e) { return MODEL_URL; }
   }
+  // free-speech result (any words) – used as the question text when the command recogniser heard a non-command
+  function onFree(text) {
+    text = (text || '').trim(); if (!text) return;
+    if (pendingQ) { const p = pendingQ; pendingQ = null; clearTimeout(p.timer); p.resolve(text); }
+    else lastFree = { text, t: performance.now() };
+  }
+  function question() {
+    awakeUntil = 0;
+    const now = performance.now();
+    let got;
+    if (lastFree && now - lastFree.t < 1000) { got = Promise.resolve(lastFree.text); lastFree = null; }
+    else got = new Promise(resolve => { pendingQ = { resolve, timer: setTimeout(() => { pendingQ = null; resolve(''); }, 2500) }; });
+    got.then(text => {
+      if (!text) { say(['sorry']); return; }
+      onHeard?.(text);
+      // only the wake word (plus noise): answer "Yes sir?" and wait for the question
+      if (!text.replace(/^(oculus|october|octopus|focus|obvious|hey vault|vault)\b\s*/i, '').trim()) { awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']); return; }
+      onQuestion ? onQuestion(text) : say(['sorry']);
+    });
+  }
   function handle(text) {
     if (!text) return;
+    const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
-    // while the headset talks, ignore what it hears (its own voice) – except "mark" if the sentence has no "mark" in it
-    if (performance.now() < speakingUntil && !(clean === 'mark' && performance.now() >= markBlockedUntil)) return;
-    if (!clean) return;                                   // only unrecognised chatter
-    onHeard?.(clean);
-    let t = ' ' + clean + ' ';
-    let woke = false;
+    if (!clean && !hasUnk) return;
+    if (speaking()) {
+      // while the headset talks it hears itself: accept only "mark" (when the sentence has no "mark" in it) and "stop"
+      if (clean === 'mark' && !extSpeaking && performance.now() >= markBlockedUntil) { onHeard?.(clean); onCommand('mark'); }
+      else if (!hasUnk && /^(oculus |hey vault |vault )?stop$/.test(clean)) { onHeard?.(clean); onCommand('stop'); }
+      return;
+    }
+    let t = ' ' + clean + ' ', woke = false;
     for (const w of WAKE) if (t.startsWith(' ' + w + ' ')) { t = t.slice(w.length + 1); woke = true; break; }
     t = t.trim();
-    const now = performance.now();
-    if (woke && !t) { awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
-    const id = COMMANDS[t];
-    if (!id) { if (woke) say(['sorry']); return; }
-    // "mark" is always accepted while aligning/checking; other commands need the wake word first
-    if (woke || now < awakeUntil || id === 'mark') { awakeUntil = now + AWAKE_MS; onCommand(id); }
-  }
-  async function start() {
+    const now = performance.now(), awake = now < awakeUntil;
+    if (!hasUnk) {
+      if (woke && !t) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
+      const id = COMMANDS[t];
+      // "mark" is always accepted while aligning/checking; other commands need the wake word first
+      if (id && (woke || awake || id === 'mark')) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; onCommand(id); return; }
+      if (t && (woke || awake)) question();
+      return;
+    }
+    // words outside the command list -> a question for Claude (only after "Oculus" or during a conversation)
+    if (woke || awake) question();
+  }  async function start() {
     if (rec) return;
     setStatus('starting…');
     ctx = ctx || new AudioContext();
@@ -120,9 +150,11 @@ export function createVoice({ onCommand, onStatus, onHeard }) {
     if (!model) { const url = await cachedModelUrl(); setStatus('loading voice model…'); model = await window.Vosk.createModel(url); }
     rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(GRAMMAR));
     rec.on('result', m => handle(m.result.text));
+    free = new model.KaldiRecognizer(ctx.sampleRate);                  // full vocabulary, for questions
+    free.on('result', m => onFree(m.result.text));
     const srcNode = ctx.createMediaStreamSource(stream);
     node = ctx.createScriptProcessor(4096, 1, 1);
-    node.onaudioprocess = e => { try { rec.acceptWaveformFloat(e.inputBuffer.getChannelData(0), ctx.sampleRate); } catch (err) { } };
+    node.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); try { rec.acceptWaveformFloat(d, ctx.sampleRate); free.acceptWaveformFloat(d, ctx.sampleRate); } catch (err) { } };
     srcNode.connect(node); node.connect(ctx.destination);
     setStatus('listening – say "Oculus"');
     say(['voice_ready']);
@@ -130,13 +162,16 @@ export function createVoice({ onCommand, onStatus, onHeard }) {
   function stop() {
     node?.disconnect(); node = null;
     stream?.getTracks().forEach(t => t.stop()); stream = null;
-    rec?.remove?.(); rec = null;
+    rec?.remove?.(); rec = null; free?.remove?.(); free = null;
     setStatus('off');
   }
   return {
-    start, stop, say, handle,
+    start, stop, say, handle, onFree,
+    get ctx() { return ctx; },
+    setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() + 400; },
+    keepAwake(ms = AWAKE_MS) { awakeUntil = performance.now() + ms; },
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
-    feed: (f32, rate) => rec?.acceptWaveformFloat(f32, rate),
+    feed: (f32, rate) => { rec?.acceptWaveformFloat(f32, rate); free?.acceptWaveformFloat(f32, rate); },
   };
 }
