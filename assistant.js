@@ -24,7 +24,7 @@ export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_t
 const TOOLS = [
   {
     name: 'app_action',
-    description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches 4 top corners of the laid tile – or 3 and says "finish" – saying "mark" at each). ' +
+    description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). ' +
       'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
       'Only use this when the user asks for the action or clearly wants it.',
     eager_input_streaming: true,

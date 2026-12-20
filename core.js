@@ -164,7 +164,7 @@ export function solvePivot(mats) {
 }
 
 // ---------- tile check ----------
-const PERMS = { 3: [], 4: [] };
+const PERMS = { 2: [[0, 1], [1, 0], [3, 2], [2, 3]], 3: [], 4: [] };      // 2 touches: the lower and the upper corner of one side
 for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) for (let c = 0; c < 4; c++) {
   if (a === b || b === c || a === c) continue;
   PERMS[3].push([a, b, c]);
@@ -216,13 +216,22 @@ export function uncertainty(fitMM, q = {}) {
   return { total, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, +v.toFixed(1)])), notes };
 }
 
-// pts: 3 or 4 touched TOP corners of a laid tile, Rhino metres (vault coordinates). q: measurement quality (see uncertainty)
+// pts: touched TOP corners of a laid tile, Rhino metres (vault coordinates). q: measurement quality (see uncertainty)
+// 2 touches (lower and upper corner of one side) are enough because the size of every tile is known: they give its position and its angle.
+// They cannot show a tilt to the side or a twisted tile; that needs 3 or 4.
 export function evaluateCheck(data, pts, s, results = [], q = {}) {
-  const id = identifyTile(data, pts);
-  if (!id || id.cost / pts.length > 0.12) return { error: 'No tile matched those corners. Touch the top corners of the tile you laid.' };
+  const two = pts.length === 2, id = identifyTile(data, pts);
+  if (!id || id.cost / pts.length > (two ? 0.05 : 0.12)) return { error: two ? 'No tile matched those touches. Touch the LOWER and the UPPER corner on the same side of the tile.' : 'No tile matched those corners. Touch the top corners of the tile you laid.' };
   const t = id.tile, info = tileInfo(t);
-  const P = id.map.map(i => info.c[i]);
-  const { M, rms } = rigidFit(P, pts);
+  const P = id.map.map(i => info.c[i]), lengthOff = two ? (pts[0].distanceTo(pts[1]) - P[0].distanceTo(P[1])) * 1000 : 0;
+  if (Math.abs(lengthOff) > 15) return { error: `The two touches are ${Math.abs(lengthOff).toFixed(0)} mm too ${lengthOff > 0 ? 'far apart' : 'close together'} for tile ${t.name}. Check it again.` };
+  const from = [...P], to = [...pts];
+  if (two) {                                                                              // a third point to the side, as level across as in the design
+    const along = pts[1].clone().sub(pts[0]).normalize(), side = info.eW.clone().addScaledVector(along, -info.eW.dot(along)).normalize();
+    const along0 = P[1].clone().sub(P[0]).normalize(), side0 = info.eW.clone().addScaledVector(along0, -info.eW.dot(along0)).normalize();
+    from.push(P[0].clone().add(P[1]).multiplyScalar(0.5).addScaledVector(side0, 0.14)); to.push(pts[0].clone().add(pts[1]).multiplyScalar(0.5).addScaledVector(side, 0.14));
+  }
+  const { M, rms } = rigidFit(from, to);
   const R3 = new THREE.Matrix3().setFromMatrix4(M);
   const nM = info.n.clone().applyMatrix3(R3).normalize();
   const eLM = info.eL.clone().applyMatrix3(R3).normalize(), eWM = info.eW.clone().applyMatrix3(R3).normalize();
@@ -240,7 +249,7 @@ export function evaluateCheck(data, pts, s, results = [], q = {}) {
   const dC = info.outC.clone().applyMatrix4(M).sub(info.outC).multiplyScalar(1000);
   const angleDesign = faceTilt(info.n), angleMeasured = faceTilt(nM);
   const dAngle = angleMeasured - angleDesign;
-  const dTwist = axisTilt(eWM) - axisTilt(info.eW);
+  const dTwist = two ? null : axisTilt(eWM) - axisTilt(info.eW);
 
   // where is the worst point
   const i = maxK % cloud.nu, j = Math.floor(maxK / cloud.nu), u = i / (cloud.nu - 1), v = j / (cloud.nu > 0 ? cloud.nv - 1 : 1);
@@ -268,14 +277,14 @@ export function evaluateCheck(data, pts, s, results = [], q = {}) {
     const d = pts[k].clone().sub(dp.clone().applyMatrix4(M)), dn = d.dot(nM);
     return { corner: id.map[k], mm: +(d.length() * 1000).toFixed(1), inPlaneMM: +(Math.sqrt(Math.max(0, d.lengthSq() - dn * dn)) * 1000).toFixed(1) };
   });
-  const slipMM = Math.max(...corners.map(c => c.inPlaneMM));
+  const slipMM = two ? Math.abs(lengthOff) : Math.max(...corners.map(c => c.inPlaneMM));
   let warpMM = null;
   if (pts.length === 4) {
     const Q = []; id.map.forEach((ci, k) => { Q[ci] = pts[k]; });
     const w = (A, n) => A[0].clone().add(A[2]).sub(A[1]).sub(A[3]).multiplyScalar(0.5).dot(n);
     warpMM = +((w(Q, nM) - w(info.c, info.n)) * 1000).toFixed(1);
   }
-  const badTouch = slipMM > 3;
+  const badTouch = slipMM > (two ? 6 : 3);
   let status2 = status;
   if (warpMM != null && Math.abs(warpMM) > s.okMM) {
     status2 = Math.abs(warpMM) > s.warnMM ? 'FIX' : (status === 'OK' ? 'CHECK' : status);
@@ -300,7 +309,7 @@ export function evaluateCheck(data, pts, s, results = [], q = {}) {
     placed: q.placed || (q.alignMM == null ? 'quick' : 'marks'),
     dx: +dC.x.toFixed(1), dy: +dC.y.toFixed(1), dz: +dC.z.toFixed(1),
     angleDesign: +angleDesign.toFixed(2), angleMeasured: +angleMeasured.toFixed(2),
-    dAngle: +dAngle.toFixed(2), dTwist: +dTwist.toFixed(2),
+    dAngle: +dAngle.toFixed(2), dTwist: two ? null : +dTwist.toFixed(2),
     maxMM: +maxMM.toFixed(1), rmsMM: +Math.sqrt(sum2 / cloud.pts.length).toFixed(1), where,
     touchMM: +(rms * 1000).toFixed(1),
     advice: fix.length ? fix.join('; ') : 'within tolerance',

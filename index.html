@@ -53,7 +53,7 @@
     <li>Say <b>"Oculus"</b> – it answers <i>"Yes sir?"</i> – then a command, or say both together: <b>"Oculus, check the tile"</b>.</li>
     <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
     <li><b>"Stop"</b> or <b>"Oculus, stop"</b>: she stops talking and goes quiet – she ignores everything you say until you say
-      <b>"Oculus"</b> again (she answers <i>"Yes sir?"</i>). Only "mark" and "finish" still work during a tile check.</li>
+      <b>"Oculus"</b> again (she answers <i>"Yes sir?"</i>). Only "mark" still works during a tile check.</li>
     <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
   </ol>
     <h3>Talk to Claude</h3>
@@ -105,7 +105,7 @@
   </ol>
     <h3>Check a laid tile</h3>
     <ol>
-    <li><b>Check tile</b> (or <kbd>B</kbd>): let go of the tile, then touch its <b>4 top corners</b> – trigger or say <i>"mark"</i> at each. With 3 corners, press Check tile again or say <i>"finish"</i>. The 4th corner shows twist and bad touches.</li><li><b>Most accurate: a real tip.</b> Tape a pencil (or pen, skewer) to the right controller, point sticking out 5–10 cm in front. Menu → <b>Real tip setup</b>: press the point into a corner or dent, pull the trigger (or say "mark") and tilt the controller in a circle for 6 s. Then touch tile corners with the real point – you feel the corner, so the blurry passthrough no longer matters.</li>
+    <li><b>Check tile</b> (or <kbd>B</kbd>): put the tip on the <b>lower corner</b> of the tile and say <i>"check"</i>, then on the <b>upper corner of the same side</b> and say <i>"check"</i>. Two touches are enough because the app knows the size of every tile. They give its position and angle.</li><li><b>Most accurate: a real tip.</b> Tape a pencil (or pen, skewer) to the right controller, point sticking out 5–10 cm in front. Menu → <b>Real tip setup</b>: press the point into a corner or dent, pull the trigger (or say "mark") and tilt the controller in a circle for 6 s. Then touch tile corners with the real point – you feel the corner, so the blurry passthrough no longer matters.</li>
     <li><b>After a check</b>: the tile shows a <b style="color:#6fdc97">green outline</b> (where it must be), an <b style="color:#ffc15e">orange outline</b> (where it is) and an <b>arrow at each corner</b> pointing where to move it, with the millimetres ("press" = push that corner in, "lift" = raise it). Move the corners, then check again.</li>
     <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
       X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
@@ -120,6 +120,6 @@
   <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=30"></script>
+<script type="module" src="app.js?v=31"></script>
 </body>
 </html>

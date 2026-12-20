@@ -2,21 +2,21 @@
 // - Placement: touch the 4 floor marks A, B (first foot line) and C, D (second foot line);
 //   4 anchors hold it, saved between visits; Lock freezes the placement.
 // - Accuracy: averaged touches, best fit over 4 marks, physical-tip (pivot) calibration.
-// - Tile check: touch 3 top corners of a laid tile -> rigid fit -> design point cloud compared
+// - Tile check: touch the lower and upper corner of one side of a laid tile (its size is known) -> rigid fit -> design point cloud compared
 //   point by point with the measured tile; heat map + X/Y/Z/angle deviations + fix advice.
 // - Live link to the laptop app (Catalan Vault AR) with a 6-digit code.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=6';
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=7';
 import { join } from './sync.js?v=5';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=15';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey } from './assistant.js?v=13';
+import { createAssistant, setKey } from './assistant.js?v=14';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=5';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=9';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=10';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -181,14 +181,19 @@ function voiceMark() {
   if (!c) return;
   S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
 }
+// is the tip of the right controller at a top corner of the design (within 6 cm)? Then "check" itself is the touch
+function tipAtTile() {
+  const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand); if (!c || !S.inXR) return false;
+  const p = toR(tipWorld(c).applyMatrix4(model.matrix.clone().invert()));
+  return data.tiles.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06));
+}
 function voiceCommand(id) {
   switch (id) {
     case 'check':
       if (!S.fit) return speak(['align_first']);
-      act('measure'); return speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
+      act('measure'); return S.cap ? undefined : speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
     case 'align': act('align'); return speak(S.locked ? ['locked_first'] : ['aligning']);
     case 'mark': return voiceMark();
-    case 'finish': if (S.mode === 'check' && S.tmp.length === 3) finishCheck(); return;
     case 'drift': if (!S.fit) return speak(['align_first']); act('drift'); return speak(['ok']);
     case 'rowNext': act('rowNext'); return speak(['row', ...numberKeys(S.row)]);
     case 'rowPrev': act('rowPrev'); return speak(['row', ...numberKeys(S.row)]);
@@ -297,7 +302,7 @@ ${rowLines.join('\n')}
 How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
 - Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
-- Tile check: after laying a tile, "check the tile", let go of the tile, then touch its top corners (4 is best: the 4th shows twist and bad touches; or 3, then press Check tile again or say "finish"). Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
+- Tile check: after laying a tile, "check the tile", let go of the tile, then touch two top corners on the same side of it, the lower one and the upper one. With the tip already on a corner, saying "check" (or pressing B) takes that touch, so it is: tip on the lower corner, "check", tip on the upper corner, "check". Two are enough because the size of every tile is known. They give position and angle, not a tilt to the side. Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
 - Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you. While you are talking, the user can cut you off with "Oculus …", "stop", "wait", "hold on" or "enough".
 
@@ -318,7 +323,7 @@ function stateText() {
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
     `current row: ${S.row} of ${NROWS}; show all rows: ${S.showAll}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
-    `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/4)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
+    `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `on-screen message: ${S.msg}`,
     `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
     `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
@@ -499,9 +504,10 @@ function act(id) {
     case 'measure':
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
-      if (S.mode === 'check' && S.tmp.length === 3) { finishCheck(); break; }        // pressed again after 3 corners: finish with 3
-      S.mode = 'check'; S.tmp = []; S.tmpSpread = []; clearFix();
-      msg('CHECK TILE (1/4): let go of the tile, then touch a TOP corner with the tip – pull the trigger or say "mark".'); break;
+      if (S.cap) break;
+      if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; S.tmp = []; S.tmpSpread = []; clearFix(); }
+      if (tipAtTile()) { voiceMark(); break; }                                        // the tip is on a corner: this is the touch
+      msg('CHECK TILE (1/2): touch the LOWER top corner of the tile and say "check" (or press B, or pull the trigger).'); break;
     case 'drift':
       if (!S.fit) { msg('Place or align the vault first.'); break; }
       S.mode = 'drift'; S.tmp = [];
@@ -616,11 +622,11 @@ function capture(p, spread = 0) {
   }
   if (S.mode === 'check') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
+    if (S.tmp[0]?.distanceTo(local) < 0.04) { msg('That is the same corner. Touch the UPPER corner on the same side, and say "check".'); speak(['corner2']); return; }
     S.tmp.push(local); (S.tmpSpread ||= []).push(+spread.toFixed(2));
     fixGroup.add(dot(local, 0x2ee6d6, 0.0035)); dirty = true;                 // shows where this touch landed
     const n = S.tmp.length;
-    if (n < 3) { msg(`CHECK TILE (${n + 1}/4): touch ANOTHER top corner of the same tile.`); speak([n === 1 ? 'corner2' : 'corner3']); return; }
-    if (n === 3) { msg('CHECK TILE (4/4): touch the LAST corner as a cross-check (shows warp and bad touches) – or press Check tile again / say "finish" to use 3.'); speak(['ok']); return; }
+    if (n < 2) { msg('CHECK TILE (2/2): now the UPPER corner on the SAME side, and say "check".'); speak(['corner2']); return; }
     finishCheck();
   }
 }
@@ -747,7 +753,7 @@ const info = (h, lines) => ({ info: true, h, lines });            // lines: [[te
 const stepMM = () => STEPS_MM[S.stepIdx];
 const PAGES = {
   build: () => [
-    [btn('measure', S.mode === 'check' ? `Check tile (${S.tmp.length}/4)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
+    [btn('measure', S.mode === 'check' ? `Check tile (${S.tmp.length}/2)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
     [btn('rowPrev', 'Previous row'), btn('rowNext', 'Next row')],
     [btn('all', S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
