@@ -25,11 +25,15 @@ function loadTts() {
     status('tts', `ready (${g ? 'graphics card' : 'processor'})`, true);
   })().catch(e => { ttsLoading = null; status('tts', 'could not load: ' + (e.message || e)); throw e; });
 }
+let gen = 0;                                            // bumped by 'cancel': queued sentences of a cut-off answer are skipped
 onmessage = ({ data: m }) => {
   if (m.op === 'load') { loadTts().catch(() => { }); return; }
+  if (m.op === 'cancel') { gen++; return; }
+  const myGen = gen;
   // jobs run one at a time, in order
   queue = queue.then(async () => {
     try {
+      if (myGen !== gen) throw new Error('cancelled');
       if (m.op === 'tts') {
         await loadTts();
         const out = await tts.generate(m.text, { voice: m.voice || 'af_heart', speed: 1.0 });

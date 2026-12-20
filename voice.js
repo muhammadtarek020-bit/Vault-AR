@@ -16,7 +16,10 @@ const COMMANDS = {
   'repeat': 'repeat', 'what is next': 'next', "what's next": 'next',
   'cancel': 'cancel', 'align': 'align', 'stop': 'stop',
 };
-const GRAMMAR = [...WAKE, ...Object.keys(COMMANDS), '[unk]'];
+// said while she is talking: she stops at once and keeps listening (said when she is silent: ignored)
+const HUSH = ['wait', 'hold on', 'enough', 'be quiet', 'shut up', 'oculus wait', 'hey vault wait'];
+const BARGE_WAKE = /^(oculus|hey vault)\b/;           // the bare word "vault" is in her own sentences, so it cannot cut her off
+const GRAMMAR = [...WAKE, ...Object.keys(COMMANDS), ...HUSH, '[unk]'];
 const AWAKE_MS = 8000;
 const SAYS_MARK = new Set(['checking', 'aligning', 'hold_still', 'voice_ready', 'mark_b', 'mark_c', 'mark_d']);   // reply clips that contain a command word
 
@@ -57,8 +60,9 @@ export function resultKeys(r) {
   return k;
 }
 
-export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListening }) {
+export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListening, onInterrupt }) {
   let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
+  let clipSrcs = [], clipsUntil = 0, sayGen = 0, bargeAt = -1e9;
   let model = null, rec = null, free = null, stream = null, node = null, awakeUntil = 0, status = 'off';
   let extSpeaking = false, asking = false;
   // "stop" / "Oculus stop": she goes quiet and ignores everything (no answers, no follow-ups) until she hears "Oculus" again
@@ -71,6 +75,16 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   let freePartial = '', freeActive = 0;
   const setStatus = s => { status = s; onStatus?.(s); };
   const speaking = () => extSpeaking || performance.now() < speakingUntil;
+  const talkingNow = () => extSpeaking || performance.now() < clipsUntil;     // audibly talking (no echo margin)
+  // barge-in: the user cut in while she was talking. Silence everything at once and listen to them.
+  function interrupt(heard) {
+    sayGen++; queue = Promise.resolve();
+    for (const s of clipSrcs) { try { s.stop(); } catch (e) { } }
+    clipSrcs = []; clipsUntil = 0; speakingUntil = 0; markBlockedUntil = 0; bargeAt = performance.now();
+    if (heard) onHeard?.(heard);
+    onInterrupt?.();
+    if (!quiet) awakeUntil = performance.now() + AWAKE_MS;
+  }
   // Echo guard: when the Quest is cast to a phone/laptop, its speakers replay her voice 1-2 s late and the mic hears it.
   // So stay deaf a little longer after she stops, and drop anything that repeats what she just said.
   const ECHO_MS = 2500;
@@ -90,17 +104,22 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   }
   function say(keys) {
     if (!ctx || !sprite) return queue;
+    const myGen = sayGen;
     queue = queue.then(() => new Promise(res => {
+      if (myGen !== sayGen) return res();               // cut off before it started
       let t = ctx.currentTime + 0.05;
       for (const key of keys) {
         const c = clips[key]; if (!c) continue;
         const src = ctx.createBufferSource(); src.buffer = sprite;
         const gain = ctx.createGain(); gain.gain.value = 1.6;          // loud enough on site
         src.connect(gain).connect(ctx.destination);
+        src.onended = () => { clipSrcs = clipSrcs.filter(s => s !== src); };
+        clipSrcs.push(src);
         src.start(t, c[0], c[1]); t += c[1] + 0.04;
       }
       const ms = (t - ctx.currentTime) * 1000;
-      speakingUntil = performance.now() + ms + 350;
+      if (keys.length) clipsUntil = performance.now() + ms;
+      speakingUntil = Math.max(speakingUntil, performance.now() + ms + 350);
       said(keys.join(' ').replace(/_/g, ' '));
       if (keys.some(k => SAYS_MARK.has(k))) markBlockedUntil = speakingUntil;
       setTimeout(res, ms);
@@ -118,7 +137,8 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   function onFree(text) {
     freePartial = ''; freeActive = performance.now();
     text = (text || '').trim(); if (!text) return;
-    if (speaking()) return;                            // her own voice (or its echo), not the user
+    // her own voice (or its echo), not the user – unless it starts with the wake word: the user cutting in
+    if (speaking() && !/^(hey )?(oculus|october|octopus|oculous|hey vault)\b/.test(text.toLowerCase())) return;
     freeLog.push({ text, t: performance.now() }); if (freeLog.length > 30) freeLog.shift();
   }
   function onFreePartial(p) { p = (p || '').trim(); if (p !== freePartial) { freePartial = p; if (p) freeActive = performance.now(); } }
@@ -131,9 +151,9 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     const t0 = performance.now();
     try {
       onListening?.(true);
-      // keep listening while the recogniser is still hearing words; stop 0.8 s after the last word (25 s at most).
+      // keep listening while the recogniser is still hearing words; stop 0.6 s after the last word (25 s at most).
       // A long sentence is only delivered when it ends, so the first piece may arrive several seconds from now.
-      while (performance.now() - t0 < 25000 && (freePartial || performance.now() - freeActive < 800 || (!freeLog.some(f => f.t > t0 - 1000) && performance.now() - t0 < 3000)))
+      while (performance.now() - t0 < 25000 && (freePartial || performance.now() - freeActive < 600 ||(!freeLog.some(f => f.t > t0 - 1000) && performance.now() - t0 < 3000)))
         await sleep(80);
       let text = freeLog.filter(f => f.t > t0 - 1000).map(f => f.text).join(' ');
       text = text.trim();
@@ -153,13 +173,20 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!clean && !hasUnk) return;
+    // interrupting her: "stop" / "wait" / "hold on" / "enough" while she talks cuts her off, and she keeps listening
+    if (!hasUnk && talkingNow() && (STOP_RE.test(clean) || HUSH.includes(clean))) { interrupt(clean); return; }
     // "stop" or "Oculus stop" works at any time, with or without the wake word
     if (!hasUnk && STOP_RE.test(clean)) { onHeard?.(clean); if (quiet) onCommand('stopQuiet'); else { goQuiet(); onCommand('stop'); } return; }
+    if (!hasUnk && HUSH.includes(clean)) return;          // "wait" etc. while she is silent: nothing to stop
     if (asking) return;                                  // already recording a question
     if (speaking()) {
-      // while the headset talks it hears itself: accept only "mark" (when the sentence has no "mark" in it)
-      if (clean === 'mark' && !extSpeaking && performance.now() >= markBlockedUntil) { onHeard?.(clean); onCommand('mark'); }
-      return;
+      // "Oculus …" / "hey vault …" cuts in on her at any time; the rest of the sentence is then handled as usual
+      if (BARGE_WAKE.test(clean)) { if (talkingNow()) interrupt(); else speakingUntil = 0; }
+      // otherwise she hears herself: accept only "mark" (when the sentence has no "mark" in it)
+      else {
+        if (clean === 'mark' && !extSpeaking && performance.now() >= markBlockedUntil) { onHeard?.(clean); onCommand('mark'); }
+        return;
+      }
     }
     let t = ' ' + clean + ' ', woke = false;
     for (const w of WAKE) if (t.startsWith(' ' + w + ' ')) { t = t.slice(w.length + 1); woke = true; break; }
@@ -210,7 +237,9 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   return {
     start, stop, say, handle, onFree,
     get ctx() { return ctx; },
-    setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() + ECHO_MS; },
+    // after she was cut off, the user is already talking: no echo margin, or their words would be dropped
+    setSpeaking(b) { extSpeaking = b; if (!b) speakingUntil = performance.now() - bargeAt < 3000 ? 0 : performance.now() + ECHO_MS; },
+    interrupt,
     said,
     keepAwake(ms = AWAKE_MS) { if (!quiet) awakeUntil = performance.now() + ms; },
     get quiet() { return quiet; }, goQuiet, wake,

@@ -18,7 +18,7 @@ export function createLaptopVoice({ send, onStatus }) {
     if (workers) return;
     workers = {};
     for (const what of ['tts']) {
-      const w = workers[what] = new Worker(new URL('./voiceworker.js?v=8', import.meta.url), { type: 'module' });
+      const w = workers[what] = new Worker(new URL('./voiceworker.js?v=9', import.meta.url), { type: 'module' });
       w.onmessage = ({ data: m }) => {
         if (m.op === 'status') { st[m.what] = { text: m.text, ready: m.ready }; report(); return; }
         const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id);
@@ -49,6 +49,7 @@ export function createLaptopVoice({ send, onStatus }) {
   if (enabled) start();
   return {
     request: tts, preview, announce,
+    cancel: () => workers?.tts.postMessage({ op: 'cancel' }),
     get voice() { return voice; }, get enabled() { return enabled; }, get status() { return st; },
     setVoice(v) { if (VOICES[v]) { voice = v; localStorage.setItem('vaultAR.desk.voice', v); announce(); } },
     setEnabled(b) { enabled = b; localStorage.setItem('vaultAR.desk.naturalVoice', b ? '1' : '0'); if (b) start(); report(); },

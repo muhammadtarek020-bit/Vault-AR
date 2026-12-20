@@ -137,7 +137,7 @@ function sentenceSplitter(onSentence) {
     push(delta) {
       buf += delta;
       let m;
-      if (first && (m = /^([\s\S]*?[,;:])(\s+)/.exec(buf)) && m[1].trim().length >= 25 && !/[.!?]/.test(m[1])) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); first = false; }
+      if (first && (m = /^([\s\S]*?[,;:])(\s+)/.exec(buf)) && m[1].trim().length >= 18 &&!/[.!?]/.test(m[1])) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); first = false; }
       while ((m = /^([\s\S]*?[.!?])(\s+)/.exec(buf)) && m[1].trim().length >= 12) { onSentence(m[1].trim()); buf = buf.slice(m[0].length); first = false; }
     },
     flush() { if (buf.trim()) onSentence(buf.trim()); buf = ''; },

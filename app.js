@@ -11,9 +11,9 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=6';
 import { join } from './sync.js?v=3';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=14';
-import { createSpeaker } from './tts.js?v=10';
-import { createAssistant, setKey } from './assistant.js?v=12';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=15';
+import { createSpeaker } from './tts.js?v=11';
+import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=2';
 import { createSpotify, redirectUri } from './spotify.js?v=2';
@@ -165,6 +165,7 @@ const voice = createVoice({
   onHeard: t => { S.heard = t; dirty = true; },
   onQuestion: q => askClaude(q),
   onListening: b => { listening = b; duck(); },
+  onInterrupt: () => { assistant.abort(); speaker.stop(); reply?.timers.forEach(clearTimeout); msg('Stopped – listening.'); duck(); },
 });
 const speak = keys => { if (voice.on) voice.say(keys); };
 function nextUnchecked() {
@@ -253,7 +254,7 @@ const duck = () => { const b = listening || talking || !!assistant?.busy; media.
 const speaker = createSpeaker({ getCtx: () => voice.ctx || (ownCtx ||= new AudioContext()), onSpeaking: b => { voice.setSpeaking(b); talking = b; duck(); },
   onUnavailable: () => voice.say(['need_laptop']),
   onPlay: () => replyStarted(), waitClips: () => voice.say([]),
-  remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }) } });
+  remote: { ready: () => !!S.laptopVoice && !!link?.connected, request: (id, text) => link?.send({ type: 'tts', id, text }), cancel: () => link?.send({ type: 'ttsCancel' }) } });
 let battery = null;
 navigator.getBattery?.().then(b => { battery = b; }).catch(() => { });
 const tileDesign = t => {
@@ -271,7 +272,11 @@ const SYSTEM = (() => {
 
 How to answer – this is a live voice conversation, like talking to a person:
 - Speed matters most. Start speaking at once: your first sentence must be short (under 12 words) and give the answer or the gist directly. Never open with filler such as "Sure", "Great question", "Of course" or "Let me".
-- Talk like a friendly, sharp assistant standing next to them: natural, warm, confident, human. Contractions are good. Call the user "sir" now and then, not every time.
+- Talk like a friendly, sharp assistant standing next to them: natural, warm, confident, human. Use contractions and everyday words, vary how you phrase things, and react to what they actually said (if they sound stuck or annoyed, acknowledge it in a few words, then help). Call the user "sir" now and then, not every time.
+- Keep sentences short and easy to hear: one idea per sentence, most under 15 words. Put the most useful thing first, because the user can cut you off at any time.
+- If they interrupted you or changed topic, drop the old answer and answer the new thing; don't apologise or recap.
+- End with a short question only when a choice or a missing detail really matters; otherwise just stop.
+- Never say the words "Oculus" or "hey vault", and never start a sentence with "Vault", "Stop", "Wait" or "Enough": those are the user's voice commands and the microphone hears you.
 - Your words are read aloud, so write only plain spoken sentences: no markdown, bullet points, numbered lists, headings, emojis, brackets, URLs or symbols. Say units in words ("12 millimetres", "18 degrees", "the A B foot line"). Round numbers for speech.
 - Length follows the question. Quick facts (time, battery, weather, which row): one or two sentences. How-to questions: a spoken walk-through ("First…, then…, finally…") of four to eight short sentences with this project's real numbers. Explanations: a few clear sentences. Never pad or repeat the question.
 - You are a general assistant, not only for the vault: answer anything – the time and date, the weather (get_weather), news, facts, sport, prices, maths, translations, advice, construction and structures. For anything current or that you are not sure of, use web_search and give the answer in one or two spoken sentences (no links, no source lists).
@@ -281,7 +286,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
-- Catalan vault, 1800 × 1190 × 1200 mm, ${data.tiles.length} flat tiles of 280 × 140 × 14 mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
+- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × 14 mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
 - Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
 `A–B ${dist('A', 'B')} mm, C–D ${dist('C', 'D')} mm, A–C ${dist('A', 'C')} mm, B–D ${dist('B', 'D')} mm, diagonals ${dist('A', 'D')} mm (if both diagonals match, the rectangle is square).
 - Coordinates (mm, Rhino): X along A–B, Y from the A–B foot towards the C–D foot, Z up.
@@ -292,7 +297,7 @@ How the app works:
 - Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
 - Tile check: after laying a tile, "check the tile", let go of the tile, then touch its top corners (4 is best: the 4th shows twist and bad touches; or 3, then press Check tile again or say "finish"). Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
-- Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you.
+- Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you. While you are talking, the user can cut you off with "Oculus …", "stop", "wait", "hold on" or "enough".
 
 Procedures you can walk the user through:
 - Setting out and aligning the four anchor points: tape four crosses on a flat, level floor; A and B ${dist('A', 'B')} mm apart for the first foot line, then C opposite A and D opposite B, ${dist('A', 'C')} mm from A and B, with C to D also ${dist('C', 'D')} mm. Check both diagonals are ${dist('A', 'D')} mm; if they differ, slide C and D sideways until they match, then the rectangle is square. In the headset, say "Oculus, align" (or press align), then touch the centre of cross A with the tip of the right controller and pull the trigger or say "mark", then B, then C, then D, in that order, holding the controller still for a moment each time. The vault snaps onto the four marks and the four anchors are saved, so it stays in place next time. Look at the fit error: under about 5 mm per mark is good; over 15 mm means a cross was touched wrongly or a tape moved, so check the tape and align again. Then say "lock" so it cannot move by accident. Fine adjustment is possible with the left stick before locking (1, 5 or 10 mm steps).

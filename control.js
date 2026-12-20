@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=6';
 import { host } from './sync.js?v=3';
-import { createLaptopVoice, VOICES } from './laptopvoice.js?v=11';
+import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=2';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
@@ -47,6 +47,7 @@ try {
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'struct') receiveStruct(m.struct);
       if (m.type === 'tts') lv?.request(m);
+      if (m.type === 'ttsCancel') lv?.cancel();
       if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
       if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },

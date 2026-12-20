@@ -45,7 +45,7 @@ export function createSpeaker({ getCtx, onSpeaking, remote, onUnavailable, onPla
     text = (text || '').replace(/[*#_`>|]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!text) return chain;
     const myGen = gen;
-    const audio = fromLaptop(text).catch(e => { lastError = e.message; return null; });
+    const audio = fromLaptop(text).catch(e => { if (e.message !== 'cancelled') lastError = e.message; return null; });
     busy(+1);
     chain = chain.then(async () => {
       try {
@@ -61,6 +61,9 @@ export function createSpeaker({ getCtx, onSpeaking, remote, onUnavailable, onPla
     gen++;
     for (const s of current) { try { s.stop(); } catch (e) { } }
     current = [];
+    // drop sentences still being made on the laptop, so the next answer is not queued behind them
+    for (const [id, w] of waiting) { clearTimeout(w.timer); w.reject(new Error('cancelled')); waiting.delete(id); }
+    remote?.cancel?.();
   }
   return {
     say, stop, receive,
