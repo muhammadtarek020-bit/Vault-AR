@@ -40,9 +40,16 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 .intro .glass, .intro .credit { visibility: hidden; }
 .opening { position: fixed; inset: 0; z-index: 20; color: #fff; transition: opacity .8s var(--ease); } .opening.gone { opacity: 0; pointer-events: none; }
 .start { position: absolute; left: 0; right: 0; bottom: calc(100% - var(--base, 80%) + 40px); text-align: center; transition: opacity .7s var(--ease), transform .9s var(--ease); }
-.start h1 { font-size: clamp(32px, 4.6vh + 8px, 56px); line-height: 1.1; letter-spacing: -.035em; } .start p { margin: 12px 0 32px; font-size: 17px; line-height: 24px; color: var(--soft); }
+.start h1 { font-size: clamp(32px, 4.6vh + 8px, 56px); line-height: 1.1; letter-spacing: -.035em; } .start p { margin: 12px 0 0; font-size: 17px; line-height: 24px; color: var(--soft); }
+.start .by { width: max-content; margin: 16px auto 28px; padding: 14px 20px 0; font-size: 15px; color: #fff; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .7), transparent) top / 100% 1px no-repeat; }
 .start button { min-height: 52px; padding: 0 40px; border-radius: 26px; font-size: 16px; }
-.start > * { animation: say 1.4s 2.4s var(--ease) backwards; } .start > :nth-child(2) { animation-delay: 2.8s; } .start > :nth-child(3) { animation-delay: 3.3s; }
+.opening:not(.burst) .start { visibility: hidden; }                    /* nothing but the vault until its tiles fly */
+.burst .start > * { animation: say 1.2s 2.3s var(--ease) backwards; } .burst .start > :nth-child(3) { animation-delay: 2.55s; } .burst .start > :nth-child(4) { animation-delay: 2.8s; } .burst .start > :nth-child(5) { animation-delay: 3.05s; }
+.mark { display: block; width: auto; height: clamp(64px, 11vh, 120px); margin: 0 auto 24px; fill: #fff; }
+.mark .lay { fill: none; stroke: #fff; stroke-width: 14; stroke-dasharray: 1; } .mark .set { stroke: #fff; stroke-width: 2.6; }
+.burst .start > .mark { animation: mark 2.9s cubic-bezier(.6, 0, .15, 1) backwards; } .burst .lay { animation: lay 1.5s .1s cubic-bezier(.5, 0, .2, 1) backwards; } .burst #mkB .lay { animation-delay: .3s; } .burst .set { animation: set .9s 1.5s cubic-bezier(.5, 0, .2, 1) backwards; }
+@keyframes mark { 0% { transform: translateY(var(--drop, 14vh)) scale(1.25); opacity: 0; } 14% { opacity: 1; } 22%, 62% { transform: translateY(var(--drop, 14vh)) scale(1.7); } }
+@keyframes lay { from { stroke-dashoffset: 1; } } @keyframes set { from { stroke-width: 0; } }
 .go .start { opacity: 0; transform: translateY(-12px); pointer-events: none; }
 .film { position: absolute; left: 7vw; top: 50%; width: 32vw; transform: translateY(-50%); opacity: 0; transition: opacity .9s .5s; } .go .film { opacity: 1; }
 .say { min-height: 3.45em; margin: 0; display: flex; flex-wrap: wrap; align-content: flex-end; gap: 0 .26em; font-size: clamp(28px, 3.3vw, 54px); line-height: 1.15; font-weight: 500; letter-spacing: -.035em; text-shadow: 0 2px 24px rgba(20, 12, 8, .45); }
@@ -148,7 +155,7 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
   .rail { top: auto; bottom: var(--edge); transform: none; width: calc(100% - 24px); display: flex; overflow-x: auto; } .rail button { flex: 1 0 52px; }
   .panel.left, .panel.right { top: 136px; left: var(--edge); right: var(--edge); width: auto; max-height: calc(100% - 308px); z-index: 4; }
   .rail, .dock { overflow-y: hidden; scrollbar-width: none; } .rail::after, .dock::after { display: none; }
-  .start { bottom: auto; top: calc(var(--base, 60%) + 72px); } .film { left: 24px; right: 24px; width: auto; top: 9%; transform: none; } .say { min-height: 2.3em; } .scanbar { margin-top: 20px; } .film dl { gap: 20px; }
+  .start { bottom: auto; top: calc(var(--base, 60%) + 72px); } .mark { position: absolute; left: 50%; bottom: calc(100% + 96px); height: 72px; margin: 0 0 0 -42px; --drop: 0px; } .film { left: 24px; right: 24px; width: auto; top: 9%; transform: none; } .say { min-height: 2.3em; } .scanbar { margin-top: 20px; } .film dl { gap: 20px; }
   .dock { bottom: 96px; max-width: calc(100% - 24px); overflow-x: auto; justify-content: flex-start; } .caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

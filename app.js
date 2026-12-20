@@ -16,7 +16,7 @@ import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=4';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=5';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=6';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -118,13 +118,13 @@ for (let r = 1; r <= NROWS; r++) {
   rows.push({ current, done, ghost, labels });
 }
 { // set-out marks and foot lines
-  const segs = [[mS.A, mS.B], [mS.C, mS.D]];
+  const marks = studio.marks = new THREE.Group(), segs = [[mS.A, mS.B], [mS.C, mS.D]]; model.add(marks);
   for (const p of Object.values(mS)) {
     segs.push([p.clone().add(new THREE.Vector3(-0.06, 0, 0)), p.clone().add(new THREE.Vector3(0.06, 0, 0))]);
     segs.push([p.clone().add(new THREE.Vector3(0, 0, -0.06)), p.clone().add(new THREE.Vector3(0, 0, 0.06))]);
   }
-  model.add(rods(segs, 0.002, 0xff3b30));
-  for (const [k, p] of Object.entries(mS)) { const sp = label(k, '#ff6b60', 0.05); sp.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); model.add(sp); }
+  marks.add(rods(segs, 0.002, 0xff3b30));
+  for (const [k, p] of Object.entries(mS)) { const sp = label(k, '#ff6b60', 0.05); sp.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); marks.add(sp); }
 }
 const heatGroup = new THREE.Group(); model.add(heatGroup);
 

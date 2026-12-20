@@ -9,7 +9,7 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
 import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=4';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=5';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=6';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -107,13 +107,14 @@ function sprite(text, color, h = 0.07) {
   const g = c.getContext('2d'); g.fillStyle = color; g.font = '600 84px Geist, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.scale.set(h, h, 1); return sp;
 }
+const marks = studio.marks = new THREE.Group(); scene.add(marks);
 for (const [k, p] of Object.entries(data.setoutV)) {
-  const s = sprite(k, '#ffffff'); s.position.copy(p).add(new THREE.Vector3(0, 0.06, 0)); scene.add(s);
+  const s = sprite(k, '#ffffff'); s.position.copy(p).add(new THREE.Vector3(0, 0.06, 0)); marks.add(s);
   const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.03, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-  m.rotation.x = -Math.PI / 2; m.position.copy(p).setY(0.001); scene.add(m);
+  m.rotation.x = -Math.PI / 2; m.position.copy(p).setY(0.001); marks.add(m);
 }
 const footMat = new THREE.LineBasicMaterial({ color: 0xffffff });
-for (const [a, b] of [['A', 'B'], ['C', 'D']]) scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([data.setoutV[a], data.setoutV[b]]), footMat));
+for (const [a, b] of [['A', 'B'], ['C', 'D']]) marks.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([data.setoutV[a], data.setoutV[b]]), footMat));
 
 const tileMeshes = clayTiles(data);
 for (const mesh of tileMeshes.values()) {
