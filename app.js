@@ -16,9 +16,9 @@ import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=4';
-import { sfx } from './sfx.js?v=1';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=3';
-import { createSpotify, redirectUri } from './spotify.js?v=2';
+import { sfx } from './sfx.js?v=2';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=4';
+import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -871,7 +871,7 @@ function menuAction(id) {
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges and height reset.'); dirty = true; } break;
     case 'heat': heatGroup.visible = !heatGroup.visible; localStorage.setItem('vaultAR.heat', heatGroup.visible ? '1' : '0'); break;
     case 'spotify':
-      if (!spotify.clientId) { msg('Spotify is not set up yet: on the LAPTOP app open "Spotify", follow the 4 steps and press "Send to headset". Then press this button again.'); break; }
+      if (!spotify.clientId) { msg('Spotify is not set up yet: leave AR, open "Music" on this page and follow the 4 steps. Then press this button again.'); break; }
       if (spotify.signedIn) { msg(`Spotify is connected${spotify.device ? ' and plays on the headset' : ''}. Say "Oculus, play … on Spotify".`); break; }
       msg('Opening the Spotify login – this leaves AR. Log in, press Agree, then press Enter AR again.');
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
@@ -1186,8 +1186,6 @@ function state() {
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    spotify: !spotify.clientId ? 'Spotify not set up (no Client ID yet)' : !spotify.signedIn ? 'Client ID received – press Connect Spotify in the headset and log in'
-      : 'Spotify connected' + (spotify.device ? ', plays on the headset' : spotify.problem ? ', plays on your other Spotify device' : '') + (spotify.state === 'playing' ? ' – ▶ ' + spotify.title : ''),
     claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
@@ -1205,11 +1203,6 @@ function onLinkMessage(m) {
       if (changed) msg('Settings updated from the laptop.');
       break;
     }
-    case 'spotifyId':                              // Client ID typed on the laptop (long – easier there than on the Quest)
-      if (m.id) { localStorage.setItem('vaultAR.spotifyClientId', m.id.trim()); document.getElementById('spotifyId').value = m.id.trim(); }
-      spotifyStatus(); drawMenu();
-      msg(spotify.signedIn ? 'Spotify Client ID updated.' : 'Spotify Client ID received from the laptop. Now press "Connect Spotify" (on this page, or in the AR menu → Build) and log in once.');
-      break;
     case 'struct':                                 // material / layers / test load chosen on the laptop
       if (m.struct && AN.MATERIALS[m.struct.material]) { ST = { ...ST, ...m.struct, tol: (m.struct.tol || ST.tol).slice() }; saveST(false); drawMenu(); }
       break;

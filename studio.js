@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toV } from './core.js?v=6';
 import { calm } from './fx.js?v=2';
-import { sfx } from './sfx.js?v=1';
+import { sfx } from './sfx.js?v=2';
 
 // line icons (Lucide style, 24 × 24); also drawn in the headset menu with Path2D
 export const ICONS = {

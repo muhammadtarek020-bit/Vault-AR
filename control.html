@@ -31,7 +31,6 @@
   <button data-open="build" data-i="bricks">Build</button>
   <button data-open="material" data-i="layers">Material</button>
   <button data-open="claude" data-i="mic">Voice</button>
-  <button data-open="spotify" data-i="music">Music</button>
   <button data-open="settings" data-i="sliders">Settings</button>
 </nav>
 <aside class="panel left glass"><button class="close" data-i="x" aria-label="Close panel"></button>
@@ -131,23 +130,6 @@
           <button class="r" data-act="labels" id="labelsBtn">Labels</button>
         </div>
         <div class="hint">Check tile: let go of the tile, then in the headset touch its 4 top corners (or 3 and say "finish"). Say "mark" at each corner instead of pulling the trigger. The result, with its precision (±mm), appears in the maps.</div>
-      </div>
-    </section>
-
-    <section class="sec" data-sec="spotify">
-      <h2>Spotify</h2>
-      <div class="body">
-        <div class="hint">The AR page cannot use the Spotify app on the Quest directly – it needs its own connection to your Spotify account, made once:</div>
-        <ol class="hint" style="padding-left:18px;margin:6px 0">
-          <li>Open <b>developer.spotify.com/dashboard</b> (log in with your Spotify account) → <b>Create app</b>.</li>
-          <li>Any name and description. <b>Redirect URI</b>: <code>https://muhammadtarek020-bit.github.io/Vault-AR/</code> → Add. Tick <b>Web API</b> and <b>Web Playback SDK</b> → Save.</li>
-          <li>In the app: <b>Settings → User Management</b> → add your name and Spotify e-mail.</li>
-          <li>Copy the <b>Client ID</b> into the box below and press Send. Then in the headset press <b>Connect Spotify</b> (AR menu → Build, or on the page) and log in once.</li>
-        </ol>
-        <label class="f">Spotify Client ID</label>
-        <input id="spotifyId" placeholder="32 letters and numbers" autocomplete="off">
-        <div class="btns"><button class="primary" id="sendSpotify">Send to headset</button></div>
-        <div class="hint" id="spotifyInfo">Headset: –</div>
       </div>
     </section>
 
@@ -287,6 +269,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with the map shown in Results" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=32"></script>
+<script type="module" src="control.js?v=33"></script>
 </body>
 </html>

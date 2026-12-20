@@ -9,8 +9,8 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
 import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=4';
-import { sfx } from './sfx.js?v=1';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=3';
+import { sfx } from './sfx.js?v=2';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=4';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -86,17 +86,6 @@ document.getElementById('sendKey').onclick = () => {
   if (!link) { toast('Key saved on the laptop. Connect the headset, then press Send again.'); return; }
   send({ type: 'claudeKey', key: k }); toast('Key sent to the headset.');
 };
-{
-  const box = document.getElementById('spotifyId');
-  box.value = localStorage.getItem('vaultAR.desk.spotifyId') || '';
-  document.getElementById('sendSpotify').onclick = () => {
-    const id = box.value.trim();
-    if (!/^[0-9a-f]{32}$/i.test(id)) { toast('That does not look like a Client ID (32 letters/numbers, from the Spotify app page).'); return; }
-    localStorage.setItem('vaultAR.desk.spotifyId', id);
-    if (!hs) { toast('Saved on the laptop. Connect the headset, then press Send again.'); return; }
-    send({ type: 'spotifyId', id }); toast('Client ID sent. In the headset press <b>Connect Spotify</b> and log in once.');
-  };
-}
 document.getElementById('forgetKey').onclick = () => { send({ type: 'claudeKey', key: '' }); toast('Key removed from the headset.'); };
 const askNow = () => { const i = document.getElementById('askText'); if (!i.value.trim()) return; if (!link) { toast('Connect the headset first.'); return; } send({ type: 'ask', text: i.value.trim() }); i.value = ''; };
 document.getElementById('askBtn').onclick = askNow;
@@ -437,7 +426,6 @@ $('tbody').onclick = e => {
   const tr = e.target.closest('tr[data-t]'); if (tr) select(tr.dataset.t);
 };
 function renderState() {
-  { const el = document.getElementById('spotifyInfo'); if (el) el.textContent = 'Headset: ' + (!hs ? 'not connected' : hs.spotify || 'old page – reload it'); }
   const on = connected() && hs;
   document.querySelectorAll('button.r').forEach(b => { b.disabled = !on; });
   $('xrPill').textContent = 'Headset ' + (on ? (hs.inXR ? 'in AR' : 'page open') : '–'); $('xrPill').className = 'pill ' + (on && hs.inXR ? 'on' : '');

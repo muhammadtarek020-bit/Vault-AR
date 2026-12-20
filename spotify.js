@@ -111,7 +111,7 @@ export function createSpotify({ onChange, name = 'Vault AR (Quest)' } = {}) {
 
   // ---------- actions for the assistant ----------
   async function play(query) {
-    if (!clientId()) return 'Spotify is not connected to this app yet. Being logged in to the Spotify app on the Quest is not enough: this page needs its own one-time connection. Tell the user: on the laptop app open the Spotify card, follow its 4 steps and press Send to headset, then press Connect Spotify in the AR menu (Build). Do not offer YouTube instead unless they ask.';
+    if (!clientId()) return 'Spotify is not connected to this app yet. Being logged in to the Spotify app on the Quest is not enough: this page needs its own one-time connection. Tell the user: on this AR page (outside AR) open Music, follow its 4 steps and press Connect Spotify there. Do not offer YouTube instead unless they ask.';
     if (!tok) return 'Spotify has the Client ID but is not logged in yet: tell the user to press Connect Spotify in the AR menu (Build tab) or on the page, and log in once.';
     try {
       const q = String(query || '').trim(); if (!q) return 'Say which song to play.';
