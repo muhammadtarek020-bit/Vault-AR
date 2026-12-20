@@ -15,7 +15,8 @@ import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=15';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
-import * as AN from './analysis.js?v=2';
+import * as AN from './analysis.js?v=3';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, paintClay } from './studio.js?v=1';
 import { createSpotify, redirectUri } from './spotify.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -54,14 +55,15 @@ renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 50);
-camera.position.set(2.4, 1.7, 1.6);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 50);
+camera.position.set(2.6, 2.0, 2.2);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.set(0, 0.5, -0.6); orbit.update();
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-});
+const layout = () => frameView(camera, renderer);
+initRail('vaultAR.section', 'start', layout);
+const studio = makeStudio(renderer); scene.add(studio);
 const model = new THREE.Group(); model.matrixAutoUpdate = false; scene.add(model);
+const preview = new THREE.Group(); preview.add(...clayTiles(data).values()); model.add(preview);
 const EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
 
 function rods(segments, radius, color, opacity = 1) {
@@ -79,11 +81,11 @@ function rods(segments, radius, color, opacity = 1) {
 }
 function label(text, color = '#ffffff', h = 0.035) {
   const c = document.createElement('canvas'), g = c.getContext('2d');
-  g.font = 'bold 50px system-ui, sans-serif';
-  const W = Math.max(320, Math.ceil(g.measureText(text).width) + 48); c.width = W; c.height = 96;   // wide enough for the text
-  g.fillStyle = 'rgba(0,0,0,0.65)'; g.beginPath(); g.roundRect(4, 4, W - 8, 88, 18); g.fill();
-  g.fillStyle = color; g.font = 'bold 50px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, W / 2, 50);
+  const F = '600 48px Figtree, system-ui, sans-serif'; g.font = F;
+  const W = Math.max(200, Math.ceil(g.measureText(text).width) + 64); c.width = W; c.height = 96;   // wide enough for the text
+  g.fillStyle = 'rgba(38,34,31,.82)'; g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 2; g.beginPath(); g.roundRect(4, 4, W - 8, 88, 44); g.fill(); g.stroke();
+  g.fillStyle = color; g.font = F; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, W / 2, 51);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
   sp.scale.set(h * W / 96, h, 1); sp.renderOrder = 10;
@@ -150,7 +152,7 @@ const S = {
   scaleIdx: Math.max(0, SCALES.indexOf(+localStorage.getItem(K.scale) || 1)),
   locked: localStorage.getItem(K.locked) === '1',
   mode: 'idle', tmp: [], world: {}, fit: null, tracked: 0, inXR: false,
-  cap: null, pivot: null, msg: 'Desktop preview. Enter AR on the Quest to place the vault.', link: 'off',
+  cap: null, pivot: null, msg: 'Preview. Enter AR on the Quest to place the vault in your room.', link: 'off',
 };
 let adjust = (() => { const a = JSON.parse(localStorage.getItem(K.adjust) || 'null'); return a ? new THREE.Matrix4().fromArray(a) : new THREE.Matrix4(); })();
 const saveAdjust = () => localStorage.setItem(K.adjust, JSON.stringify(adjust.toArray()));
@@ -235,7 +237,7 @@ const media = createMedia({ box: document.getElementById('ytBox'), onChange: () 
 const spotifyStatus = () => {
   const el = document.getElementById('spotifyStatus'); if (!el) return;
   el.textContent = !spotify.clientId ? 'not set up' : !spotify.signedIn ? 'not connected'
-    : (spotify.state === 'playing' ? '▶ ' + spotify.title : 'connected') + (spotify.device ? ' · plays on the headset' : spotify.problem ? ' · plays on your other Spotify device' : '');
+    : (spotify.state === 'playing' ? 'playing ' + spotify.title : 'connected') + (spotify.device ? ' · plays on the headset' : spotify.problem ? ' · plays on your other Spotify device' : '');
   document.getElementById('spotifyBtn').textContent = spotify.signedIn ? 'Disconnect' : 'Connect Spotify';
 };
 const spotify = createSpotify({ onChange: () => { spotifyStatus(); dirty = true; } });
@@ -475,9 +477,11 @@ function updatePlacement() {
 function applyRows() {
   rows.forEach((g, i) => {
     const r = i + 1;
-    g.current.visible = r === S.row; g.labels.visible = r === S.row && S.labels;
-    g.done.visible = r < S.row; g.ghost.visible = r > S.row && S.showAll;
+    g.current.visible = S.inXR && r === S.row; g.labels.visible = S.inXR && r === S.row && S.labels;
+    g.done.visible = S.inXR && r < S.row; g.ghost.visible = S.inXR && r > S.row && S.showAll;
   });
+  studio.visible = preview.visible = !S.inXR; renderer.shadowMap.enabled = !S.inXR;
+  preview.children.forEach(m => paintClay(m, S.row));
   localStorage.setItem(K.row, S.row);
   document.getElementById('rowLabel').textContent = `Row ${S.row} / ${NROWS}`;
   document.getElementById('all').textContent = S.showAll ? 'Hide later rows' : 'Show all';
@@ -730,17 +734,21 @@ document.getElementById('scaleBtn').onclick = () => act('scale');
 
 // ---------- in-headset menu ----------
 // Tabs: Build · Place · Material · Analysis – the same controls as the laptop app, pointed at with the right controller.
-const MW = 512, MH = 940, SH = 214, TH = 60;
+const MW = 512, MH = 940, SH = 238, TH = 60;
 const TABS = [['build', 'Build'], ['place', 'Place'], ['material', 'Material'], ['analysis', 'Analysis']];
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
+const MENU_ICON = { measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
+  auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus',
+  jointPrev: 'left', jointNext: 'right', tolDown: 'minus', tolUp: 'plus', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus' };
+const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
 const info = (h, lines) => ({ info: true, h, lines });            // lines: [[text, colour?, bold?], …]
 const stepMM = () => STEPS_MM[S.stepIdx];
 const PAGES = {
   build: () => [
     [btn('measure', S.mode === 'check' ? `Check tile (${S.tmp.length}/4)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
-    [btn('rowPrev', '◀ Row'), btn('rowNext', 'Row ▶')],
+    [btn('rowPrev', 'Previous row'), btn('rowNext', 'Next row')],
     [btn('all', S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
@@ -748,10 +756,10 @@ const PAGES = {
     [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
   place: () => [
-    info(58, [['Hold the RIGHT GRIP to move the vault;', '#2ee6d6', true], ['right thumbstick turns it while holding.', '#9fb0c0']]),
-    [btn('auto', 'Put in front of me'), btn('place', 'Touch floor: put here')],
-    [btn('up', `▲ Raise ${stepMM()} mm`), btn('down', `▼ Lower ${stepMM()} mm`)],
-    [btn('floor', 'Touch floor: level'), btn('height0', `Height 0 (now ${heightMM() > 0 ? '+' : ''}${heightMM()})`)],
+    info(74, [['Hold the right grip to move the vault', '#ffffff', true], ['The right thumbstick turns it while you hold', '#d6cfc8']]),
+    [btn('auto', 'In front of me'), btn('place', 'Touch the floor')],
+    [btn('up', `Raise ${stepMM()} mm`), btn('down', `Lower ${stepMM()} mm`)],
+    [btn('floor', 'Set floor level'), btn('height0', `Reset height (${heightMM() > 0 ? '+' : ''}${heightMM()})`)],
     [btn('step', `Step: ${stepMM()} mm`), btn('scale', `Scale 1:${SCALES[S.scaleIdx]}`)],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('align', 'Align to marks')],
     [btn('tip', 'Real tip setup'), btn(S.mode !== 'idle' ? 'cancel' : 'resetNudge', S.mode !== 'idle' ? 'Cancel' : 'Undo nudges')],
@@ -759,30 +767,32 @@ const PAGES = {
   material: () => {
     const m = AN.MATERIALS[ST.material], j = AN.JOINTS[ST.joint];
     return [
-      info(236, [[m.label, '#2ee6d6', true], ...wrapText(m.note, 2, '#9fb0c0'),
-        [`${ST.layers ? `${ST.layers} × ${ST.layerMM} mm = ` : ''}${ST.thick} mm · ${ST.density} kg/m³ · ${ST.fc} MPa`, '#e6edf3'],
-        [`Joints: ${j.label}`, '#e6edf3'],
-        [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffd60a']]),
-      [btn('matPrev', '◀ Material'), btn('matNext', 'Material ▶')],
-      [btn('layersDown', 'Layers −'), btn('layersUp', 'Layers +')],
-      [btn('jointPrev', '◀ Joints'), btn('jointNext', 'Joints ▶')],
-      [btn('tolDown', 'Tolerance tighter'), btn('tolUp', 'Tolerance looser')],
+      info(236, [[m.label, '#ffffff', true], ...wrapText(m.note, 2, '#d6cfc8'),
+        [`${ST.layers ? `${ST.layers} × ${ST.layerMM} mm = ` : ''}${ST.thick} mm · ${ST.density} kg/m³ · ${ST.fc} MPa`, '#f7f4f0'],
+        [`Joints: ${j.label}`, '#f7f4f0'],
+        [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffc15e']]),
+      [btn('matPrev', 'Previous'), btn('matNext', 'Next material')],
+      [btn('layersDown', 'Fewer layers'), btn('layersUp', 'More layers')],
+      [btn('jointPrev', 'Previous'), btn('jointNext', 'Next joints')],
+      [btn('tolDown', 'Tighter'), btn('tolUp', 'Looser')],
     ];
   },
   analysis: () => [
     info(318, analysisLines()),
     [btn('thrust', S.thrust ? 'Thrust line: on' : 'Thrust line: off', true)],
-    [btn('loadRowPrev', `◀ Load row ${ST.loadRow}`), btn('loadRowNext', `Load row ${ST.loadRow} ▶`)],
-    [btn('loadDown', `Load − (${ST.loadKg} kg)`), btn('loadUp', `Load + (${ST.loadKg} kg)`)],
+    [btn('loadRowPrev', 'Previous row'), btn('loadRowNext', 'Next row')],
+    [btn('loadDown', 'Less load'), btn('loadUp', 'More load')],
   ],
 };
-const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
+const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW * 2; menuCanvas.height = MH * 2;       // drawn at double size: sharp text in the headset
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
 const menu = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15 * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
 menu.renderOrder = 20;
 let hover = -1, menuRects = [];
-const mctx = menuCanvas.getContext('2d');
-function wrapText(text, maxLines, colour, font = '20px system-ui, sans-serif', width = MW - 36) {
+const mctx = menuCanvas.getContext('2d'); mctx.scale(2, 2);
+menuTex.anisotropy = 8;
+function FONT(w, px) { return `${w} ${px}px Figtree, system-ui, sans-serif`; }
+function wrapText(text, maxLines, colour, font = FONT(400, 20), width = MW - 72) {
   mctx.font = font; const out = []; let line = '';
   for (const w of String(text).split(' ')) {
     if (mctx.measureText(line + w).width > width && line) { out.push([line.trim(), colour]); line = ''; if (out.length >= maxLines) return out; }
@@ -791,49 +801,59 @@ function wrapText(text, maxLines, colour, font = '20px system-ui, sans-serif', w
   if (line.trim() && out.length < maxLines) out.push([line.trim(), colour]);
   return out;
 }
-function fitFont(g, text, w, size) { do { g.font = `bold ${size}px system-ui, sans-serif`; size--; } while (g.measureText(text).width > w && size > 13); }
+function fitFont(g, text, w, size) { do { g.font = FONT(600, size); size--; } while (g.measureText(text).width > w && size > 13); }
+function menuGlyph(g, name, x, y, size, colour) {
+  if (!name) return;
+  g.save(); g.translate(x, y); g.scale(size / 24, size / 24); g.strokeStyle = colour; g.lineWidth = 2; g.lineCap = g.lineJoin = 'round';
+  g.stroke(PATHS[name] ||= new Path2D(ICONS[name])); g.restore();
+}
+function box(g, x, y, w, h, r, fill, line) { g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, h / 2)); g.fillStyle = fill; g.fill(); if (line) { g.strokeStyle = line; g.lineWidth = 1.5; g.stroke(); } }
 function drawMenu() {
-  const g = mctx;
+  const g = mctx, INK = '#231f1c', WHITE = '#f7f4f0';
   g.clearRect(0, 0, MW, MH); menuRects = [];
-  g.fillStyle = 'rgba(8,9,11,0.92)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 22); g.fill();
-  g.fillStyle = S.locked ? '#ff8a80' : '#fff'; g.font = 'bold 26px system-ui, sans-serif';
-  g.fillText(`Row ${S.row}/${NROWS}  ·  1:${SCALES[S.scaleIdx]}  ·  ${S.locked ? 'LOCKED' : 'unlocked'}`, 18, 36);
-  g.font = '19px system-ui, sans-serif'; g.fillStyle = '#9fb0c0';
+  box(g, 1, 1, MW - 2, MH - 2, 44, 'rgba(48,43,39,.86)', 'rgba(255,255,255,.34)');
+  // title: the row being laid, and whether the vault is locked
+  g.fillStyle = WHITE; g.font = FONT(600, 34); g.fillText(`Row ${S.row}`, 30, 54);
+  const tw = g.measureText(`Row ${S.row}`).width; g.font = FONT(400, 22); g.fillStyle = '#d6cfc8'; g.fillText(`of ${NROWS} · 1:${SCALES[S.scaleIdx]}`, 40 + tw, 54);
+  const lock = S.locked ? 'Locked' : 'Unlocked'; g.font = FONT(600, 18); const lw = g.measureText(lock).width + 54;
+  box(g, MW - 26 - lw, 27, lw, 38, 19, S.locked ? WHITE : 'rgba(255,255,255,.12)');
+  menuGlyph(g, S.locked ? 'lock' : 'unlock', MW - 12 - lw, 36, 20, S.locked ? INK : WHITE); g.fillStyle = S.locked ? INK : WHITE; g.fillText(lock, MW - 42 - lw + 56, 52);
   const nA = SETOUT_KEYS.filter(k => anchors[k]).length;
-  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop: ${S.link} · voice: ${!voice.on ? 'off' : voice.quiet ? 'quiet' : 'on'}`, 18, 63);
-  const lines = wrapText(S.msg, 5, SCALES[S.scaleIdx] === 1 ? '#e6edf3' : '#ffb020');
-  g.font = '20px system-ui, sans-serif';
-  lines.forEach(([t, c], i) => { g.fillStyle = c; g.fillText(t, 18, 92 + i * 24); });
+  g.font = FONT(400, 17); g.fillStyle = '#d6cfc8';
+  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop ${S.link} · voice ${!voice.on ? 'off' : voice.quiet ? 'quiet' : 'on'}`, 30, 82);
+  const lines = wrapText(S.msg, 5, SCALES[S.scaleIdx] === 1 ? WHITE : '#ffc15e', FONT(400, 19), MW - 60);
+  lines.forEach(([t, c], i) => { g.font = FONT(400, 19); g.fillStyle = c; g.fillText(t, 30, 114 + i * 24); });
   // tabs
+  box(g, 20, SH, MW - 40, TH - 8, 26, 'rgba(0,0,0,.3)');
   TABS.forEach(([id, name], i) => {
-    const x = i * MW / 4, r = { x: x + 5, y: SH + 4, w: MW / 4 - 10, h: TH - 10, id: 'tab:' + id };
-    const n = menuRects.push(r) - 1;
-    g.fillStyle = id === tab ? '#2ee6d6' : n === hover ? '#2f6fd6' : '#1b2026';
-    g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 10); g.fill();
-    g.fillStyle = id === tab ? '#001514' : '#e6edf3'; fitFont(g, name, r.w - 8, 22);
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, r.x + r.w / 2, r.y + r.h / 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    const w = (MW - 48) / 4, r = { x: 24 + i * w, y: SH + 4, w, h: TH - 16, id: 'tab:' + id };
+    const n = menuRects.push(r) - 1, sel = id === tab;
+    if (sel || n === hover) box(g, r.x, r.y, r.w, r.h, 22, sel ? WHITE : 'rgba(255,255,255,.22)');
+    g.fillStyle = sel ? INK : WHITE; fitFont(g, name, r.w - 16, 20);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, r.x + r.w / 2, r.y + r.h / 2 + 1); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   });
   // page
-  const rowsP = PAGES[tab](), top = SH + TH;
+  const rowsP = PAGES[tab](), top = SH + TH + 4;
   const fixed = rowsP.reduce((a, r) => a + (r.info ? r.h : 0), 0), nBtn = rowsP.filter(r => !r.info).length;
-  const bh = Math.min(92, (MH - top - fixed - 8) / Math.max(1, nBtn));
+  const bh = Math.min(88, (MH - top - fixed - 18) / Math.max(1, nBtn));
   let y = top;
   for (const row of rowsP) {
     if (row.info) {
-      g.fillStyle = '#11161b'; g.beginPath(); g.roundRect(8, y + 2, MW - 16, row.h - 4, 12); g.fill();
-      row.lines.forEach(([t, c, b], i) => { g.fillStyle = c || '#e6edf3'; g.font = `${b ? 'bold ' : ''}20px system-ui, sans-serif`; g.fillText(t, 20, y + 27 + i * 25); });
+      box(g, 20, y + 4, MW - 40, row.h - 8, 22, 'rgba(0,0,0,.26)');
+      row.lines.forEach(([t, c, b], i) => { g.fillStyle = c || WHITE; let px = 19; do g.font = FONT(b ? 600 : 400, px--); while (g.measureText(t).width > MW - 76 && px > 13); g.fillText(t, 38, y + 32 + i * 25); });
       y += row.h; continue;
     }
-    const cells = row.length === 1 && row[0].wide ? [[row[0], 0, MW]] : row.map((b, i) => [b, i * MW / 2, MW / 2]);
+    const half = (MW - 40 - 8) / 2, cells = row.length === 1 && row[0].wide ? [[row[0], 20, MW - 40]] : row.map((b, i) => [b, 20 + i * (half + 8), half]);
     for (const [b, x, w] of cells) {
-      const r = { x: x + 8, y: y + 5, w: w - 16, h: bh - 10, id: b.id };
+      const r = { x, y: y + 4, w, h: bh - 8, id: b.id };
       const n = menuRects.push(r) - 1;
       const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor' }[b.id] === S.mode;
-      const on = (b.id === 'thrust' && S.thrust) || (b.id === 'lock' && S.locked);
-      g.fillStyle = n === hover ? '#2f6fd6' : active ? '#7a5a10' : on ? (b.id === 'lock' ? '#6a2a2a' : '#0f5e57') : '#262c33';
-      g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 12); g.fill();
-      g.fillStyle = '#fff'; fitFont(g, b.label, r.w - 14, 23);
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.label, r.x + r.w / 2, r.y + r.h / 2); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      const on = active || (b.id === 'thrust' && S.thrust), ink = on ? INK : WHITE;
+      box(g, r.x, r.y, r.w, r.h, 24, on ? WHITE : n === hover ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)', n === hover ? '#ffffff' : null);
+      const ic = menuIcon(b.id), room = r.w - (ic ? 62 : 24);
+      fitFont(g, b.label, room, 20); const lw = g.measureText(b.label).width, x0 = r.x + (ic ? 18 : (r.w - lw) / 2);
+      menuGlyph(g, ic, x0, r.y + r.h / 2 - 12, 24, ink);
+      g.fillStyle = ink; g.textBaseline = 'middle'; g.fillText(b.label, x0 + (ic ? 34 : 0), r.y + r.h / 2 + 1); g.textBaseline = 'alphabetic';
     }
     y += bh;
   }
@@ -852,7 +872,7 @@ function menuAction(id) {
     case 'spotify':
       if (!spotify.clientId) { msg('Spotify is not set up yet: on the LAPTOP app open "Spotify", follow the 4 steps and press "Send to headset". Then press this button again.'); break; }
       if (spotify.signedIn) { msg(`Spotify is connected${spotify.device ? ' and plays on the headset' : ''}. Say "Oculus, play … on Spotify".`); break; }
-      msg('Opening the Spotify login – this leaves AR. Log in, press Agree, then press START AR again.');
+      msg('Opening the Spotify login – this leaves AR. Log in, press Agree, then press Enter AR again.');
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
       break;
     case 'voice': if (voice.on && voice.quiet) { voice.wake(); speak(['yes_sir']); } else toggleVoice(); break;
@@ -919,23 +939,23 @@ function runAnalysis() {
   drawThrust(); drawMenu(); dirty = true;
 }
 function analysisLines() {
-  if (!AR) return [['Calculating…', '#9fb0c0']];
+  if (!AR) return [['Calculating…', '#d6cfc8']];
   const { self, weakest, load, cap, selfKg } = AR, m = AN.MATERIALS[ST.material].label.split(' (')[0];
-  const verdict = self.safe && self.geomSafe && self.gsf >= 2 ? ['Safe under its own weight', '#2ee66b']
-    : self.safe && self.geomSafe ? ['Stands, little margin (aim for 2+)', '#ffb020']
-    : self.safe ? ['Stands only because the joints hold', '#ffb020']
-    : self.crushLimited ? ['The material would crush', '#ff4b3e'] : ['No line of thrust fits – too thin', '#ff4b3e'];
-  const L = [[`${m} · ${ST.thick} mm · ${selfKg < 10 ? selfKg.toFixed(2) : selfKg.toFixed(0)} kg`, '#2ee6d6', true], [verdict[0], verdict[1], true],
-    [`Safety factor (shape): ${self.gsf.toFixed(2)}`, '#e6edf3'],
-    [`Needs ${isFinite(self.tMinMM) ? self.tMinMM.toFixed(1) : '–'} mm with dry joints`, '#9fb0c0'],
-    [`Strength used: ${((self.crushUse || 0) * 100).toFixed(self.crushUse < 0.01 ? 2 : 0)} %`, '#9fb0c0'],
-    [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#e6edf3']];
-  if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#9fb0c0']);
+  const verdict = self.safe && self.geomSafe && self.gsf >= 2 ? ['Safe under its own weight', '#6fdc97']
+    : self.safe && self.geomSafe ? ['Stands, little margin (aim for 2+)', '#ffc15e']
+    : self.safe ? ['Stands only because the joints hold', '#ffc15e']
+    : self.crushLimited ? ['The material would crush', '#ff8a7a'] : ['No line of thrust fits – too thin', '#ff8a7a'];
+  const L = [[`${m} · ${ST.thick} mm · ${selfKg < 10 ? selfKg.toFixed(2) : selfKg.toFixed(0)} kg`, '#ffffff', true], [verdict[0], verdict[1], true],
+    [`Safety factor (shape): ${self.gsf.toFixed(2)}`, '#f7f4f0'],
+    [`Needs ${isFinite(self.tMinMM) ? self.tMinMM.toFixed(1) : '–'} mm with dry joints`, '#d6cfc8'],
+    [`Strength used: ${((self.crushUse || 0) * 100).toFixed(self.crushUse < 0.01 ? 2 : 0)} %`, '#d6cfc8'],
+    [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#f7f4f0']];
+  if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#d6cfc8']);
   else if (load) {
-    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#2ee66b' : '#ff4b3e', true]);
-    if (cap) L.push([`Collapse there at about ${cap.kg.toFixed(1)} kg`, '#9fb0c0']);
+    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#6fdc97' : '#ff8a7a', true]);
+    if (cap) L.push([`Collapse there at about ${cap.kg.toFixed(1)} kg`, '#d6cfc8']);
   }
-  L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#9fb0c0']);
+  L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#d6cfc8']);
   return L;
 }
 // the line of thrust drawn on the vault in AR (8 strips across the width, like the laptop's 3D view)
@@ -960,7 +980,7 @@ const controllers = [0, 1].map(i => {
   const tipGeo = new THREE.ConeGeometry(0.0045, 0.03, 20); tipGeo.rotateX(-Math.PI / 2); tipGeo.translate(0, 0, 0.015);   // apex at the origin, pointing forward
   const tip = new THREE.Mesh(tipGeo, ballMat);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 1, 8), ballMat);   // thin yellow stick from the controller to the cone
-  const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 1, 6), new THREE.MeshBasicMaterial({ color: 0x6fa8ff }));
+  const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   ray.rotation.x = Math.PI / 2; ray.visible = false;
   c.add(tip, stem, ray);
   c.userData = { tip, stem, ray, ballMat, hand: null };
@@ -1203,8 +1223,8 @@ function onLinkMessage(m) {
 function setLink(s) {
   S.link = s; drawMenu(); dirty = true;
   const el = document.getElementById('linkStatus');
-  el.textContent = { connecting: 'connecting…', connected: 'connected ✔', lost: 'connection lost – retrying', 'laptop-offline': 'laptop app not open – retrying', error: 'error – retrying', off: 'not connected' }[s] || s;
-  el.className = s === 'connected' ? 'ok' : '';
+  el.textContent = { connecting: 'Connecting…', connected: 'Laptop connected', lost: 'Connection lost – retrying', 'laptop-offline': 'Laptop app not open – retrying', error: 'Link error – retrying', off: 'Laptop not connected' }[s] || s;
+  el.className = 'pill ' + (s === 'connected' ? 'on' : s === 'off' ? '' : 'warn');
   if (s === 'connected') { link?.send({ type: 'state', state: state() }); link?.send({ type: 'results', results }); }
 }
 async function connectLaptop(code) {
@@ -1224,18 +1244,23 @@ setInterval(() => {
 
 // ---------- session ----------
 const sessionInit = { requiredFeatures: ['local-floor'], optionalFeatures: ['anchors', 'plane-detection', 'bounded-floor', 'hand-tracking'] };
-document.getElementById('arSlot').appendChild(ARButton.createButton(renderer, sessionInit));
+{ // three.js writes its button text in capitals: say it in our words
+  const slot = document.getElementById('arSlot'), words = { 'START AR': 'Enter AR', 'STOP AR': 'Leave AR', 'AR NOT SUPPORTED': 'Open on the Quest for AR', 'AR NOT ALLOWED': 'AR not allowed', 'WEBXR NOT AVAILABLE': 'Open on the Quest for AR', 'WEBXR NEEDS HTTPS': 'AR needs https' };
+  new MutationObserver(() => { const b = slot.firstElementChild, w = words[b?.textContent.trim()]; if (w) b.textContent = w; }).observe(slot, { childList: true, subtree: true, characterData: true });
+  slot.appendChild(ARButton.createButton(renderer, sessionInit));
+}
 renderer.xr.addEventListener('sessionstart', async () => {
   session = renderer.xr.getSession(); refSpace = renderer.xr.getReferenceSpace();
-  S.inXR = true; S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
+  S.inXR = true; applyRows(); S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
   session.requestReferenceSpace('bounded-floor').then(s => { boundedSpace = s; }).catch(() => { });
   msg('Press A (or "Align A·B·C·D") and touch the 4 floor marks.');
   if (localStorage.getItem('vaultAR.voice') === '1' && !voice.on) voice.start().catch(() => { });
   await restoreAnchors();
 });
 renderer.xr.addEventListener('sessionend', () => {
-  session = null; S.inXR = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1;
-  msg('Desktop preview. Enter AR on the Quest to place the vault.');
+  session = null; S.inXR = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1; applyRows();
+  camera.fov = 40; camera.scale.set(1, 1, 1); camera.position.set(2.6, 2.0, 2.2); orbit.update(); setTimeout(layout, 100);
+  msg('Preview. Enter AR on the Quest to place the vault in your room.');
 });
 let frameNo = 0;
 renderer.setAnimationLoop((t, frame) => {

@@ -4,30 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Catalan Vault – AR Guidelines</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #1d2126; color: #e8e8e8; font: 15px/1.45 system-ui, sans-serif; overflow: hidden; }
-  canvas { display: block; }
-  #panel { position: absolute; top: 12px; left: 12px; width: 420px; max-height: calc(100% - 24px); overflow: auto;
-           background: rgba(20, 24, 28, .94); border: 1px solid #3a4048; border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
-  h1 { font-size: 17px; margin: 0 0 6px; }
-  h2 { font-size: 15px; margin: 16px 0 6px; }
-  .row { display: flex; gap: 6px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
-  button.ui { background: #2f3640; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
-  button.ui:hover { background: #3a434f; }
-  input { background: #11151a; color: #fff; border: 1px solid #4a525c; border-radius: 6px; padding: 7px 10px; font-size: 16px; width: 110px; letter-spacing: 2px; }
-  select.ui { padding: 6px 8px; }
-  #rowLabel { min-width: 92px; text-align: center; font-weight: 600; }
-  #arSlot button { position: static !important; left: auto !important; bottom: auto !important; width: 100% !important;
-                   margin: 4px 0 !important; padding: 12px !important; font-size: 15px !important; opacity: 1 !important; }
-  ol { padding-left: 18px; margin: 6px 0; } li { margin: 3px 0; }
-  .muted { color: #9aa3ad; font-size: 13px; }
-  #status { margin-top: 8px; padding: 6px 8px; background: #262c33; border-radius: 6px; font-size: 13px; }
-  #linkStatus { font-size: 13px; color: #ffb020; } #linkStatus.ok { color: #2ee66b; }
-  kbd { background: #333a42; border-radius: 4px; padding: 0 5px; font-size: 12px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-  th, td { padding: 3px 4px; border-bottom: 1px solid #333a42; text-align: left; vertical-align: top; }
-  tr.OK td:nth-child(2) { color: #2ee66b; } tr.CHECK td:nth-child(2) { color: #ffb020; } tr.FIX td:nth-child(2) { color: #ff5a4f; }
-</style>
+<link rel="icon" href="icon-192.png?v=2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="ui.css?v=1">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -36,50 +15,80 @@
 </script>
 </head>
 <body>
-<div id="panel">
-  <h1>Catalan vault – AR guidelines</h1>
-  <div class="muted">2232 × 1190 × 1270 mm · 104 flat tiles · 13 rows · <span id="ver"></span></div>
-  <div class="row">
-    <button class="ui" id="prev">◀ Row</button>
-    <span id="rowLabel">Row 1 / 12</span>
-    <button class="ui" id="next">Row ▶</button>
-    <button class="ui" id="all">Show all</button>
-    <button class="ui" id="scaleBtn">Scale 1:1</button>
-  </div>
-  <div class="row">
-    <span>Laptop code</span><input id="linkCode" inputmode="numeric" maxlength="6" placeholder="000000">
-    <button class="ui" id="linkBtn">Connect</button> <span id="linkStatus">not connected</span>
-  </div>
-  <div class="row">
-    <button class="ui" id="voiceBtn">Enable voice</button> <span class="muted" id="voiceStatus">voice off</span>
-  </div>
-  <div class="row">
-    <span>Claude</span><input id="claudeKey" type="password" placeholder="API key" style="width:150px;letter-spacing:0;font-size:14px">
-    <button class="ui" id="claudeKeyBtn">Save key</button> <span class="muted" id="claudeStatus">no API key</span>
-  </div>
-  <div class="row">
-    <span>Spotify</span><input id="spotifyId" placeholder="Client ID" style="width:150px;letter-spacing:0;font-size:14px">
-    <button class="ui" id="spotifyBtn">Connect Spotify</button> <span class="muted" id="spotifyStatus">not set up</span>
-  </div>
-  <details style="font-size:13px;margin:-2px 0 6px"><summary class="muted">How to set up Spotify (once)</summary>
-    <ol style="margin:4px 0;padding-left:20px">
+<header class="brand glass"><img src="icon-192.png?v=2" alt=""><div><h1>Catalan Vault AR</h1><div class="sub">2232 × 1190 × 1270 mm · 104 tiles · <span id="ver"></span></div></div></header>
+<div class="credit">Designed by <b>Muhammad Tarek</b></div>
+<div class="status glass" style="padding-right:20px"><span class="pill" id="linkStatus">Not connected</span></div>
+<nav class="rail glass" aria-label="Sections">
+  <button data-open="start" data-i="headset">Start</button>
+  <button data-open="voice" data-i="mic">Voice</button>
+  <button data-open="music" data-i="music">Music</button>
+  <button data-open="checks" data-i="check">Checks</button>
+  <button data-open="guide" data-i="book">Guide</button>
+</nav>
+<aside class="panel left glass"><button class="close" data-i="x" aria-label="Close panel"></button>
+  <section class="sec" data-sec="start">
+    <h2>Laptop</h2>
+    <label class="f" for="linkCode">Code shown on the laptop</label>
+    <input id="linkCode" inputmode="numeric" maxlength="6" placeholder="000000" style="height:56px;font-size:28px;letter-spacing:4px">
+    <div class="btns"><button class="primary" id="linkBtn" style="flex:1">Connect</button></div>
+    <h3>Voice</h3>
+    <div class="hint" id="voiceStatus">voice off</div>
+    <div class="btns"><button id="voiceBtn" data-i="mic">Enable voice</button></div>
+    <h3>Vault size in the room</h3>
+    <div class="btns" style="margin-top:0"><button id="scaleBtn">Scale 1:1</button></div>
+  </section>
+  <section class="sec" data-sec="voice">
+    <h2>Voice and Claude</h2>
+    <label class="f" for="claudeKey">Claude API key · <span id="claudeStatus">no API key</span></label>
+    <div class="btns" style="margin-top:0"><input id="claudeKey" type="password" placeholder="API key"><button id="claudeKeyBtn">Save key</button></div>
+    <h3>Ask Claude</h3>
+    <div class="btns" style="margin-top:0"><input id="askText" placeholder="Type a question" aria-label="Question"><button class="primary" id="askBtn">Ask</button></div>
+    <div id="chatLog" class="hint"></div>
+    <h3>Voice control</h3>
+    <ol>
+    <li>Press <b>Enable voice</b> once (allow the microphone). First time it downloads a 41 MB speech model; after that it starts by itself.</li>
+    <li>Say <b>"Oculus"</b> – it answers <i>"Yes sir?"</i> – then a command, or say both together: <b>"Oculus, check the tile"</b>.</li>
+    <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
+    <li><b>"Stop"</b> or <b>"Oculus, stop"</b>: she stops talking and goes quiet – she ignores everything you say until you say
+      <b>"Oculus"</b> again (she answers <i>"Yes sir?"</i>). Only "mark" and "finish" still work during a tile check.</li>
+    <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
+  </ol>
+    <h3>Talk to Claude</h3>
+    <ol>
+    <li>Put your Claude API key in once: on the laptop app (<b>Send to headset</b>) or in the box above. It stays on this headset only.</li>
+    <li>Say <b>"Oculus"</b>, wait for <i>"Yes sir?"</i>, then ask anything, or say it all in one go: <i>"Oculus, how do I align the four anchor points?"</i>, <i>"What time is it?"</i>, <i>"What's the weather today?"</i>, <i>"What's the battery?"</i>, <i>"Who won the match last night?"</i></li>
+    <li>It is a conversation: after each answer you have 15 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
+    <li>Every reply uses the one natural voice, which is made on the laptop: keep the <b>Catalan Vault AR</b> app open and connected. Without it the headset asks you to open the laptop app and shows the answer as text.</li>
+    <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
+    <li>Music: <i>"Oculus, play Blinding Lights on YouTube"</i> – it plays inside this page, also in AR, and gets quieter while you talk. <i>"Pause the music"</i>, <i>"volume 30"</i>, or just <b>"stop"</b>. Add <b>"on Spotify"</b> to play from your Spotify account instead: <i>"Oculus, play Heaven and Back by Chase Atlantic on Spotify"</i>, then <i>"next song"</i>, <i>"pause Spotify"</i>. <i>"Open the UPC website"</i> opens a new tab (that leaves AR).</li>
+    <li>A web page cannot control the rest of the Quest (settings, other apps, system volume).</li>
+  </ol>
+  </section>
+  <section class="sec" data-sec="music">
+    <h2>Spotify</h2>
+    <label class="f" for="spotifyId">Client ID · <span id="spotifyStatus">not set up</span></label>
+    <input id="spotifyId" placeholder="Client ID">
+    <div class="btns"><button class="primary" id="spotifyBtn">Connect Spotify</button></div>
+    <h3>Set it up once</h3>
+    <ol>
       <li>Needs <b>Spotify Premium</b>. On a computer, open <b>developer.spotify.com/dashboard</b>, log in with your Spotify account, press <b>Create app</b>.</li>
       <li>Any name and description. <b>Redirect URI</b>: <code id="spotifyUri"></code> (exactly that, then press Add). Tick <b>Web API</b> and <b>Web Playback SDK</b>. Save.</li>
       <li>In the app's <b>Settings → User Management</b>, add your own name and Spotify e-mail.</li>
       <li>Copy the app's <b>Client ID</b>, paste it in the box above (on the Quest page) and press <b>Connect Spotify</b> – log in and press Agree. Done; it stays connected.</li>
     </ol>
-  </details>
-  <div class="row">
-    <input id="askText" placeholder="type a question…" style="width:170px;letter-spacing:0;font-size:14px"><button class="ui" id="askBtn">Ask</button>
-  </div>
-  <div id="chatLog" style="font-size:13px"></div>
-  <div class="row" hidden><a id="openLink" class="ui" target="_blank" rel="noopener" style="font-size:16px"></a></div>
-  <div id="ytBox" hidden style="margin:6px 0"></div>
-  <div id="arSlot"></div>
-  <div id="status">Loading…</div>
-
-  <h2>Place and lock the vault</h2>
-  <ol>
+  </section>
+  <section class="sec" data-sec="checks">
+    <h2>Tile checks (<span id="resCount">0</span>)</h2>
+    <table>
+      <thead><tr><th>Tile</th><th>Status</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th>Δ°</th><th>Max</th><th>Fix</th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+    <div class="btns"><button class="primary" id="jsonBtn">Download for Rhino</button><button id="csvBtn">CSV</button><button class="danger" id="clearBtn">Clear all</button></div>
+  </section>
+  <section class="sec" data-sec="guide">
+    <h2>How to build with it</h2>
+    <h3>Place and lock the vault</h3>
+    <ol>
     <li>Press <b>Enter AR</b>. Menu on the left controller: point with the right controller, trigger. Its tabs –
       <b>Build · Place · Material · Analysis</b> – have the same controls as the laptop app (material, layers, joints,
       tolerances, safety factor, test load, and the line of thrust drawn on the vault).</li>
@@ -89,45 +98,25 @@
     <li>When it is where you want to build, press <b>Lock placement</b> (or click the left thumbstick). It then stays exactly there,
       also when you look away or come back later. Unlock to move it again.</li>
     <li>Optional: stick a small piece of tape under one corner pole. <b>Drift check</b> (touch that tape) then shows whether anything moved.</li>
-    <li>Optional, for a set-out on real marks: tape A, B, C, D on the floor and use <b>Align A·B·C·D</b>. <span class="muted" id="dims"></span></li>
-  </ol>  <h2>Check a laid tile</h2>
-  <ol>
+    <li>Optional, for a set-out on real marks: tape A, B, C, D on the floor and use <b>Align A·B·C·D</b>. <span class="hint" id="dims"></span></li>
+  </ol>
+    <h3>Check a laid tile</h3>
+    <ol>
     <li><b>Check tile</b> (or <kbd>B</kbd>): let go of the tile, then touch its <b>4 top corners</b> – trigger or say <i>"mark"</i> at each. With 3 corners, press Check tile again or say <i>"finish"</i>. The 4th corner shows twist and bad touches.</li><li><b>Most accurate: a real tip.</b> Tape a pencil (or pen, skewer) to the right controller, point sticking out 5–10 cm in front. Menu → <b>Real tip setup</b>: press the point into a corner or dent, pull the trigger (or say "mark") and tilt the controller in a circle for 6 s. Then touch tile corners with the real point – you feel the corner, so the blurry passthrough no longer matters.</li>
-    <li><b>After a check</b>: the tile shows a <b style="color:#2ee66b">green outline</b> (where it must be), an <b style="color:#ff9f1a">orange outline</b> (where it is) and an <b>arrow at each corner</b> pointing where to move it, with the millimetres ("press" = push that corner in, "lift" = raise it). Move the corners, then check again.</li>
+    <li><b>After a check</b>: the tile shows a <b style="color:#6fdc97">green outline</b> (where it must be), an <b style="color:#ffc15e">orange outline</b> (where it is) and an <b>arrow at each corner</b> pointing where to move it, with the millimetres ("press" = push that corner in, "lift" = raise it). Move the corners, then check again.</li>
     <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
       X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
   </ol>
-  <h2>Voice control</h2>
-  <ol>
-    <li>Press <b>Enable voice</b> once (allow the microphone). First time it downloads a 41 MB speech model; after that it starts by itself.</li>
-    <li>Say <b>"Oculus"</b> – it answers <i>"Yes sir?"</i> – then a command, or say both together: <b>"Oculus, check the tile"</b>.</li>
-    <li>While aligning or checking, hold the tip on the point and say <b>"mark"</b> instead of pulling the trigger.</li>
-    <li><b>"Stop"</b> or <b>"Oculus, stop"</b>: she stops talking and goes quiet – she ignores everything you say until you say
-      <b>"Oculus"</b> again (she answers <i>"Yes sir?"</i>). Only "mark" and "finish" still work during a tile check.</li>
-    <li>Commands: check the tile · mark · align · next row · previous row · lock · unlock · show all · hide rows · labels on / off · repeat · what's next · cancel.</li>
-  </ol>
-  <h2>Talk to Claude</h2>
-  <ol>
-    <li>Put your Claude API key in once: on the laptop app (<b>Send to headset</b>) or in the box above. It stays on this headset only.</li>
-    <li>Say <b>"Oculus"</b>, wait for <i>"Yes sir?"</i>, then ask anything, or say it all in one go: <i>"Oculus, how do I align the four anchor points?"</i>, <i>"What time is it?"</i>, <i>"What's the weather today?"</i>, <i>"What's the battery?"</i>, <i>"Who won the match last night?"</i></li>
-    <li>It is a conversation: after each answer you have 15 seconds to ask a follow-up without saying "Oculus". Say <b>"stop"</b> to interrupt.</li>
-    <li>Every reply uses the one natural voice, which is made on the laptop: keep the <b>Catalan Vault AR</b> app open and connected. Without it the headset asks you to open the laptop app and shows the answer as text.</li>
-    <li>Claude can also press the buttons for you: <i>"Oculus, go to row five and show all rows."</i></li>
-    <li>Music: <i>"Oculus, play Blinding Lights on YouTube"</i> – it plays inside this page, also in AR, and gets quieter while you talk. <i>"Pause the music"</i>, <i>"volume 30"</i>, or just <b>"stop"</b>. Add <b>"on Spotify"</b> to play from your Spotify account instead: <i>"Oculus, play Heaven and Back by Chase Atlantic on Spotify"</i>, then <i>"next song"</i>, <i>"pause Spotify"</i>. <i>"Open the UPC website"</i> opens a new tab (that leaves AR).</li>
-    <li>A web page cannot control the rest of the Quest (settings, other apps, system volume).</li>
-  </ol>  <div class="muted">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
-
-  <h2>Tile checks (<span id="resCount">0</span>)</h2>
-  <div class="row">
-    <button class="ui" id="jsonBtn">Download for Rhino (JSON)</button>
-    <button class="ui" id="csvBtn">CSV</button>
-    <button class="ui" id="clearBtn">Clear all</button>
-  </div>
-  <table>
-    <thead><tr><th>Tile</th><th>Status</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th><th>Δ°</th><th>max</th><th>Fix</th></tr></thead>
-    <tbody id="results"></tbody>
-  </table>
+    <h3>Controller buttons</h3>
+    <div class="hint">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
+  </section>
+</aside>
+<div id="ytBox" class="glass" hidden></div>
+<div class="caption glass"><div id="status" role="status">Loading…</div><div hidden><a id="openLink" target="_blank" rel="noopener" style="color:inherit"></a></div></div>
+<div class="dock glass">
+  <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button>
+  <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

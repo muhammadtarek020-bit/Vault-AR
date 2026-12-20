@@ -8,7 +8,8 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
   checksJSON, checksCSV, download } from './core.js?v=6';
 import { host } from './sync.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
-import * as AN from './analysis.js?v=2';
+import * as AN from './analysis.js?v=3';
+import { icon, initRail, frameView, makeStudio, clayTiles, paintClay, CLAY } from './studio.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -31,8 +32,8 @@ $('newCode').onclick = () => {
 let link = null, lv = null;
 function linkStatus(s) {
   const p = $('linkPill');
-  const txt = { waiting: 'waiting for headset', connected: 'headset connected', reconnecting: 'reconnecting…',
-    'code-in-use': 'code already in use – another window open?', error: 'link error – retrying' }[s] || s;
+  const txt = { waiting: 'Waiting for headset', connected: 'Headset connected', reconnecting: 'Reconnecting…',
+    'code-in-use': 'Code in use – another window open?', error: 'Link error – retrying' }[s] || s;
   p.textContent = txt; p.className = 'pill ' + (s === 'connected' ? 'on' : s === 'waiting' ? 'warn' : s === 'reconnecting' ? 'warn' : 'bad');
   const tag = $('linkTag'); if (tag) { tag.textContent = s === 'connected' ? 'connected' : s === 'waiting' ? 'waiting' : s; tag.className = 'tag ' + p.className; }
   if (s !== 'connected') { hs = null; gotSettings = false; renderState(); }
@@ -102,42 +103,31 @@ const connected = () => !!link?.connected;
 
 // ---------- 3D view ----------
 const view = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(devicePixelRatio);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 view.prepend(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+const scene = new THREE.Scene(); scene.add(makeStudio(renderer));
 const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
 camera.position.set(2.6, 2.0, 2.2);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.5, -0.6); controls.update();
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4048, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 3); scene.add(sun);
-// floor grid: turquoise every 10 cm, white every 50 cm, centred under the vault
-const gridFine = new THREE.GridHelper(6, 60, 0x2ee6d6, 0x2ee6d6); gridFine.material.transparent = true; gridFine.material.opacity = 0.22;
-const grid = new THREE.GridHelper(6, 12, 0xffffff, 0xffffff); grid.material.transparent = true; grid.material.opacity = 0.45;
-for (const g of [gridFine, grid]) { g.position.set(0, 0, -0.595); g.material.depthWrite = false; scene.add(g); }
 function sprite(text, color, h = 0.07) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = color; g.font = 'bold 96px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
+  const g = c.getContext('2d'); g.fillStyle = color; g.font = '600 84px Figtree, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.scale.set(h, h, 1); return sp;
 }
 for (const [k, p] of Object.entries(data.setoutV)) {
-  const s = sprite(k, '#ff6b60'); s.position.copy(p).add(new THREE.Vector3(0, 0.06, 0)); scene.add(s);
-  const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.03, 24), new THREE.MeshBasicMaterial({ color: 0xff4b3e, side: THREE.DoubleSide }));
+  const s = sprite(k, '#ffffff'); s.position.copy(p).add(new THREE.Vector3(0, 0.06, 0)); scene.add(s);
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.03, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
   m.rotation.x = -Math.PI / 2; m.position.copy(p).setY(0.001); scene.add(m);
 }
-const footMat = new THREE.LineBasicMaterial({ color: 0xff4b3e });
+const footMat = new THREE.LineBasicMaterial({ color: 0xffffff });
 for (const [a, b] of [['A', 'B'], ['C', 'D']]) scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([data.setoutV[a], data.setoutV[b]]), footMat));
 
-const FACES = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]];
-const tileMeshes = new Map();
-for (const t of data.tiles) {
-  const p = t.c.map(toV), pos = [];
-  for (const [a, b, c, d] of FACES) pos.push(...[p[a], p[b], p[c], p[a], p[c], p[d]].flatMap(v => v.toArray()));
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6b7580, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x9aa5b1, transparent: true, opacity: 0.5 }));
-  mesh.add(edges); mesh.userData = { tile: t, edges }; scene.add(mesh); tileMeshes.set(t.name, mesh);
+const tileMeshes = clayTiles(data);
+for (const mesh of tileMeshes.values()) {
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }));
+  mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
@@ -146,31 +136,29 @@ let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
-  const mapMode = tintTiles && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
+  const mapMode = tintTiles && results.length && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
   const structural = shown === 'tna' || shown === 'load';
   for (const [name, mesh] of tileMeshes) {
-    const t = mesh.userData.tile, r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
-    if (structural) { mat.color.set(0x8a95a1); mat.opacity = 0.16; }
+    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
+    paintClay(mesh, row);
+    if (structural) mat.opacity = 0.2;
     else if (mapMode && r) {
       const c = mapMode === 'status' ? AN.STATUS_RGB[r.status] : mapMode === 'colour' ? AN.divRGB(r.devN.reduce((a, v) => a + v, 0) / r.devN.length, settings)
         : AN.heatRGB(mapMode === 'magnitude' ? AN.magnitude(r) : r.maxMM, settings);
-      mat.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 0.9;
+      mat.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
     }
-    else if (mapMode) { mat.color.set(0x4a535d); mat.opacity = 0.25; }
-    else if (r) { mat.color.set(STATUS_COLOR[r.status]); mat.opacity = 0.35; }
-    else if (t.row === row) { mat.color.set(0x3d8bfd); mat.opacity = 0.55; }
-    else if (t.row < row) { mat.color.set(0x8a95a1); mat.opacity = 0.45; }
-    else { mat.color.set(0x6b7580); mat.opacity = 0.12; }
+    else if (mapMode) mat.color.set(CLAY.plain);
+    mat.depthWrite = mesh.castShadow = !structural;
     const sel = name === selected;
-    em.color.set(sel ? 0xffffff : 0x9aa5b1); em.opacity = sel ? 1 : (mapMode || structural || t.row <= row || r ? 0.5 : 0.15);
+    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = sel || structural;
   }
   heatGroup.clear();
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
   heatGroup.visible = !structural;
-  $('legend3d').style.display = mapMode || structural ? 'none' : '';
-  const badge = $('mapBadge');
-  badge.style.display = mapMode || structural ? 'block' : 'none';
-  badge.textContent = mapMode ? AN.MAPS[mapMode].title + ' on the tiles' : structural ? 'Thrust network: lines of thrust in every strip of the vault' : '';
+  const key = (col, t) => `<i style="background:${col}"></i>${t}`;
+  $('legend3d').innerHTML = structural ? 'Yellow lines show how the weight travels through the vault to the floor'
+    : mapMode === 'status' ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
+    : mapMode ? AN.MAPS[mapMode].title + ' on the checked tiles' : key(CLAY.laid, 'Laid') + key(CLAY.row, 'Row to lay now') + key(CLAY.later, 'Still to lay');
 }
 // thrust network in 3D: the line of thrust repeated across the width + cross ties
 function drawNetwork(line, col = 0xffd60a) {
@@ -194,10 +182,6 @@ renderer.domElement.addEventListener('pointerup', e => {
   const hit = ray.intersectObjects([...tileMeshes.values()], false)[0];
   if (hit) select(hit.object.userData.tile.name);
 });
-new ResizeObserver(() => {
-  const w = view.clientWidth, h = view.clientHeight;
-  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
-}).observe(view);
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
@@ -240,30 +224,30 @@ function drawHeat(r) {
   const L = (r.nu - 1) * r.spacing, Wd = (r.nv - 1) * r.spacing;
   for (let s = 50; s < L; s += 50) { const x = x0 + w * s / L; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + h); g.stroke(); }
   for (let s = 50; s < Wd; s += 50) { const y = y0 + h * s / Wd; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke(); }
-  g.strokeStyle = '#e7ecf1'; g.lineWidth = 2; g.strokeRect(x0, y0, w, h);
+  g.strokeStyle = '#f7f4f0'; g.lineWidth = 2; g.strokeRect(x0, y0, w, h);
   // worst point
   let mk = 0; r.dev.forEach((d, k) => { if (d > r.dev[mk]) mk = k; });
   let mu = (mk % r.nu) / (r.nu - 1), mv = Math.floor(mk / r.nu) / (r.nv - 1);
   if (flipU) mu = 1 - mu; if (flipV) mv = 1 - mv;
   const wx = x0 + mu * w, wy = y0 + (1 - mv) * h;
   g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(wx, wy, 11, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#fff'; g.font = '600 20px Segoe UI'; g.textAlign = wx > x0 + w / 2 ? 'right' : 'left';
+  g.fillStyle = '#fff'; g.font = '600 20px Figtree, Segoe UI'; g.textAlign = wx > x0 + w / 2 ? 'right' : 'left';
   g.fillText(`${r.maxMM} mm`, wx + (wx > x0 + w / 2 ? -16 : 16), wy - 14);
   // corner values (signed: + = above the design surface)
-  g.font = '600 17px Segoe UI'; g.fillStyle = '#0b0e12';
+  g.font = '600 17px Figtree, Segoe UI'; g.fillStyle = '#0b0e12';
   const corner = (i, j, x, y, al) => { const k = j * r.nu + i; g.textAlign = al; g.fillText(fmt(r.devN[k]), x, y); };
   const I = u => (flipU ? 1 - u : u) * (r.nu - 1), J = v => (flipV ? 1 - v : v) * (r.nv - 1);
   corner(I(0), J(1), x0 + 6, y0 + 22, 'left'); corner(I(1), J(1), x0 + w - 6, y0 + 22, 'right');
   corner(I(0), J(0), x0 + 6, y0 + h - 8, 'left'); corner(I(1), J(0), x0 + w - 6, y0 + h - 8, 'right');
   // labels
-  g.fillStyle = '#8d99a6'; g.font = '16px Segoe UI'; g.textAlign = 'center';
+  g.fillStyle = '#d6cfc8'; g.font = '16px Figtree, Segoe UI'; g.textAlign = 'center';
   g.fillText('B–D side', x0 + w / 2, y0 - 12); g.fillText('A–C side', x0 + w / 2, y0 + h + 22);
   g.save(); g.translate(x0 - 18, y0 + h / 2); g.rotate(-Math.PI / 2); g.fillText('lower end', 0, 0); g.restore();
   g.save(); g.translate(x0 + w + 22, y0 + h / 2); g.rotate(Math.PI / 2); g.fillText('upper end', 0, 0); g.restore();
   // legend
   const ly = y0 + h + 46, lw = w, max = settings.warnMM * 2;
   for (let px = 0; px < lw; px++) { const c = heatRGB(px / lw * max, stops); g.fillStyle = `rgb(${c.join(',')})`; g.fillRect(x0 + px, ly, 1, 14); }
-  g.fillStyle = '#8d99a6'; g.font = '14px Segoe UI'; g.textAlign = 'center';
+  g.fillStyle = '#d6cfc8'; g.font = '14px Figtree, Segoe UI'; g.textAlign = 'center';
   for (const v of [0, settings.okMM, settings.warnMM, max]) g.fillText(v + ' mm', x0 + lw * v / max, ly + 32);
   g.textAlign = 'left'; g.fillText('deviation from design (numbers at corners: + above / − below the design face)', x0, ly + 52);
 }
@@ -278,7 +262,7 @@ function show(what) {
   const pane = MAP_MODES.includes(what) ? 'map' : what;
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === pane));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
-  $('viewMap').style.display = MAP_MODES.includes(what) ? '' : 'none';
+  $('viewMap').hidden = !MAP_MODES.includes(what);
   if (what === 'tna' || what === 'load') structure(); else drawNetwork(null);
   refreshAll();
 }
@@ -403,7 +387,7 @@ function structure() {
       ['Material', matName], ['Self-weight', kg(A.Wself) < 10 ? kg(A.Wself).toFixed(2) + ' kg' : kg(A.Wself).toFixed(0) + ' kg'], ['Strength used', res.crushUse != null ? (res.crushUse * 100).toFixed(res.crushUse < 0.01 ? 2 : 0) + ' %' : '–'],
     ]);
     const v = $('loadVerdict');
-    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> in ${matName.toLowerCase()} at ${STRUCT.thick} mm, so it has no spare capacity for extra load. Add layers, or choose glued joints / a stronger material in the Material card.`; }
+    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> in ${matName.toLowerCase()} at ${STRUCT.thick} mm, so it has no spare capacity for extra load. Add layers, or choose glued joints / a stronger material under Material.`; }
     else if (onFoot) { v.className = 'verdict good'; v.innerHTML = `<b>Row ${STRUCT.loadRow} sits on the foot</b> – a load there goes straight into the floor and does not bend the arch. Put the test load on a row higher up.`; }
     else if (res.safe) { v.className = 'verdict ' + (STRUCT.loadKg <= capHere / 2 ? 'good' : 'warn'); v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is carried</b> – a line of thrust still fits (yellow). It would collapse at about <b>${capHere.toFixed(1)} kg</b> there${STRUCT.loadKg > capHere / 2 ? '; that is less than a safety factor of 2 – keep loads smaller' : ''}.`; }
     else { v.className = 'verdict bad'; v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is too much</b> – ${res.crushLimited ? 'the material would crush under it' : 'no line of thrust fits any more (the red line leaves the material), so it would fold at hinges'}. Limit there: about <b>${capHere.toFixed(1)} kg</b>.`; }
@@ -415,14 +399,9 @@ $('capCanvas').onclick = e => {
   const r = $('capCanvas').getBoundingClientRect(), bw = (r.width - 50) / capCache.length, i = Math.floor((e.clientX - r.left - 40) / bw);
   if (capCache[i]) { STRUCT.loadRow = capCache[i].row; fillStruct(); localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); structure(); }
 };
-new ResizeObserver(() => { if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('aside.right'));
+new ResizeObserver(() => { if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('.panel.right'));
 
-// left strip: remember which sections are open
-const OPEN = JSON.parse(localStorage.getItem('vaultAR.desk.open') || '{}');
-document.querySelectorAll('details[data-sec]').forEach(d => {
-  if (d.dataset.sec in OPEN) d.open = OPEN[d.dataset.sec];
-  d.ontoggle = () => { OPEN[d.dataset.sec] = d.open; localStorage.setItem('vaultAR.desk.open', JSON.stringify(OPEN)); };
-});
+const rail = initRail('vaultAR.desk.section', 'link', () => frameView(camera, renderer));
 function renderDetail() {
   const r = results.find(x => x.tile === selected);
   $('detailEmpty').style.display = r ? 'none' : ''; $('detailBody').style.display = r ? '' : 'none';
@@ -440,7 +419,7 @@ function renderDetail() {
   $('dUnc').textContent = r.uncMM != null ? `±${r.uncMM} mm${r.sure === false ? ' – borderline' : ''}` : '– (older check)';
   $('dUnc').style.color = r.sure === false ? 'var(--check)' : '';
   $('dWarp').textContent = r.warpMM != null ? fmt(r.warpMM) + ' mm' : (r.nCorners === 3 ? 'only 3 corners' : '–');
-  $('dPlaced').textContent = r.placed === 'free' ? 'placed by you' : r.placed === 'quick' ? 'quick placement ⚠' : r.placed === 'marks' ? 'A·B·C·D marks' : '–';
+  $('dPlaced').textContent = r.placed === 'free' ? 'placed by you' : r.placed === 'quick' ? 'quick placement' : r.placed === 'marks' ? 'A·B·C·D marks' : '–';
   $('dUncNote').innerHTML = r.uncParts ? 'Precision is made of: ' + Object.entries(r.uncParts).map(([k, v]) => `${k} ±${v}`).join(', ') + ' mm' +
     (r.uncNotes?.length ? '. <b>' + r.uncNotes.join('; ') + '.</b>' : '.') +
     (r.sure === false ? ' The result is within the precision of a tolerance limit, so it could be either side: measure again.' : '') : '';
@@ -454,7 +433,7 @@ function renderTable() {
   const rows = results.slice().sort((a, b) => a.row - b.row || a.col - b.col);
   $('tbody').innerHTML = rows.length ? rows.map(r => `<tr data-t="${r.tile}" class="${r.tile === selected ? 'sel' : ''}"><td>${r.tile}</td>` +
     `<td><span class="badge ${r.status}">${r.status}</span>${r.sure === false ? ' ?' : ''}</td><td>${r.maxMM}${r.uncMM != null ? ' ±' + r.uncMM : ''}</td><td>${fmt(r.dAngle)}</td><td>${fmt(r.dx, 0)}</td><td>${fmt(r.dy, 0)}</td><td>${fmt(r.dz, 0)}</td>` +
-    `<td><button class="x" data-del="${r.id}" title="delete">✕</button></td></tr>`).join('')
+    `<td><button class="x" data-del="${r.id}" title="Delete" aria-label="Delete check">${icon('x')}</button></td></tr>`).join('')
     : '<tr><td colspan="8" class="empty">No tile checks yet.</td></tr>';
 }
 $('tbody').onclick = e => {
@@ -466,8 +445,8 @@ function renderState() {
   { const el = document.getElementById('spotifyInfo'); if (el) el.textContent = 'Headset: ' + (!hs ? 'not connected' : hs.spotify || 'old page – reload it'); }
   const on = connected() && hs;
   document.querySelectorAll('button.r').forEach(b => { b.disabled = !on; });
-  $('xrPill').textContent = 'headset: ' + (on ? (hs.inXR ? 'in AR' : 'page open') : '–'); $('xrPill').className = 'pill ' + (on && hs.inXR ? 'on' : '');
-  $('lockPill').textContent = 'placement: ' + (on ? (hs.locked ? 'LOCKED' : hs.aligned ? 'aligned, unlocked' : 'not aligned') : '–');
+  $('xrPill').textContent = 'Headset ' + (on ? (hs.inXR ? 'in AR' : 'page open') : '–'); $('xrPill').className = 'pill ' + (on && hs.inXR ? 'on' : '');
+  $('lockPill').textContent = 'Placement ' + (on ? (hs.locked ? 'locked' : hs.aligned ? 'aligned, unlocked' : 'not aligned') : '–');
   $('lockPill').className = 'pill ' + (on ? (hs.locked ? 'on' : hs.aligned ? 'warn' : 'bad') : '');
   $('sXR').textContent = on ? (hs.inXR ? 'yes' : 'no – press Enter AR on the Quest') : '–';
   $('sAligned').textContent = on ? (hs.aligned ? (hs.locked ? 'yes, locked' : 'yes') : 'no') : '–';

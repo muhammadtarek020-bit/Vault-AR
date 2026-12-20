@@ -88,7 +88,7 @@ export function drawMap(cv, geo, mode, results, s, selected) {
   for (const T of geo.tiles) {
     const P = T.poly.map(([sv, yv]) => [X(sv), Y(yv)]), r = byTile[T.t.name];
     hits.push({ name: T.t.name, P });
-    if (!r) quad(P, '#2b333c');
+    if (!r) quad(P, '#6b635c');
     else if (mode === 'status') quad(P, rgb(STATUS_RGB[r.status]));
     else if (mode === 'magnitude') quad(P, rgb(heatRGB(magnitude(r), s)));
     else {                                         // heat / colour: every cloud cell
@@ -103,7 +103,7 @@ export function drawMap(cv, geo, mode, results, s, selected) {
     g.beginPath(); P.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath();
     g.strokeStyle = T.t.name === selected ? '#ffffff' : 'rgba(10,12,15,.9)'; g.lineWidth = T.t.name === selected ? 2.5 : 1; g.stroke();
     const cx = P.reduce((a, p) => a + p[0], 0) / 4, cy = P.reduce((a, p) => a + p[1], 0) / 4, tw = Math.abs(P[1][0] - P[0][0]) || Math.abs(P[2][0] - P[1][0]);
-    if (r && mode === 'status' && tw > 16) { g.fillStyle = '#0b0e12'; g.font = '600 10px Segoe UI'; g.textAlign = 'center'; g.fillText(Math.round(r.maxMM), cx, cy + 3.5); }
+    if (r && mode === 'status' && tw > 16) { g.fillStyle = '#0b0e12'; g.font = '600 10px Figtree, Segoe UI'; g.textAlign = 'center'; g.fillText(Math.round(r.maxMM), cx, cy + 3.5); }
     if (r && mode === 'magnitude') {               // arrow: in-surface displacement, exaggerated
       const ds = r.dx * T.tan[0] + r.dz * T.tan[1], ex = 1.6;     // px per mm
       const ax = ds * ex, ay = -r.dy * ex, L = Math.hypot(ax, ay);
@@ -114,21 +114,21 @@ export function drawMap(cv, geo, mode, results, s, selected) {
     }
   }
   // axes
-  g.fillStyle = '#8d99a6'; g.font = '11.5px Segoe UI'; g.textAlign = 'center';
+  g.fillStyle = '#d6cfc8'; g.font = '11.5px Figtree, Segoe UI'; g.textAlign = 'center';
   g.fillText('B–D side', mx + mapW / 2, top - 9); g.fillText('A–C side', mx + mapW / 2, top + mapH + 15);
   g.save(); g.translate(mx - 10, top + mapH / 2); g.rotate(-Math.PI / 2); g.fillText('A–B foot', 0, 0); g.restore();
   g.save(); g.translate(mx + mapW + 12, top + mapH / 2); g.rotate(Math.PI / 2); g.fillText('C–D foot', 0, 0); g.restore();
   // legend
   const ly = top + mapH + 32, lw = mapW;
   if (mode === 'status') {
-    let x = mx; for (const [k2, c] of [['OK', STATUS_RGB.OK], ['CHECK', STATUS_RGB.CHECK], ['FIX', STATUS_RGB.FIX], ['not checked', [43, 51, 60]]]) {
-      g.fillStyle = rgb(c); g.fillRect(x, ly, 12, 12); g.fillStyle = '#c9d1da'; g.textAlign = 'left'; g.fillText(k2, x + 16, ly + 10.5); x += g.measureText(k2).width + 36;
+    let x = mx; for (const [k2, c] of [['OK', STATUS_RGB.OK], ['CHECK', STATUS_RGB.CHECK], ['FIX', STATUS_RGB.FIX], ['not checked', [107, 99, 92]]]) {
+      g.fillStyle = rgb(c); g.fillRect(x, ly, 12, 12); g.fillStyle = '#f7f4f0'; g.textAlign = 'left'; g.fillText(k2, x + 16, ly + 10.5); x += g.measureText(k2).width + 36;
     }
-    g.fillStyle = '#8d99a6'; g.fillText('number on a tile = its worst point (mm)', mx, ly + 30);
+    g.fillStyle = '#d6cfc8'; g.fillText('number on a tile = its worst point (mm)', mx, ly + 30);
   } else {
     const max = s.warnMM * 2, div = mode === 'colour';
     for (let px = 0; px < lw; px++) { const v = div ? -max + 2 * max * px / lw : max * px / lw; g.fillStyle = rgb(div ? divRGB(v, s) : heatRGB(v, s)); g.fillRect(mx + px, ly, 1, 12); }
-    g.fillStyle = '#8d99a6'; g.textAlign = 'center';
+    g.fillStyle = '#d6cfc8'; g.textAlign = 'center';
     const ticks = div ? [-max, -s.warnMM, 0, s.warnMM, max] : [0, s.okMM, s.warnMM, max];
     for (const v of ticks) g.fillText((div && v > 0 ? '+' : '') + v + ' mm', mx + lw * (div ? (v + max) / (2 * max) : v / max), ly + 26);
     g.textAlign = 'left';
@@ -305,25 +305,25 @@ export function drawSection(cv, A, res, opts = {}) {
   const X = x => ox + (x - x0) * k, Y = z => h - 24 - z * k;
   const F = Math.max(1, Math.round(16 / (A.t * k)));            // thickness drawn F times thicker so the line inside it can be seen
   // floor
-  g.strokeStyle = '#3a444f'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, Y(0)); g.lineTo(w - 10, Y(0)); g.stroke();
+  g.strokeStyle = '#8f8880'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, Y(0)); g.lineTo(w - 10, Y(0)); g.stroke();
   // section (extrados / intrados of the analysed thickness)
   const off = s => A.c.map((p, i) => [p[0] + s * F * A.h * A.Nn[i][0], p[1] + s * F * A.h * A.Nn[i][1]]);
   const ext = off(1), int = off(-1);
   g.beginPath(); ext.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); int.slice().reverse().forEach(p => g.lineTo(X(p[0]), Y(p[1]))); g.closePath();
-  g.fillStyle = 'rgba(141,153,166,.35)'; g.fill(); g.strokeStyle = '#8d99a6'; g.lineWidth = 1; g.stroke();
+  g.fillStyle = 'rgba(141,153,166,.35)'; g.fill(); g.strokeStyle = '#d6cfc8'; g.lineWidth = 1; g.stroke();
   // loads (every 8th segment) as arrows
   g.strokeStyle = g.fillStyle = 'rgba(125,180,255,.55)'; g.lineWidth = 1;
   A.loads.forEach((l, i) => { if (i % 8) return; const x = X(l.x), y = Y(l.z) - 26; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 18); g.stroke(); g.beginPath(); g.moveTo(x, y + 20); g.lineTo(x - 3, y + 14); g.lineTo(x + 3, y + 14); g.fill(); });
-  if (opts.point) { const p = A.c[opts.point.k], x = X(p[0]), y = Y(p[1]); g.strokeStyle = g.fillStyle = '#ffb020'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x, y - 48); g.lineTo(x, y - 8); g.stroke(); g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x - 6, y - 14); g.lineTo(x + 6, y - 14); g.fill(); g.font = '600 11.5px Segoe UI'; g.textAlign = 'center'; const tw = g.measureText(opts.point.label).width; g.fillStyle = 'rgba(15,18,22,.9)'; g.fillRect(x - tw / 2 - 4, y - 67, tw + 8, 17); g.fillStyle = '#ffb020'; g.fillText(opts.point.label, x, y - 54); }
+  if (opts.point) { const p = A.c[opts.point.k], x = X(p[0]), y = Y(p[1]); g.strokeStyle = g.fillStyle = '#ffb020'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x, y - 48); g.lineTo(x, y - 8); g.stroke(); g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x - 6, y - 14); g.lineTo(x + 6, y - 14); g.fill(); g.font = '600 11.5px Figtree, Segoe UI'; g.textAlign = 'center'; const tw = g.measureText(opts.point.label).width; g.fillStyle = 'rgba(15,18,22,.9)'; g.fillRect(x - tw / 2 - 4, y - 67, tw + 8, 17); g.fillStyle = '#ffb020'; g.fillText(opts.point.label, x, y - 54); }
   const line = (L, col, wd, dash = []) => { if (!L) return; g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = wd; const P2 = A.c.map((c, i) => [c[0] + F * L.ecc[i] * A.Nn[i][0], c[1] + F * L.ecc[i] * A.Nn[i][1]]); g.beginPath(); P2.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); g.setLineDash([]); };
   if (opts.showRange !== false) { line(res.minH, '#2ee66b', 1.4, [5, 4]); line(res.maxH, '#ff6b60', 1.4, [5, 4]); }
   line(res.best || res.crit, res.best ? '#ffd60a' : '#ff4b3e', 2.4);
   // legend
-  g.font = '11.5px Segoe UI'; g.textAlign = 'left'; let lx = 10;
-  const leg = (col, txt, dash) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, 14); g.lineTo(lx + 18, 14); g.stroke(); g.setLineDash([]); g.fillStyle = '#c9d1da'; g.fillText(txt, lx + 22, 18); lx += 30 + g.measureText(txt).width; };
+  g.font = '11.5px Figtree, Segoe UI'; g.textAlign = 'left'; let lx = 10;
+  const leg = (col, txt, dash) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, 14); g.lineTo(lx + 18, 14); g.stroke(); g.setLineDash([]); g.fillStyle = '#f7f4f0'; g.fillText(txt, lx + 22, 18); lx += 30 + g.measureText(txt).width; };
   if (res.best) { leg('#ffd60a', 'line of thrust'); if (opts.showRange !== false) { leg('#2ee66b', 'min thrust', [5, 4]); leg('#ff6b60', 'max thrust', [5, 4]); } }
   else if (res.crit) leg('#ff4b3e', `best line – needs ${res.tMinMM.toFixed(1)} mm`);
-  if (F > 1) { g.fillStyle = '#8d99a6'; g.textAlign = 'right'; g.fillText(`thickness and line offsets drawn ×${F}`, w - 10, h - 6); }
+  if (F > 1) { g.fillStyle = '#d6cfc8'; g.textAlign = 'right'; g.fillText(`thickness and line offsets drawn ×${F}`, w - 10, h - 6); }
   return { X, Y };
 }
 export function drawForce(cv, A, res) {
@@ -341,24 +341,24 @@ export function drawForce(cv, A, res) {
   g.strokeStyle = '#7db4ff'; g.lineWidth = 3; g.beginPath(); g.moveTo(lx, Yv(top)); g.lineTo(lx, Yv(bot)); g.stroke();
   g.strokeStyle = '#2ee66b'; g.lineWidth = 2; g.beginPath(); g.moveTo(px, py); g.lineTo(lx, py); g.stroke();
   g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 3.5, 0, 7); g.fill();
-  g.font = '11.5px Segoe UI'; g.fillStyle = '#c9d1da'; g.textAlign = 'center';
+  g.font = '11.5px Figtree, Segoe UI'; g.fillStyle = '#f7f4f0'; g.textAlign = 'center';
   g.textAlign = 'right'; g.fillText(`pole · H = ${(L.H / 1000).toFixed(2)} kN/m`, px - 8, py + 4);
   g.textAlign = 'left'; g.fillText('weight ' + (P.Wall / 1000).toFixed(2) + ' kN/m', lx + 8, Yv((top + bot) / 2));
-  g.fillStyle = '#8d99a6'; g.fillText('force diagram (per 1 m strip): rays = forces in the arch', 10, h - 8);
+  g.fillStyle = '#d6cfc8'; g.fillText('force diagram (per 1 m strip): rays = forces in the arch', 10, h - 8);
 }
 export function drawCapacity(cv, caps, sel, unit = 'kg') {
   const { g, w, h } = fitCanvas(cv, 210); g.clearRect(0, 0, w, h);
   if (!caps.length) return;
   const real = caps.filter(c => !c.foot), max = Math.max(...real.map(c => c.kg), 1), bw = (w - 50) / caps.length, low = Math.min(...real.map(q => q.kg));
-  g.font = '10.5px Segoe UI'; g.textAlign = 'center';
+  g.font = '10.5px Figtree, Segoe UI'; g.textAlign = 'center';
   caps.forEach((c, i) => {
     const x = 40 + i * bw;
-    if (c.foot) { g.fillStyle = '#5b6773'; g.fillText('foot', x + bw / 2, h - 34); g.fillStyle = '#8d99a6'; g.fillText(c.row, x + bw / 2, h - 14); return; }
+    if (c.foot) { g.fillStyle = '#8f8880'; g.fillText('foot', x + bw / 2, h - 34); g.fillStyle = '#d6cfc8'; g.fillText(c.row, x + bw / 2, h - 14); return; }
     const bh = (h - 56) * c.kg / max, y = h - 28 - bh;
-    g.fillStyle = c.row === sel ? '#3d8bfd' : c.kg === low ? '#ff6b60' : '#5b6773';
+    g.fillStyle = c.row === sel ? '#ffffff' : c.kg === low ? '#ff6b60' : '#8f8880';
     g.fillRect(x + 3, y, bw - 6, bh);
-    g.fillStyle = '#c9d1da'; g.fillText(c.kg >= 100 ? Math.round(c.kg) : c.kg.toFixed(1), x + bw / 2, y - 4);
-    g.fillStyle = '#8d99a6'; g.fillText(c.row, x + bw / 2, h - 14);
+    g.fillStyle = '#f7f4f0'; g.fillText(c.kg >= 100 ? Math.round(c.kg) : c.kg.toFixed(1), x + bw / 2, y - 4);
+    g.fillStyle = '#d6cfc8'; g.fillText(c.row, x + bw / 2, h - 14);
   });
-  g.textAlign = 'left'; g.fillStyle = '#8d99a6'; g.fillText(`row where the load is put  ·  bars = largest load (${unit})`, 40, h - 1);
+  g.textAlign = 'left'; g.fillStyle = '#d6cfc8'; g.fillText(`row where the load is put  ·  bars = largest load (${unit})`, 40, h - 1);
 }
