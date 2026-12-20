@@ -10,7 +10,7 @@ import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=5';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=9';
-import { makeCollapse } from './collapse.js?v=1';
+import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
@@ -152,7 +152,7 @@ function colorTiles() {
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
   heatGroup.visible = !structural;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
-  $('legend3d').innerHTML = structural ? film ? 'The vault folds at its 4 weakest lines' : 'The lines show how the weight travels to the floor. Click the vault to move the load'
+  $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : 'The lines show how the weight travels to the floor. Click the vault to move the load'
     : mapMode ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
     : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
@@ -246,7 +246,7 @@ function show(what) {
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === what));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
   $('viewMap').hidden = what !== 'accuracy';
-  if (what === 'strength') { renderLoads(); structure(); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); }
+  if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); }
   refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
@@ -410,24 +410,39 @@ function structure() {
 $('strMore').ontoggle = () => { if (shown === 'strength') structure(); };
 $('capCanvas').onclick = e => { const r = $('capCanvas').getBoundingClientRect(), row = Math.floor((e.clientX - r.left - 8) / ((r.width - 16) / data.rows)) + 1; if (row >= 1 && row <= data.rows) changeLoad(touched, { row }); };
 
-// ---------- the failure film ----------
-function playFilm() {
-  const { A, on, lim } = ST; if (!lim?.hinges.length) return;
-  const heavy = on.map(l => ({ ...l, kg: l.kg * lim.factor })), mech = AN.mechanism(A, lim.hinges, on); networkGroup.clear(); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
+// ---------- the failure film: calculated first (collapse.js), then played ----------
+let engine = null, run = 0;
+const physics = () => engine ??= import('https://unpkg.com/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs').then(async m => { const R = m.World ? m : m.default; await R.init(); return R; }).catch(e => { engine = null; throw e; });
+function filmBar(f) {
+  $('filmTime').max = f.end; $('filmTime').value = f.t; $('filmTime').setAttribute('aria-valuetext', f.t.toFixed(2) + ' seconds'); $('filmNote').textContent = `${f.t.toFixed(2)} s · ${f.phase}`;
+  const word = f.playing ? 'Pause' : 'Play'; if ($('filmPlay').textContent !== word) $('filmPlay').textContent = word;
+  document.querySelectorAll('[data-speed]').forEach(b => { const now = +b.dataset.speed === f.speed; if (b.getAttribute('aria-pressed') !== String(now)) { b.classList.toggle('primary', now); b.setAttribute('aria-pressed', now); } });
+}
+async function playFilm() {
+  const { A, on, lim } = ST; if (!lim?.hinges.length) return; const mine = ++run, btn = $('failBtn'); btn.disabled = true; btn.textContent = 'Calculating…';
+  const over = ASSUMED.over, heavy = on.map(l => ({ ...l, kg: l.kg * lim.factor })), pls = on.map(l => ({ ...l, kg: l.kg * lim.factor * over, W: l.W * lim.factor * over })), mech = AN.mechanism(A, lim.hinges, pls);
+  networkGroup.clear(); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
   loadGroup.remove(...loadGroup.children.filter(o => o.isSprite)); const red = AN.rgb(AN.RESULT.bad);
   AN.drawSection($('secCanvas'), A, lim.line, { loads: heavy, hinges: lim.hinges, color: red }); AN.drawUse($('useCanvas'), lim.line, lim.hinges, red); $('useTitle').textContent = 'Thrust at the moment it fails';
   const along = ({ x, y }) => { let best = [Infinity, 0]; for (let i = 0; i < A.N; i++) { const a = A.c[i], b = A.c[i + 1], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (y - a[1]) * uz) / (ux * ux + uz * uz))), d = Math.hypot(a[0] + t * ux - x, a[1] + t * uz - y); if (d < best[0]) best = [d, i + t]; } return best[1]; };
-  const blocks = [...tileMeshes.values()].map(m => { const { c, n, tile } = m.userData; return { mesh: m, c, flat: Math.atan2(n.y, n.x), k: along(c), half: [tile.len_mm / 2000, 0.07], t: geo.thick }; });
-  for (const m of loadGroup.children) if (m.isMesh) blocks.push({ mesh: m, c: m.userData.c, flat: Math.PI / 2, k: m.userData.k, half: [m.userData.s / 2, geo.width / 2], t: m.userData.s });
-  film = makeCollapse(blocks, mech, hingeGroup.children, calm); studio.collapse(film); colorTiles();
-  studio.fly([1.15, 1.0, 3.1], [0, 0.5, -0.6], 1400);
-  $('failBtn').textContent = 'Build it again'; $('strVerdict').className = 'verdict bad';
-  $('strVerdict').innerHTML = `<b>${on.length === 1 ? `Row ${on[0].row} fails at ${kgText(heavy[0].kg)}.` : `It fails when the loads reach ${kgText(heavy.reduce((a, l) => a + l.kg, 0))} in total.`}</b> The vault opens at 4 hinges and folds. The hinges are calculated; the fall is an illustration in slow motion.`;
+  const tm = [...tileMeshes.values()], tiles = tm.map(m => { const { c, tile } = m.userData; return { pts: tile.c.map(p => toV(p).toArray()), c: c.toArray(), k: along(c), col: tile.col, len: tile.len_mm / 1000 }; });
+  const bm = loadGroup.children.slice(), bars = bm.map((m, i) => ({ c: m.userData.c.toArray(), s: m.userData.s, width: geo.width, k: m.userData.k, kg: pls[i].kg }));
+  try {
+    const R = await physics(); if (mine !== run) return;
+    const sim = await simulate(R, { A, hinges: lim.hinges, pls, mech, tiles, bars }, () => new Promise(r => setTimeout(() => r(mine === run), 0))); if (mine !== run) return;
+    film = makePlayer(sim, [...tm, ...bm], hingeGroup.children, calm, filmBar); studio.collapse(film); colorTiles(); $('film').hidden = false; filmBar(film);
+    studio.fly([1.15, 1.0, 3.1], [0, 0.5, -0.6], 1400); btn.disabled = false; btn.textContent = 'Build it again'; $('strVerdict').className = 'verdict bad';
+    $('strVerdict').innerHTML = `<b>${on.length === 1 ? `Row ${on[0].row} fails at ${kgText(heavy[0].kg)}.` : `It fails when the loads reach ${kgText(heavy.reduce((a, l) => a + l.kg, 0))} in total.`}</b> It folds at 4 hinges for ${sim.letGo.toFixed(1)} s, then comes apart. Everything lies still after ${sim.end.toFixed(1)} s.`;
+  } catch (e) { if (mine !== run) return; console.error(e); btn.disabled = false; stopFilm(); structure(); toast('The collapse could not be calculated. It needs the internet the first time.'); }
 }
 function stopFilm() {
-  if (!film) return; film = null; studio.collapse(null); wipe(loadGroup); wipe(hingeGroup); $('failBtn').textContent = 'Show how it fails'; colorTiles();
+  run++; $('failBtn').disabled = false; $('failBtn').textContent = 'Show how it fails'; $('film').hidden = true;
+  if (!film) return; film = null; studio.collapse(null); wipe(loadGroup); wipe(hingeGroup); colorTiles();
 }
 $('failBtn').onclick = () => { if (film) { stopFilm(); structure(); } else playFilm(); };
+$('filmPlay').onclick = () => film?.playing ? film.pause() : film?.play();
+$('filmTime').oninput = e => film?.seek(+e.target.value);
+document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => film?.play(+b.dataset.speed));
 let panelW = 0;                                                   // only a new width needs a new drawing
 new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else structure(); }).observe(document.querySelector('.panel.right'));
 

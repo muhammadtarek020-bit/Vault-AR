@@ -229,6 +229,11 @@
         <div class="hint" style="margin:0">Click the vault to put a load there, then change its weight. Each load is a bar across the full width of a row.</div>
         <div id="loads"></div>
         <div class="btns"><button id="addLoad">Add a load</button><button class="primary" id="failBtn">Show how it fails</button></div>
+        <div id="film" hidden>
+          <div class="btns"><button id="filmPlay" style="width:80px">Pause</button><button data-speed="1">Real speed</button><button data-speed="0.25">4× slower</button></div>
+          <input type="range" id="filmTime" style="width:100%;margin-top:8px" min="0" max="1" step="0.005" aria-label="Moment of the collapse">
+          <div class="hint" id="filmNote" style="margin:0"></div>
+        </div>
         <div class="verdict" id="strVerdict" aria-live="polite"></div>
         <canvas class="map" id="secCanvas" style="cursor:default" aria-label="The arch from the side with the line of thrust"></canvas>
         <h3 id="useTitle">Thrust</h3>
@@ -243,6 +248,7 @@
           <p>The vault is a barrel, so the same arch repeats across its 1.19 m width. The arch is checked with limit analysis: it stands as long as a line of thrust in balance with its weight and the loads fits inside the tiles, every joint is pressed together, and the tile is not crushed (force up to half of strength × thickness). The line is found exactly, with a linear programme, at 81 joints along the arch.</p>
           <p>In the drawing, touching the edge means the limit. With mortar or glue the joints can hold a little bending, so the real line may then pass slightly outside the tiles, as in the 3D view.</p>
           <p><b>Shape safety</b> is the real thickness divided by the thinnest thickness that would still stand with dry joints. It is so high because the design follows the ideal arch almost perfectly. A built vault is never that exact, so the thinnest thickness is a theoretical number and not one to build.</p>
+          <p><b>The collapse</b> is calculated in real time and real sizes. The load is 1 % above the limit. First the three pieces turn on the four hinges under their own weight. When a hinge would have to pull, it lets go. Then every tile and load falls as a solid body with its own size and weight, and the pieces crack at the joints where an impact bends them more than the mortar can hold. Friction is taken as 0.6. The tiles themselves do not break, and in a real collapse the final position of each tile would differ a little every time.</p>
           <p><b>Not included:</b> tiles sliding, feet that move, mistakes in laying, and a load on one spot only. A heavy object on one spot would need a 3D model.</p>
         </details>
       </div>
@@ -258,6 +264,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=38"></script>
+<script type="module" src="control.js?v=39"></script>
 </body>
 </html>
