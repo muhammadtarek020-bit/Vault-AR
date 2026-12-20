@@ -16,8 +16,7 @@ import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=4';
-import { sfx } from './sfx.js?v=2';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=4';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=5';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -691,7 +690,7 @@ function arrowTo(fromR, toR, color) {
 }
 let fixTile = null;                                          // the tile whose arrows are shown (its heat map is hidden meanwhile)
 function drawFix(r) {
-  sfx(r.status === 'OK' ? 'good' : 'bad'); clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
+  clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
   const t = data.byName[r.tile]; if (!t) return;
   const info = tileInfo(t), M = new THREE.Matrix4().fromArray(r.M);
   const design = info.c.slice(0, 4).map(p => p.clone()), now = design.map(p => p.clone().applyMatrix4(M));
@@ -993,7 +992,7 @@ const controllers = [0, 1].map(i => {
   });
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
-    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); sfx('tap'); menuAction(menuRects[hover].id); return; }
+    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); menuAction(menuRects[hover].id); return; }
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
@@ -1281,7 +1280,7 @@ renderer.setAnimationLoop((t, frame) => {
 });
 
 studio.material(ST.material, false); applyRows(); drawHeat(); renderTable(); msg(S.msg);
-camera.position.set(3.5, 0.9, 1.3); studio.fly([2.6, 2.0, 2.2], [0, 0.5, -0.6], 7500); studio.intro();      // opening: the vault is scanned in the dark, then the light comes up
+studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vault is scanned in the dark and the light comes up
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });

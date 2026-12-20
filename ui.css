@@ -36,8 +36,21 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 .credit { left: 376px; right: auto; transform: none; }                 /* beside the logo, clear of the longest status */
 
 /* opening: the page waits in the dark while the vault is scanned, then fades in */
-.intro body { background: #0b0908; }
-.intro .glass, .intro .credit { opacity: 0; pointer-events: none; }
+.intro body { background: #000; }
+.intro .glass, .intro .credit { visibility: hidden; }
+.opening { position: fixed; inset: 0; z-index: 20; color: #fff; transition: opacity .8s var(--ease); } .opening.gone { opacity: 0; pointer-events: none; }
+.start { position: absolute; left: 0; right: 0; bottom: calc(100% - var(--base, 80%) + 40px); text-align: center; transition: opacity .7s var(--ease), transform .9s var(--ease); }
+.start h1 { font-size: clamp(32px, 4.6vh + 8px, 56px); line-height: 1.1; letter-spacing: -.035em; } .start p { margin: 12px 0 32px; font-size: 17px; line-height: 24px; color: var(--soft); }
+.start button { min-height: 52px; padding: 0 40px; border-radius: 26px; font-size: 16px; }
+.start > * { animation: say 1.4s 2.4s var(--ease) backwards; } .start > :nth-child(2) { animation-delay: 2.8s; } .start > :nth-child(3) { animation-delay: 3.3s; }
+.go .start { opacity: 0; transform: translateY(-12px); pointer-events: none; }
+.film { position: absolute; left: 7vw; top: 50%; width: 32vw; transform: translateY(-50%); opacity: 0; transition: opacity .9s .5s; } .go .film { opacity: 1; }
+.say { min-height: 3.45em; margin: 0; display: flex; flex-wrap: wrap; align-content: flex-end; gap: 0 .26em; font-size: clamp(28px, 3.3vw, 54px); line-height: 1.15; font-weight: 500; letter-spacing: -.035em; text-shadow: 0 2px 24px rgba(20, 12, 8, .45); }
+.say span { animation: say 1s var(--ease) backwards; }
+@keyframes say { from { opacity: 0; transform: translateY(.35em); filter: blur(8px); } }
+.scanbar { height: 1px; margin: 32px 0 16px; background: rgba(255, 255, 255, .2); } .scanbar i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; }
+.film dl { display: flex; gap: 32px; margin: 0; } .film dt { font-size: 13px; color: var(--soft); } .film dd { margin: 0; min-width: 7ch; font: 400 15px/24px var(--mono); }
+.skip { position: absolute; right: var(--edge); bottom: var(--edge); background: none; color: var(--soft); animation: say 1.4s 3.6s var(--ease) backwards; }
 @keyframes appear { from { opacity: 0; } }
 .lit .glass, .lit .credit { animation: appear 1.4s var(--ease) backwards; }
 
@@ -135,6 +148,7 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
   .rail { top: auto; bottom: var(--edge); transform: none; width: calc(100% - 24px); display: flex; overflow-x: auto; } .rail button { flex: 1 0 52px; }
   .panel.left, .panel.right { top: 136px; left: var(--edge); right: var(--edge); width: auto; max-height: calc(100% - 308px); z-index: 4; }
   .rail, .dock { overflow-y: hidden; scrollbar-width: none; } .rail::after, .dock::after { display: none; }
+  .start { bottom: auto; top: calc(var(--base, 60%) + 72px); } .film { left: 24px; right: 24px; width: auto; top: 9%; transform: none; } .say { min-height: 2.3em; } .scanbar { margin-top: 20px; } .film dl { gap: 20px; }
   .dock { bottom: 96px; max-width: calc(100% - 24px); overflow-x: auto; justify-content: flex-start; } .caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

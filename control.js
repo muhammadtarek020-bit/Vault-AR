@@ -9,8 +9,7 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
 import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=4';
-import { sfx } from './sfx.js?v=2';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=4';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=5';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -52,7 +51,7 @@ try {
       if (m.type === 'tts') lv?.request(m);
       if (m.type === 'ttsCancel') lv?.cancel();
       if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
-      if (m.type === 'check') { sfx(m.result.status === 'OK' ? 'good' : 'bad'); toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
+      if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
 } catch (e) { linkStatus('error'); }
@@ -511,5 +510,5 @@ let toastT = null;
 function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
 
 fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
-camera.position.set(3.5, 0.9, 1.3); studio.fly(...VIEWS.home, 7500); studio.intro();      // opening: the vault is scanned in the dark, then the light comes up
+studio.intro(...VIEWS.home);      // start page, then the vault is scanned in the dark and the light comes up
 window.__desk = { studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

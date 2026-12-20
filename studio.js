@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toV } from './core.js?v=6';
 import { calm } from './fx.js?v=2';
-import { sfx } from './sfx.js?v=2';
+import { makeOpening } from './opening.js?v=1';
 
 // line icons (Lucide style, 24 × 24); also drawn in the headset menu with Path2D
 export const ICONS = {
@@ -58,7 +58,7 @@ export function initRail(store, first, onLayout) {
   return { open, right };
 }
 // keep the vault centred and fully visible in the free space between the panels (glides there, see update)
-const F = { mid: 0, zoom: 0, toMid: 0, toZoom: 1, dirty: true };
+const F = { mid: 0, zoom: 0, toMid: 0, toZoom: 1, dirty: true, stage: '', soft: false };   // stage: the opening has the whole screen
 export function frameView(camera, renderer) {
   if (renderer.xr.isPresenting) return;
   const w = innerWidth, h = innerHeight, visible = q => { const e = document.querySelector(q); return e && !e.classList.contains('shut') ? e : null; };
@@ -69,6 +69,7 @@ export function frameView(camera, renderer) {
     if (R) b = R.offsetLeft;
   }
   F.toMid = (a + b) / 2; F.toZoom = Math.min(0.84, (b - a) / (h * 1.18));
+  if (F.stage) { F.toMid = F.stage === 'film' && w > 760 ? w * 0.65 : w / 2; F.toZoom = Math.min(0.84, w / (h * (F.stage === 'film' && w > 760 ? 1.64 : 1.5))); }
   if (!F.zoom || calm) { F.mid = F.toMid; F.zoom = F.toZoom; }
   F.dirty = true;
   renderer.setSize(w, h); camera.aspect = w / h; U.uAspect.value = w / h;
@@ -76,7 +77,7 @@ export function frameView(camera, renderer) {
 
 // ---------- shaders ----------
 const ICE = new THREE.Color('#9fdcff');
-const U = { uTime: { value: 0 }, uScan: { value: calm ? 2 : -0.12 }, uHolo: { value: calm ? 0 : 1 }, uPulse: { value: 99 }, uMouse: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uLight: { value: 1 }, uIce: { value: ICE } };
+const U = { uTime: { value: 0 }, uScan: { value: calm ? 2 : -0.12 }, uHolo: { value: calm ? 0 : 1 }, uPulse: { value: 99 }, uMouse: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uLight: { value: 1 }, uDrift: { value: 0 }, uShow: { value: 1 }, uIce: { value: ICE } };
 
 // living background: slow drifting light on plaster, with soft slanted light as from a workshop window
 const BACKDROP = {
@@ -114,17 +115,28 @@ const FLOOR = {
 // rows not laid yet are a faint outline; the tile you point at or choose lights up
 function tileShader(own) {
   return s => {
-    Object.assign(s.uniforms, { uTime: U.uTime, uScan: U.uScan, uHolo: U.uHolo, uIce: U.uIce, uLight: U.uLight }, own);
-    s.vertexShader = 'attribute vec2 rim; varying vec2 vR; varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP = position; vR = rim;');
-    s.fragmentShader = 'varying vec3 vP; varying vec2 vR; uniform float uTime, uScan, uHolo, uLight, uHot, uIn, uSel, uMap; uniform vec3 uIce;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    Object.assign(s.uniforms, { uTime: U.uTime, uScan: U.uScan, uHolo: U.uHolo, uIce: U.uIce, uLight: U.uLight, uDrift: U.uDrift, uShow: U.uShow }, own);
+    s.vertexShader = 'attribute vec2 rim; varying vec2 vR; varying vec3 vP; uniform float uDrift, uTime; uniform vec3 uSeed, uMid;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vP = position; vR = rim;
+      if (uDrift > 0.0) {                                                              // opening: the tiles float in the dark, then find their place, the A–B foot first
+        float d = clamp(uDrift * 1.5 - 0.5 * (1.0 - atan(max(uMid.y, 0.0), -uMid.x) / 3.14159265), 0.0, 1.0); d = d * d * (3.0 - 2.0 * d);
+        vec3 ax = normalize(uSeed - 0.5 + 1e-3), q = position - uMid; float a = d * (uSeed.x * 5.0 + sin(uTime * 0.15 + uSeed.y * 6.3) * 0.5);
+        q = q * cos(a) + cross(ax, q) * sin(a) + ax * dot(ax, q) * (1.0 - cos(a));
+        transformed = uMid + q + d * (vec3(normalize(uMid.xy + 1e-4) * (0.3 + uSeed.x * 1.5), -0.3 - uSeed.z * 2.4) + 0.07 * sin(uTime * 0.3 + uSeed * 6.3));
+      }`);
+    s.fragmentShader = 'varying vec3 vP; varying vec2 vR; uniform float uTime, uScan, uHolo, uLight, uShow, uHot, uIn, uSel, uMap; uniform vec3 uIce;\n float grain(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
       float along = atan(max(vP.y, 0.0), -vP.x) / PI, ahead = along - uScan;         // 0 = A–B foot, 0.5 = crown, 1 = C–D foot
       vec2 e = min(vR, 1.0 - vR) * vec2(2.0, 1.0); float rim = 1.0 - smoothstep(0.0, 0.07, min(e.x, e.y));
-      if (uHolo > 0.5 && ahead > 0.0) { if (rim < 0.25) discard; gl_FragColor = vec4(uIce * 1.3, rim * (0.22 + 0.78 * exp(-ahead * 5.0))); }
+      float thin = min(e.x, e.y), hair = 1.0 - smoothstep(0.012, 0.016 + fwidth(thin) * 1.5, thin);
+      if (uHolo > 0.5 && ahead > 0.0) { if (hair < 0.1) discard; gl_FragColor = vec4(uIce * 1.2, hair * uShow * (0.2 + 0.6 * exp(-ahead * 9.0))); }
+      else if (uHolo > 0.5 && grain(floor(vP * 420.0)) > smoothstep(0.02, 0.17, -ahead)) discard;       // the surface condenses out of the measured points
       float run = fract(-vP.z * 0.7 - uTime * 0.22);
       gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * uHot * uLight * pow(smoothstep(0.0, 0.5, run) * smoothstep(1.0, 0.5, run), 4.0) * 0.35;
       float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, uIce * (0.35 + 1.1 * lum), uSel * 0.6 * (1.0 - uMap)) * (1.0 + uSel * 0.25) + uIce * rim * uSel * 0.8;
-      gl_FragColor.rgb += uIce * (exp(-abs(ahead) * 46.0) * 1.8 + exp(-abs(ahead) * 10.0) * 0.5 * (1.0 - uLight));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.80, 0.92, 1.0) * dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)) * 1.25, 1.0 - uLight);   // scan data has no colour yet, the clay comes with the light
+      float spark = 0.55 + 0.9 * grain(floor(vec3(vP.xy * 700.0, vP.z * 700.0 + floor(uTime * 24.0))));                       // laser light is grainy
+      gl_FragColor.rgb += uIce * (exp(-abs(ahead) * 260.0) * 2.6 * spark + exp(-abs(ahead) * 34.0) * 0.5 + exp(-abs(ahead) * 9.0) * 0.22 * (1.0 - uLight));
       float there = smoothstep(0.0, 0.35, uIn);
       if (there < 0.999) { float ghost = uIn > 0.0 ? 0.0 : rim * 0.2; if (gl_FragColor.a * there + ghost < 0.03) discard; gl_FragColor = vec4(mix(vec3(1.0, 0.97, 0.93), gl_FragColor.rgb, there), max(gl_FragColor.a * there, ghost)); }`);
   };
@@ -139,7 +151,7 @@ export const rowGlow = color => new THREE.ShaderMaterial({
 
 // ---------- studio ----------
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, clamp01 = t => Math.max(0, Math.min(1, t));
-const SCAN = 3, INTRO = 6.5, ROW_TIME = 1.35;                                           // seconds: one scan · the opening · one row of the build film
+const SCAN = 3, GATHER = 2.4, INTRO = 10.5, ROW_TIME = 1.35;                                      // seconds: one scan · tiles gather after Begin · the opening scan · one row of the build film
 export function makeStudio(renderer, camera, controls) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   controls.enableDamping = true; controls.dampingFactor = 0.045;
@@ -156,8 +168,8 @@ export function makeStudio(renderer, camera, controls) {
 
   const st = { group, tiles: [], dims: null, selected: null, solid: true, building: false, demo: null, onRow: () => { } };
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(9, 9), page = document.documentElement, playBtn = document.getElementById('rowPlay');
-  let last = 0, frame = 0, slow = 16, light = null, scanT = -1, scanLen = SCAN, intro = false, rush = 1, rose = false, flight = null, hover = null, look = false, down = null, overT = 0, reveal = 0;
-  let shownRow = null, demoT = 0, mat = 'tile', layT = 0;
+  let last = 0, frame = 0, slow = 16, light = null, scanT = -1, scanLen = SCAN, intro = false, rush = 1, stage = '', startT = 0, filmT = 0, drew = 0, film = null, flight = null, hover = null, look = false, down = null, overT = 0, reveal = 0;
+  let shownRow = null, demoT = 0, mat = 'tile';
   const el = renderer.domElement, aim = () => { ray.setFromCamera(mouse, camera); return ray.intersectObjects(st.tiles, false)[0]?.object || null; };
   const place = e => mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
   addEventListener('pointermove', e => { place(e); if (!e.buttons) look = e.target === el; }, { passive: true });
@@ -166,16 +178,19 @@ export function makeStudio(renderer, camera, controls) {
   el.addEventListener('pointerup', e => {                                              // a click, not a drag: choose the tile under it
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     place(e); look = true; const t = aim(), name = t?.userData.goal ? t.userData.tile.name : null;
-    if (name || st.selected) { if (name) sfx('pick'); st.pick(name === st.selected ? null : name); }
+    if (name || st.selected) { st.pick(name === st.selected ? null : name); }
   });
   controls.addEventListener('start', () => { flight = null; });
   st.pick = name => { st.selected = name; };
   st.scan = () => { if (!calm && scanT < 0) { scanT = 0; scanLen = SCAN; U.uPulse.value = 0; } };   // a line of light passes over the vault
-  // opening: darkness, only the scan line glows; the room lights up as it finishes. A click or a key hurries it.
-  st.intro = () => {
-    if (calm) { page.classList.remove('intro'); return; }
-    intro = true; rose = false; scanT = 0; scanLen = INTRO; U.uLight.value = 0; U.uPulse.value = 99;
-    const hurry = () => { if (intro) rush = 5; }; addEventListener('pointerdown', hurry, { once: true }); addEventListener('keydown', hurry, { once: true });
+  // opening: start page in the dark (a line draws the arch), Begin: the tiles gather, the laser scans the vault, then the room lights up
+  st.intro = (pos, target) => {
+    if (calm) { page.classList.remove('intro'); st.fly(pos, target); return; }
+    clearTimeout(window.introWait); intro = true; stage = F.stage = 'start'; F.zoom = 0; F.soft = true; frameView(camera, renderer);
+    el.style.opacity = 0; U.uLight.value = U.uShow.value = 0; U.uDrift.value = 1; U.uPulse.value = 99;
+    camera.position.set(0, 0.62, 2.6); controls.target.set(0, 0.56, 0);
+    const begin = () => { if (stage !== 'start') return; stage = F.stage = 'film'; frameView(camera, renderer); film.film(); st.fly(pos, target, 15000); };
+    film = makeOpening(st.dims.parent, st.tiles, U, { onBegin: begin, onSkip: () => { begin(); rush = 40; } });
   };
   st.fly = (pos, target, ms = 1500) => { const p = new THREE.Vector3(...pos), g = new THREE.Vector3(...target); if (calm) { camera.position.copy(p); controls.target.copy(g); } else flight = { p0: camera.position.clone(), g0: controls.target.clone(), p, g, t: 0, ms }; };
   // colours for a row, and which tiles are there: after a row change you see the vault as built so far
@@ -204,28 +219,38 @@ export function makeStudio(renderer, camera, controls) {
     if (!group.visible) return;                                                       // in AR only the clock runs
     const k = 1 - Math.exp(-dt * 6), step = Math.min(0.12, gap / 1000 || 0.016); let moving = frame % 30 === 0;   // shadows are redrawn when something moves, and now and then in any case
     if (flight) {
-      flight.t += step * 1000; const f = ease(Math.min(1, flight.t / flight.ms));
+      flight.t += step * 1000 * rush; const f = ease(Math.min(1, flight.t / flight.ms));
       camera.position.lerpVectors(flight.p0, flight.p, f); controls.target.lerpVectors(flight.g0, flight.g, f); if (flight.t >= flight.ms) flight = null;
     }
     controls.update();
     if (F.dirty) {
-      F.mid += (F.toMid - F.mid) * k; F.zoom += (F.toZoom - F.zoom) * k;
-      if (Math.abs(F.toMid - F.mid) < 0.3 && Math.abs(F.toZoom - F.zoom) < 0.001) { F.mid = F.toMid; F.zoom = F.toZoom; F.dirty = false; }
+      const kf = F.soft ? 1 - Math.exp(-dt * 1.6 * rush) : k; F.mid += (F.toMid - F.mid) * kf; F.zoom += (F.toZoom - F.zoom) * kf;
+      if (Math.abs(F.toMid - F.mid) < 0.3 && Math.abs(F.toZoom - F.zoom) < 0.001) { F.mid = F.toMid; F.zoom = F.toZoom; F.dirty = false; if (!stage) F.soft = false; }
       page.style.setProperty('--mid', F.mid.toFixed(1) + 'px');
       camera.zoom = F.zoom; camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - F.mid, innerHeight * 0.035, innerWidth, innerHeight);
+    }
+    if (stage) {
+      startT += step; el.style.opacity = clamp01(startT / 1.2);
+      if (stage === 'start') {
+        film.draw(drew = ease(clamp01((startT - 0.5) / 2.8))); U.uShow.value = 0.45 * clamp01((startT - 2.4) / 2.5);
+        c.set(0, 0, 0).project(camera); page.style.setProperty('--base', ((1 - c.y) / 2 * innerHeight).toFixed(1) + 'px');   // the words stand inside the arch
+      } else {
+        filmT += step * rush; const g = clamp01(filmT / GATHER); U.uDrift.value = 1 - g; U.uShow.value += (1 - U.uShow.value) * k * 0.3; film.draw(drew * (1 - ease(g)));   // the line runs back to the A–B foot, where the scan starts
+        if (g === 1 && scanT < 0) { scanT = 0; scanLen = INTRO; }
+      }
     }
     // the scan: light travels from the A–B foot over the crown to the C–D foot
     if (scanT >= 0) {
       scanT += step * rush; const f = scanT / scanLen; moving = true;
       U.uScan.value = -0.12 + 1.3 * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, f))); if (!intro) U.uPulse.value = scanT * 1.5;
       if (intro) {
-        const l = clamp01((f - 0.62) / 0.6); U.uLight.value = l * l * (3 - 2 * l);
-        if (!rose && scanT > 1.2) { rose = true; sfx('scan'); }
-        if (f > 0.72 && page.classList.contains('intro')) { page.classList.replace('intro', 'lit'); sfx('lit'); }
+        const l = clamp01((f - 0.78) / 0.44); U.uLight.value = l * l * (3 - 2 * l);
+        if (f > 1.1 && F.stage) { F.stage = ''; frameView(camera, renderer); film.leave(); page.classList.replace('intro', 'lit'); }
       }
       if (f >= 1) U.uHolo.value = 0;
-      if (f > (intro ? 1.22 : 1)) { if (intro) st.tiles.forEach(m => dress(m, mat)); scanT = -1; intro = false; rush = 1; U.uScan.value = 2; U.uLight.value = 1; }
-    }
+      if (f > (intro ? 1.22 : 1)) { if (intro) st.tiles.forEach(m => dress(m, mat)); scanT = -1; intro = false; rush = 1; U.uScan.value = 2; U.uLight.value = 1; if (stage) { stage = ''; setTimeout(film.end, 900); } }
+      else if (stage) film.update(filmT, f, renderer.getPixelRatio() * innerHeight / 860);
+    } else if (stage === 'film') film.update(filmT, 0, 1);
     const L = U.uLight.value, line = clamp01(U.uScan.value);
     sun.intensity = 3 * L; sky.intensity = 1.5 * (0.05 + 0.95 * L);
     beam.intensity = scanT >= 0 ? (0.25 + 0.75 * (1 - L)) * 2.2 * Math.min(1, scanT * 2) : 0; beam.position.set(-Math.cos(Math.PI * line) * 1.35, 0.1 + Math.sin(Math.PI * line) * 1.45, -0.6);
@@ -239,7 +264,7 @@ export function makeStudio(renderer, camera, controls) {
     if (!look) hover = null; else if (!down && frame % 3 === 0) { hover = aim(); el.style.cursor = hover?.userData.goal ? 'pointer' : ''; }
     // dimensions: drawn while you point at the vault, gone a moment after you leave it
     overT = hover ? 0.35 : overT - dt;
-    reveal += ((overT > 0 && !U.uHolo.value ? 1 : 0) - reveal) * (calm ? 1 : 1 - Math.exp(-dt * 5)); st.dims?.userData.reveal(reveal);
+    reveal += ((stage ? stage === 'start' && startT > 3 : overT > 0 && !U.uHolo.value) - reveal) * (calm ? 1 : 1 - Math.exp(-dt * 5)); st.dims?.userData.reveal(reveal, stage ? 1 : 3);
     // the build film
     if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= st.tiles.at(-1).userData.tile.row) st.whole(); else { st.demo++; st.onRow(); } }
     for (const t of st.tiles) {
@@ -253,7 +278,6 @@ export function makeStudio(renderer, camera, controls) {
       else if (s.redo) { s.p = calm ? 1 : Math.max(0, s.p - dt * 3); if (s.p === 0 || calm) { s.redo = false; s.wait = s.tile.col * 0.11; } }
       else if (s.p !== s.goal) {
         s.p = calm ? s.goal : s.goal ? Math.min(1, s.p + dt / 0.95) : Math.max(0, s.p - dt / 0.6);
-        if (old < 0.72 && s.p >= 0.72 && now - layT > 60) { layT = now; sfx('lay'); }
       }
       if (old !== s.p || Math.abs(s.v) > 1e-4 || Math.abs(up - s.lift) > 1e-4 || t.position.lengthSq() > 0) {
         const a = s.p ? Math.pow(1 - s.p, 3) : 0; moving = true;                                 // falls in from above, turning flat as it lands
@@ -337,7 +361,7 @@ export function clayTiles(data) {
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('rim', new THREE.Float32BufferAttribute(rim, 2)); geo.computeVertexNormals();
-    const own = { uHot: { value: 0 }, uIn: { value: 1 }, uSel: { value: 0 }, uMap: { value: 0 } }, c = avg(p);
+    const own = { uHot: { value: 0 }, uIn: { value: 1 }, uSel: { value: 0 }, uMap: { value: 0 } }, c = avg(p); own.uSeed = { value: new THREE.Vector3(Math.random(), Math.random(), Math.random()) }; own.uMid = { value: c };
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, transparent: true, color: MATS.tile.later });
     mat.onBeforeCompile = tileShader(own); mat.customProgramCacheKey = () => 'tile';
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true;
@@ -363,6 +387,6 @@ export function dimensions(data) {
   dim(V(a.x, 0.003, 0.26), V(c.x, 0.003, 0.26), z, mm(a, c), V((a.x + c.x) / 2, 0.02, 0.4));
   dim(V(c.x + 0.26, 0.003, c.z), V(d.x + 0.26, 0.003, d.z), x, mm(c, d), V(c.x + 0.48, 0.05, (c.z + d.z) / 2));
   dim(V(0, 0.003, 0), V(0, top, 0), x, Math.round(top * 1000) + ' mm', V(0.28, top * 0.42, 0));
-  g.userData.reveal = r => parts.forEach(([l, t, y]) => { l.visible = t.visible = r > 0.004; l.scale.setScalar(Math.max(0.001, r)); l.material.opacity = 0.6 * r; const f = clamp01(r * 2 - 1); t.material.opacity = 0.95 * f; t.position.y = y - 0.04 * (1 - f); });
+  g.userData.reveal = (R, n = 3) => parts.forEach(([l, t, y], i) => { const r = i < n ? R : 0; l.visible = t.visible = r > 0.004; l.scale.setScalar(Math.max(0.001, r)); l.material.opacity = 0.6 * r; const f = clamp01(r * 2 - 1); t.material.opacity = 0.95 * f; t.position.y = y - 0.04 * (1 - f); });
   g.userData.reveal(0); return g;
 }
