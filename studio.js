@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toV } from './core.js?v=6';
 import { calm } from './fx.js?v=3';
-import { makeOpening } from './opening.js?v=3';
+import { makeOpening } from './opening.js?v=4';
 
 // line icons (Lucide style, 24 × 24); also drawn in the headset menu with Path2D
 export const ICONS = {
@@ -85,15 +85,19 @@ const BACKDROP = {
   fragmentShader: `varying vec2 vUv; uniform float uTime, uAspect, uLight; uniform vec2 uMouse;
     float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    float motes(vec2 p, float size, float speed) {                                                     // dust that drifts through the light
+      p = p * size + vec2(uTime * speed, -uTime * speed * 0.6) + uMouse * size * 0.03; vec2 i = floor(p), f = fract(p) - 0.5; float k = h(i), a = uTime * (0.2 + k * 0.4) + k * 40.0;
+      f -= 0.3 * vec2(sin(a), cos(a * 0.8)); return step(0.6, k) * smoothstep(0.035 + 0.03 * k, 0.0, length(f)) * (0.5 + 0.5 * sin(a * 1.7)); }
     float fbm(vec2 p) { return 0.5 * n(p) + 0.3 * n(p * 2.03 + 7.0) + 0.2 * n(p * 4.1 + 3.0); }
     void main() {
-      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0); float t = uTime * 0.06;
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0); float t = uTime * 0.085;
       float m = fbm(p * 1.1 + vec2(fbm(p * 0.9 + t), fbm(p * 0.9 - t + 9.0)) * 1.1 + vec2(t, -t * 0.6));
-      vec2 c = p - vec2(0.0, 0.12) - uMouse * 0.12; float pool = exp(-dot(c, c) * 2.0);
-      float s = fract((p.x * 0.8 + p.y * 0.55 + (m - 0.5) * 0.3) * 1.3 + uTime * 0.012);
+      vec2 c = p - vec2(0.0, 0.12) - uMouse * 0.2 - 0.07 * vec2(sin(uTime * 0.11), cos(uTime * 0.083)); float pool = exp(-dot(c, c) * 2.0);
+      float s = fract((p.x * 0.8 + p.y * 0.55 + (m - 0.5) * 0.3) * 1.3 + uTime * 0.02);
       float shaft = smoothstep(0.1, 0.35, s) * smoothstep(0.75, 0.5, s);
-      vec3 col = mix(vec3(0.165, 0.150, 0.140), vec3(0.60, 0.555, 0.51), pool * 0.9);
-      col += vec3(1.0, 0.95, 0.9) * (m - 0.47) * 0.22 * (0.35 + pool) + vec3(0.11, 0.085, 0.055) * shaft * pool;
+      vec3 col = mix(vec3(0.135, 0.098, 0.074), vec3(0.545, 0.430, 0.335), pool * 0.9);
+      col += vec3(1.0, 0.86, 0.70) * (m - 0.47) * 0.34 * (0.35 + pool) + vec3(0.15, 0.105, 0.06) * shaft * pool;
+      col += vec3(1.0, 0.84, 0.62) * (motes(p, 9.0, 0.10) * 0.16 + motes(p + 3.7, 16.0, 0.14) * 0.10) * (0.25 + pool);
       col += (h(vUv * 917.0 + fract(uTime)) - 0.5) * 0.012;
       gl_FragColor = vec4(col * mix(0.07, 1.0, uLight), 1.0);
     }` };
@@ -116,20 +120,30 @@ const FLOOR = {
 function tileShader(own) {
   return s => {
     Object.assign(s.uniforms, { uTime: U.uTime, uScan: U.uScan, uHolo: U.uHolo, uIce: U.uIce, uLight: U.uLight, uDrift: U.uDrift, uShow: U.uShow }, own);
-    s.vertexShader = 'attribute vec2 rim; varying vec2 vR; varying vec3 vP; uniform float uDrift, uTime, uFree, uSpin; uniform vec3 uSeed, uMid, uPush;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vP = position; vR = rim;
+    s.vertexShader = 'attribute vec2 rim; varying vec2 vR; varying vec3 vP; varying float vFree; uniform float uDrift, uTime, uFree, uSpin; uniform vec3 uSeed, uMid, uPush, uOut;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vP = position; vR = rim; vFree = 0.0;
       if (uDrift > 0.0) {                                                              // opening: the tiles glide out of the arch, float in the dark, then find their place, the A–B foot first
         float d = clamp(uDrift * 1.5 - 0.5 * (1.0 - atan(max(uMid.y, 0.0), -uMid.x) / 3.14159265), 0.0, 1.0); d = d * d * (3.0 - 2.0 * d) * uFree;
         vec3 ax = normalize(uSeed - 0.5 + 1e-3), q = position - uMid; float a = d * (uSeed.x * 7.0 + uSpin + sin(uTime * 0.15 + uSeed.y * 6.3) * 0.5);
+        vFree = clamp(d, 0.0, 1.0); q += uOut * dot(q, uOut) * vFree * 1.2;              // a little thicker in the air, so you see that it is a solid tile
         q = q * cos(a) + cross(ax, q) * sin(a) + ax * dot(ax, q) * (1.0 - cos(a));
         transformed = uMid + q + d * (vec3(normalize(uMid.xy + 1e-4) * (0.3 + uSeed.x * 1.5), -0.3 - uSeed.z * 2.4) + uPush + 0.07 * sin(uTime * 0.3 + uSeed * 6.3));
       }`);
-    s.fragmentShader = 'varying vec3 vP; varying vec2 vR; uniform float uTime, uScan, uHolo, uLight, uShow, uHot, uIn, uSel, uMap, uSeen, uNear; uniform vec3 uIce;\n float grain(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    s.fragmentShader = 'varying vec3 vP; varying vec2 vR; varying float vFree; uniform float uKnown, uTime, uScan, uHolo, uLight, uShow, uHot, uIn, uSel, uMap, uSeen, uNear; uniform vec3 uIce;\n float grain(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
       float along = atan(max(vP.y, 0.0), -vP.x) / PI, ahead = along - uScan;         // 0 = A–B foot, 0.5 = crown, 1 = C–D foot
       vec2 e = min(vR, 1.0 - vR) * vec2(2.0, 1.0); float rim = 1.0 - smoothstep(0.0, 0.07, min(e.x, e.y));
       float thin = min(e.x, e.y), hair = 1.0 - smoothstep(0.012, 0.016 + fwidth(thin) * 1.5, thin);
-      if (uHolo > 0.5 && ahead > 0.0) { if (hair * uSeen < 0.02 || hair < 0.1) discard; gl_FragColor = vec4(mix(uIce * 1.2, vec3(1.0), uNear * 0.5), hair * uShow * uSeen * (0.2 + 0.6 * exp(-ahead * 9.0) + uNear * 1.5)); }
-      else if (uHolo > 0.5 && grain(floor(vP * 420.0)) > smoothstep(0.02, 0.17, -ahead)) discard;       // the surface condenses out of the measured points
+      float dots = grain(floor(vP * 420.0)); bool early = uHolo > 0.5 && dots < uKnown;                 // tiles you point at are measured before the laser gets there
+      if (uHolo > 0.5 && ahead > 0.0 && !early) {
+        float solid = smoothstep(0.1, 0.7, vFree) * uSeen, wire = hair * uShow * uSeen * (0.2 + 0.6 * exp(-ahead * 9.0) + uNear * 1.5);
+        if (solid < 0.02 && (wire < 0.004 || hair < 0.1)) discard;
+        vec3 N = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));                                // fired clay in a dark room: one soft light from above, a cool edge
+        float key = max(dot(N, normalize(vec3(-0.45, 0.8, 0.45))), 0.0), back = pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0);
+        vec3 clay = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.6) * (0.035 + 0.5 * key * key + uNear * 0.22) + uIce * back * 0.05;
+        clay *= exp(-max(vViewPosition.z - 1.6, 0.0) * 0.42);
+        gl_FragColor = vec4(mix(clay, mix(uIce * 1.2, vec3(1.0), uNear * 0.5), clamp(wire * mix(1.0, 0.75, solid) / max(solid, wire + 1e-4), 0.0, 1.0)), max(solid, wire));
+      }
+      else if (uHolo > 0.5 && !early && grain(floor(vP * 420.0)) > smoothstep(0.02, 0.17, -ahead)) discard;       // the surface condenses out of the measured points
       float run = fract(-vP.z * 0.7 - uTime * 0.22);
       gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * uHot * uLight * pow(smoothstep(0.0, 0.5, run) * smoothstep(1.0, 0.5, run), 4.0) * 0.35;
       float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
@@ -137,6 +151,7 @@ function tileShader(own) {
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.80, 0.92, 1.0) * dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)) * 1.25, 1.0 - uLight);   // scan data has no colour yet, the clay comes with the light
       float spark = 0.55 + 0.9 * grain(floor(vec3(vP.xy * 700.0, vP.z * 700.0 + floor(uTime * 24.0))));                       // laser light is grainy
       gl_FragColor.rgb += uIce * (exp(-abs(ahead) * 260.0) * 2.6 * spark + exp(-abs(ahead) * 34.0) * 0.5 + exp(-abs(ahead) * 9.0) * 0.22 * (1.0 - uLight));
+      if (early) gl_FragColor.rgb += uIce * ((0.05 + 0.1 * lum) * (1.0 - uLight) * step(0.0, ahead) + uKnown * (1.0 - uKnown) * 2.4 * step(0.7, dots / max(uKnown, 0.01)));
       float there = smoothstep(0.0, 0.35, uIn);
       if (there < 0.999) { float ghost = uIn > 0.0 ? 0.0 : rim * 0.2; if (gl_FragColor.a * there + ghost < 0.03) discard; gl_FragColor = vec4(mix(vec3(1.0, 0.97, 0.93), gl_FragColor.rgb, there), max(gl_FragColor.a * there, ghost)); }`);
   };
@@ -232,6 +247,19 @@ export function makeStudio(renderer, camera, controls) {
       s.uNear.value += (n - s.uNear.value) * (1 - Math.exp(-step * 5));
     }
   };
+  // the scan: the view leans with the cursor, and the tile you point at is measured at once and stays measured
+  const sway = new THREE.Vector2(), arm = new THREE.Spherical(), off = new THREE.Vector3(); let byYou = 0;
+  const lean = (step, f) => {
+    const on = stage === 'film' && Math.abs(mouse.x) <= 1 && Math.abs(mouse.y) <= 1; sway.lerp(at.set(on ? mouse.x : 0, on ? mouse.y : 0, 0), 1 - Math.exp(-step * 2.2));
+    const w = 1 - clamp01((f - 0.75) / 0.25); if (stage !== 'film' || !w) return;
+    arm.setFromVector3(off.copy(camera.position).sub(controls.target)); arm.theta -= sway.x * 0.2 * w; arm.phi = Math.min(1.54, Math.max(0.3, arm.phi + sway.y * 0.1 * w)); camera.position.setFromSpherical(arm).add(controls.target);
+  };
+  const measure = (step, f) => {
+    const t = f > 0 && f < 0.85 && Math.abs(mouse.x) <= 1 && Math.abs(mouse.y) <= 1 ? aim() : null;
+    if (t && !t.userData.known) { t.userData.known = true; byYou++; }
+    for (const m of st.tiles) if (m.userData.known) m.userData.uKnown.value = Math.min(1, m.userData.uKnown.value + step * 2.2);
+    return t;
+  };
   const q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), c = new THREE.Vector3();
   st.update = now => {
     const gap = now - last, dt = Math.min(0.05, gap / 1000 || 0.016); last = now; frame++;
@@ -243,7 +271,7 @@ export function makeStudio(renderer, camera, controls) {
     const k = 1 - Math.exp(-dt * 6), step = Math.min(0.12, gap / 1000 || 0.016); let moving = frame % 30 === 0;   // shadows are redrawn when something moves, and now and then in any case
     if (flight) {
       flight.t += step * 1000 * rush; const f = ease(Math.min(1, flight.t / flight.ms));
-      camera.position.lerpVectors(flight.p0, flight.p, f); controls.target.lerpVectors(flight.g0, flight.g, f); if (flight.t >= flight.ms) flight = null;
+      camera.position.lerpVectors(flight.p0, flight.p, f); controls.target.lerpVectors(flight.g0, flight.g, f); lean(step, f); if (flight.t >= flight.ms) flight = null;
     }
     controls.update();
     if (F.dirty) {
@@ -274,8 +302,8 @@ export function makeStudio(renderer, camera, controls) {
       }
       if (f >= 1) U.uHolo.value = 0;
       if (f > (intro ? 1.22 : 1)) { if (intro) st.tiles.forEach(m => dress(m, mat)); scanT = -1; intro = false; rush = 1; U.uScan.value = 2; U.uLight.value = 1; if (stage) { stage = ''; setTimeout(film.end, 900); dispatchEvent(new Event('opening-over')); } }
-      else if (stage) film.update(filmT, f, renderer.getPixelRatio() * innerHeight / 860);
-    } else if (stage === 'film') film.update(filmT, 0, 1);
+      else if (stage) film.update(filmT, f, renderer.getPixelRatio() * innerHeight / 860, step, measure(step, f), byYou, camera);
+    } else if (stage === 'film') film.update(filmT, 0, 1, step, null, 0, camera);
     const L = U.uLight.value, line = clamp01(U.uScan.value);
     sun.intensity = 3 * L; sky.intensity = 1.5 * (0.05 + 0.95 * L);
     beam.intensity = scanT >= 0 ? (0.25 + 0.75 * (1 - L)) * 2.2 * Math.min(1, scanT * 2) : 0; beam.position.set(-Math.cos(Math.PI * line) * 1.35, 0.1 + Math.sin(Math.PI * line) * 1.45, -0.6);
@@ -386,7 +414,7 @@ export function clayTiles(data) {
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('rim', new THREE.Float32BufferAttribute(rim, 2)); geo.computeVertexNormals();
-    const own = { uHot: { value: 0 }, uIn: { value: 1 }, uSel: { value: 0 }, uMap: { value: 0 }, uFree: { value: 1 }, uSeen: { value: 1 }, uSpin: { value: 0 }, uNear: { value: 0 }, uPush: { value: new THREE.Vector3() } }, c = avg(p); own.uSeed = { value: new THREE.Vector3(Math.random(), Math.random(), Math.random()) }; own.uMid = { value: c };
+    const own = { uHot: { value: 0 }, uIn: { value: 1 }, uSel: { value: 0 }, uMap: { value: 0 }, uFree: { value: 1 }, uSeen: { value: 1 }, uSpin: { value: 0 }, uNear: { value: 0 }, uKnown: { value: 0 }, uPush: { value: new THREE.Vector3() } }, c = avg(p); own.uSeed = { value: new THREE.Vector3(Math.random(), Math.random(), Math.random()) }; own.uMid = { value: c }; own.uOut = { value: avg(p.slice(0, 4)).sub(avg(p.slice(4, 8))).normalize() };
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, transparent: true, color: MATS.tile.later });
     mat.onBeforeCompile = tileShader(own); mat.customProgramCacheKey = () => 'tile';
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true;

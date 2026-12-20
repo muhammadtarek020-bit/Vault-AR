@@ -1,7 +1,7 @@
 /* Catalan Vault AR – shared look of the laptop and Quest pages: smoked glass over a plaster studio */
 :root {
   --text: #f7f4f0; --soft: #d6cfc8; --mute: #b3aaa1;
-  --glass: rgba(38, 34, 31, .66); --well: rgba(0, 0, 0, .24); --fill: rgba(255, 255, 255, .1); --fill2: rgba(255, 255, 255, .18);
+  --glass: rgba(40, 31, 25, .66); --well: rgba(0, 0, 0, .24); --fill: rgba(255, 255, 255, .1); --fill2: rgba(255, 255, 255, .18);
   --line: rgba(255, 255, 255, .14); --solid: #f7f4f0; --ink: #231f1c;
   --ok: #6fdc97; --check: #ffc15e; --fix: #ff8a7a;
   --spring: cubic-bezier(.22, 1, .36, 1);
@@ -12,7 +12,7 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { color: var(--text); font: 400 14px/22px Geist, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
-  background: radial-gradient(ellipse 75% 70% at 50% 42%, #a39a91 0%, #7d756d 45%, #4d4742 100%) fixed; }
+  background: radial-gradient(ellipse 75% 70% at 50% 42%, #8b6e56 0%, #5e4937 45%, #2b2019 100%) fixed; }
 b { font-weight: 500; }
 h1, h2, h3 { margin: 0; font-weight: 600; }
 h1, h2, h3 { font-weight: 500; }
@@ -41,10 +41,12 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 .opening { position: fixed; inset: 0; z-index: 20; color: #fff; transition: opacity .8s var(--ease); } .opening.gone { opacity: 0; pointer-events: none; }
 .start { position: absolute; left: 0; right: 0; bottom: calc(100% - var(--base, 80%) + 40px); text-align: center; transition: opacity .7s var(--ease), transform .9s var(--ease); }
 .start h1 { font-size: clamp(32px, 4.6vh + 8px, 56px); line-height: 1.1; letter-spacing: -.035em; } .start p { margin: 12px 0 0; font-size: 17px; line-height: 24px; color: var(--soft); }
+.start .motto { margin-top: 14px; font-size: clamp(22px, 2.6vh + 6px, 34px); line-height: 1.25; font-weight: 500; letter-spacing: -.025em; color: #fff; }
+.motto span { display: inline-block; } .motto span + span { color: #9fdcff; text-shadow: 0 0 28px rgba(159, 220, 255, .45); } .burst .motto span + span { animation: say 1.4s 3.1s var(--ease) backwards; }      /* the craft first, then the light of the headset */
 .start .by { width: max-content; margin: 16px auto 28px; padding: 14px 20px 0; font-size: 15px; color: #fff; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .7), transparent) top / 100% 1px no-repeat; }
 .start button { min-height: 52px; padding: 0 40px; border-radius: 26px; font-size: 16px; }
 .opening:not(.burst) .start { visibility: hidden; }                    /* nothing but the vault until its tiles fly */
-.burst .start > * { animation: say 1.2s 2.3s var(--ease) backwards; } .burst .start > :nth-child(3) { animation-delay: 2.55s; } .burst .start > :nth-child(4) { animation-delay: 2.8s; } .burst .start > :nth-child(5) { animation-delay: 3.05s; }
+.burst .start > * { animation: say 1.2s 2.3s var(--ease) backwards; } .burst .start > :nth-child(3) { animation-delay: 2.55s; } .burst .start > :nth-child(4) { animation-delay: 3.5s; } .burst .start > :nth-child(5) { animation-delay: 3.75s; }
 .mark { display: block; width: auto; height: clamp(64px, 11vh, 120px); margin: 0 auto 24px; fill: #fff; }
 .mark .lay { fill: none; stroke: #fff; stroke-width: 14; stroke-dasharray: 1; } .mark .set { stroke: #fff; stroke-width: 2.6; }
 .burst .start > .mark { animation: mark 2.9s cubic-bezier(.6, 0, .15, 1) backwards; } .burst .lay { animation: lay 1.5s .1s cubic-bezier(.5, 0, .2, 1) backwards; } .burst #mkB .lay { animation-delay: .3s; } .burst .set { animation: set .9s 1.5s cubic-bezier(.5, 0, .2, 1) backwards; }
@@ -57,6 +59,11 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 @keyframes say { from { opacity: 0; transform: translateY(.35em); filter: blur(8px); } }
 .scanbar { height: 1px; margin: 32px 0 16px; background: rgba(255, 255, 255, .2); } .scanbar i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; }
 .film dl { display: flex; gap: 32px; margin: 0; } .film dt { font-size: 13px; color: var(--soft); } .film dd { margin: 0; min-width: 7ch; font: 400 15px/24px var(--mono); }
+.you { margin: 24px 0 0; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--soft); }
+.probe { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .25s; } .probe.on { opacity: 1; }      /* what the laser reads at the tile you point at */
+.probe::before { content: ''; position: absolute; left: 0; bottom: 0; width: 40px; height: 1px; background: rgba(255, 255, 255, .8); transform-origin: 0 100%; transform: rotate(-45deg); }
+.probe b, .probe span { position: absolute; left: 36px; white-space: nowrap; text-shadow: 0 1px 10px #000, 0 0 3px #000; } .probe b { bottom: 40px; font-size: 14px; line-height: 20px; } .probe span { bottom: 22px; font: 400 12px/18px var(--mono); color: var(--soft); }
+.probe.flip::before { left: -40px; transform-origin: 100% 100%; transform: rotate(45deg); } .probe.flip b, .probe.flip span { left: auto; right: 36px; }
 .skip { position: absolute; right: var(--edge); bottom: var(--edge); background: none; color: var(--soft); animation: say 1.4s 3.6s var(--ease) backwards; }
 @keyframes appear { from { opacity: 0; visibility: hidden; } }
 .lit .glass, .lit .credit { animation: appear 1.4s var(--ease) backwards; }     /* one after another: each pane of glass costs a moment to draw */

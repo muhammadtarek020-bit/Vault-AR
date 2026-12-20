@@ -12,11 +12,11 @@ function softboxes(renderer) {
 }
 
 const LINES = [                                                                        // seconds after Begin · text
-  [0.6, 'For centuries, the hand knew the curve.'],
-  [3.7, 'Tile by tile, clay learned to stand.'],
-  [6.6, 'Now light draws the line,'],
-  [8.8, 'and the hand follows.'],
-  [11.2, 'From construction to augmented reality.'],
+  [0.6, 'Before the drawing, there was the hand.'],
+  [3.7, 'Before the arch, a single tile.'],
+  [6.6, 'Now light guides them both.'],
+  [8.8, 'One tile at a time.'],
+  [11.2, 'Every millimetre compared.'],
 ];
 // the logo: an M of two vaults. Both are laid tile by tile, then the tiles of the left one grow together until it is solid: the design becomes the real vault
 const MARK = `<svg class="mark" viewBox="0 0 80 68" role="img" aria-label="Logo: an M made of two vaults, one solid, one of tiles"><defs><clipPath id="mkBand"><path d="M0 68V23a23 23 0 0 1 46 0V68H34V23a11 11 0 0 0-22 0V68Z"/></clipPath>
@@ -63,6 +63,9 @@ export function makeOpening(parent, tiles, U, renderer, { onBegin, onSkip }) {
       float a = (0.035 + 0.05 * exp(-r * 5.0)) * rays + side * 0.12 + dust * 0.4 * r;
       gl_FragColor = vec4(uIce, a * (1.0 - uLight)); }` }));
   fan.frustumCulled = false; fan.visible = false; fan.renderOrder = 3; own.add(fan);
+  // the second laser: four thin sheets that frame the tile you point at
+  const coneGeo = new THREE.BufferGeometry(); coneGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(36), 3)); coneGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap(() => [0, 0.5, 1, 0, 1, 1]), 2));
+  const cone = new THREE.Mesh(coneGeo, fan.material); cone.frustumCulled = false; cone.visible = false; cone.renderOrder = 3; own.add(cone);
   const EYE = new THREE.Vector3(0, 0.34, -DEPTH / 2), env = softboxes(renderer), rig = new THREE.Group(), set = makeHeadset(env), parts = [], aim = new THREE.Vector3(); rig.add(set); set.position.z = 0.04; rig.position.copy(EYE); rig.scale.setScalar(1e-4); own.add(rig);      // there from the start, too small to see, so its shaders are ready
   set.traverse(m => { if (m.material) parts.push([m.material, m.material.envMapIntensity, m.material.emissiveIntensity, m.material.isMeshBasicMaterial && m.material.color.clone()]); });
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.ShaderMaterial({ ...ADD, uniforms: { uIce: U.uIce, uGlow: { value: 0 } },      // a faint glow that always faces you
@@ -92,20 +95,22 @@ export function makeOpening(parent, tiles, U, renderer, { onBegin, onSkip }) {
 
   // 4 · the words
   const box = document.createElement('div'); box.className = 'opening';
-  box.innerHTML = `<div class="start">${MARK}<h1>Catalan Vault AR</h1><p>An old craft, guided by light</p><p class="by">Muhammad Tarek</p><button class="primary" type="button">Immerse</button></div>
-    <div class="film"><p class="say"></p><div class="scanbar"><i></i></div><dl><div><dt>Points</dt><dd></dd></div><div><dt>Row</dt><dd></dd></div><div><dt>Height</dt><dd></dd></div></dl></div>
+  box.innerHTML = `<div class="start">${MARK}<h1>Catalan Vault AR</h1><p class="motto"><span>Old craft.</span> <span>New eyes.</span></p><p class="by">Muhammad Tarek</p><button class="primary" type="button">Immerse</button></div>
+    <div class="film"><p class="say"></p><div class="scanbar"><i></i></div><dl><div><dt>Points</dt><dd></dd></div><div><dt>Row</dt><dd></dd></div><div><dt>Height</dt><dd></dd></div></dl><p class="you"></p></div><div class="probe"><b></b><span></span></div>
     <button class="skip" type="button">Skip intro</button>`;
   document.body.append(box);
   const [say, bar] = ['.say', '.scanbar i'].map(s => box.querySelector(s)), [dPts, dRow, dHigh] = box.querySelectorAll('dd'), rows = Math.max(...tiles.map(t => t.userData.tile.row));
   const ends = Array.from({ length: rows }, (_, r) => Math.min(...tiles.filter(t => t.userData.tile.row === r + 1).map(t => t.userData.along)));
   const begin = box.querySelector('.start button'); begin.onclick = onBegin; box.querySelector('.skip').onclick = onSkip;
+  const you = box.querySelector('.you'), probe = box.querySelector('.probe'), [pName, pData] = probe.children, gaze = new THREE.Vector3(0, 0.1, -DEPTH / 2), spot = new THREE.Vector3(), corners = [0, 1, 2, 5].map(() => new THREE.Vector3()); let held = null, hold = 0;
   let shown = -1;
   return {
     draw: f => { uDraw.value = f; line.visible = f > 0.001; },
     burst: () => { if (box.classList.contains('burst')) return; box.classList.add('burst'); begin.focus({ preventScroll: true, focusVisible: false }); },
     film: () => { box.classList.add('go'); begin.disabled = true; },
     // t: seconds after Begin; f: how far the scan has run, 0…1
-    update(t, f, px) {
+    // tile: the one under the cursor; count: how many you measured yourself
+    update(t, f, px, step, tile, count, camera) {
       cloud.material.uniforms.uPx.value = px;
       const i = LINES.findLastIndex(l => t >= l[0]);
       if (i !== shown) { shown = i; say.replaceChildren(...LINES[i][1].split(' ').flatMap((w, n) => { const s = document.createElement('span'); s.textContent = w; s.style.animationDelay = n * 0.09 + 's'; return [s, ' ']; })); }
@@ -113,8 +118,17 @@ export function makeOpening(parent, tiles, U, renderer, { onBegin, onSkip }) {
       
       const seen = soft((t - 0.9) / 1.5), dark = 1 - U.uLight.value; rig.visible = halo.visible = seen > 0 && dark > 0; halo.material.uniforms.uGlow.value = 0.2 * seen * dark;
       for (const [m, e, em, col] of parts) { if (col) m.color.copy(col).multiplyScalar(seen); else { m.envMapIntensity = e * seen; m.emissiveIntensity = em * seen; } }
-      rig.position.copy(EYE); rig.position.y += 0.012 * Math.sin(t * 1.6); rig.lookAt(parent.localToWorld(aim.set(x, y, EYE.z))); rig.scale.setScalar(1.7 * (1 - soft(U.uLight.value * 1.3)) + 1e-4);      // it looks at what it scans
+      if (tile && tile !== held) { held = tile; const d = tile.userData, n = d.tile; pName.textContent = `Row ${n.row} · tile ${n.col}`; pData.textContent = `${Math.round(d.c.y * 1000)} mm high · ${Math.round(Math.acos(Math.min(1, Math.abs(d.n.y))) * 180 / Math.PI)}° tilt`; }
+      hold = tile ? 0.5 : hold - step; const busy = held && hold > 0 && f > 0 && U.uLight.value < 0.6; probe.classList.toggle('on', !!busy);
+      const say2 = f <= 0 ? '' : count ? `${count} ${count === 1 ? 'tile' : 'tiles'} measured by you` : 'Point at the vault to measure it yourself'; if (you.textContent !== say2) you.textContent = say2;
+      gaze.lerp(busy ? held.userData.c : aim.set(x, y, EYE.z), 1 - Math.exp(-step * (busy ? 7 : 4)));
+      rig.position.copy(EYE); rig.position.y += 0.012 * Math.sin(t * 1.6); rig.lookAt(parent.localToWorld(aim.copy(gaze))); rig.scale.setScalar(1.7 * (1 - soft(U.uLight.value * 1.3)) + 1e-4);      // it looks at what it scans
       g.setXYZ(0, rig.position.x + (x - rig.position.x) * 0.08, rig.position.y + (y - rig.position.y) * 0.08, -DEPTH / 2); g.setXYZ(1, x, y, 0); g.setXYZ(2, x, y, -DEPTH); g.needsUpdate = true;
+      cone.visible = !!busy; if (busy) {
+        const p = held.geometry.attributes.position, c = coneGeo.attributes.position; [0, 1, 2, 5].forEach((i, n) => corners[n].fromBufferAttribute(p, 6 + i).lerp(held.userData.c, 0.04)); spot.lerpVectors(rig.position, held.userData.c, 0.08);
+        for (let i = 0; i < 4; i++) { const a = corners[i], b = corners[(i + 1) % 4]; c.setXYZ(i * 3, spot.x, spot.y, spot.z); c.setXYZ(i * 3 + 1, a.x, a.y, a.z); c.setXYZ(i * 3 + 2, b.x, b.y, b.z); } c.needsUpdate = true;
+        parent.localToWorld(spot.copy(held.userData.c)).project(camera); probe.classList.toggle('flip', (spot.x + 1) / 2 * innerWidth > innerWidth - 230); probe.style.transform = `translate(${((spot.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - spot.y) / 2 * innerHeight).toFixed(1)}px)`;
+      }
       bar.style.transform = `scaleX(${s})`; dPts.textContent = Math.round(total * s).toLocaleString('en'); dRow.textContent = Math.max(1, ends.filter(e => e <= s).length) + ' / ' + rows; dHigh.textContent = Math.round(y * 1000) + ' mm';
     },
     leave: () => box.classList.add('gone'),
