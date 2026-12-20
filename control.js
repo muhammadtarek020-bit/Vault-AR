@@ -7,9 +7,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=6';
 import { host } from './sync.js?v=5';
-import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
+import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=4';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=6';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=7';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -20,6 +20,7 @@ let hs = null, selected = null, localRow = 1, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
 let shown = localStorage.getItem('vaultAR.desk.show') || 'status';   // what the right strip shows
+if (shown === 'tna' || shown === 'load') shown = 'status';            // their lines would show through the opening
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -336,8 +337,17 @@ const kg = N => N * geo.width / 9.81;                            // N per m stri
 const force = N => N >= 1000 ? (N / 1000).toFixed(2) + ' kN' : N >= 10 ? N.toFixed(0) + ' N' : N.toFixed(1) + ' N';   // total over the width
 const stress = kPa => kPa >= 1000 ? (kPa / 1000).toFixed(2) + ' MPa' : kPa >= 1 ? kPa.toFixed(0) + ' kPa' : (kPa * 1000).toFixed(0) + ' Pa';
 const statHTML = cells => cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+const arch = () => AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
+const capRow = (A, i) => { const k = AN.jointOfRow(A, data, i + 1); if (k == null) return null; const foot = k <= 2 || k >= A.N - 2; return { row: i + 1, k, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; };
+// the load each row can carry takes a moment to work out: done row by row in spare time, so opening Load does not stop the picture
+function warmLoad() {
+  const A = arch(), key = JSON.stringify(STRUCT), rows = [], idle = window.requestIdleCallback || (f => setTimeout(f, 50));
+  const next = () => { if (capCache || key !== JSON.stringify(STRUCT)) return; if (rows.length < data.rows) { rows.push(capRow(A, rows.length)); idle(next); } else capCache = rows.filter(Boolean); };
+  idle(next);
+}
+addEventListener('opening-over', () => setTimeout(warmLoad, 2500), { once: true });
 function structure() {
-  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
+  const A = arch();
   const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], jointName = AN.JOINTS[STRUCT.joint].label.split(' (')[0].split(' –')[0].toLowerCase();
   const self = AN.analyse(A);
   if (shown === 'tna') {
@@ -360,7 +370,7 @@ function structure() {
     else { v.className = 'verdict bad'; v.innerHTML = `<b>No line of thrust fits inside ${STRUCT.thick} mm</b>${A.Mt ? `, even with the ${jointName} joints` : ''}. This shape needs at least <b>${self.tMinMM.toFixed(1)} mm</b> with dry joints (safety factor now ${self.gsf.toFixed(2)}). Add layers or use stronger connections (glue).`; }    drawNetwork(L, self.safe ? 0xffd60a : 0xff4b3e);
   }
   if (shown === 'load') {
-    if (!capCache) capCache = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1); if (k == null) return null; const foot = k <= 2 || k >= A.N - 2; return { row: i + 1, k, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; }).filter(Boolean);
+    if (!capCache) capCache = Array.from({ length: data.rows }, (_, i) => capRow(A, i)).filter(Boolean);
     AN.drawCapacity($('capCanvas'), capCache, STRUCT.loadRow);
     const k = AN.jointOfRow(A, data, STRUCT.loadRow), W = STRUCT.loadKg * 9.81 / geo.width;
     const res = AN.analyse(A, { k, W });
@@ -383,7 +393,8 @@ $('capCanvas').onclick = e => {
   const r = $('capCanvas').getBoundingClientRect(), bw = (r.width - 50) / capCache.length, i = Math.floor((e.clientX - r.left - 40) / bw);
   if (capCache[i]) { STRUCT.loadRow = capCache[i].row; fillStruct(); localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); structure(); }
 };
-new ResizeObserver(() => { if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('.panel.right'));
+let panelW = 0;                                                   // only a new width needs a new drawing
+new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('.panel.right'));
 
 const rail = initRail('vaultAR.desk.section', 'link', () => frameView(camera, renderer));
 function renderDetail() {

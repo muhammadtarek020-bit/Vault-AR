@@ -46,9 +46,11 @@ export function createLaptopVoice({ send, onStatus }) {
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32767;
     const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start();
   }
-  if (enabled) start();
+  // loading the voice stops the graphics card for a moment: wait until the opening is over, or until a headset or a button needs it
+  const wake = () => { if (enabled) start(); };
+  if (document.documentElement.classList.contains('intro')) addEventListener('opening-over', () => setTimeout(wake, 1500), { once: true }); else wake();
   return {
-    request: tts, preview, announce,
+    request: m => { wake(); return tts(m); }, preview: t => { start(); return preview(t); }, announce: () => { wake(); announce(); },
     cancel: () => workers?.tts.postMessage({ op: 'cancel' }),
     get voice() { return voice; }, get enabled() { return enabled; }, get status() { return st; },
     setVoice(v) { if (VOICES[v]) { voice = v; localStorage.setItem('vaultAR.desk.voice', v); announce(); } },

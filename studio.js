@@ -1,8 +1,8 @@
 // Shared by the laptop and Quest pages: icons, rail + panels, and the plaster studio with the clay vault.
 import * as THREE from 'three';
 import { toV } from './core.js?v=6';
-import { calm } from './fx.js?v=2';
-import { makeOpening } from './opening.js?v=2';
+import { calm } from './fx.js?v=3';
+import { makeOpening } from './opening.js?v=3';
 
 // line icons (Lucide style, 24 × 24); also drawn in the headset menu with Path2D
 export const ICONS = {
@@ -168,7 +168,7 @@ export function makeStudio(renderer, camera, controls) {
 
   const st = { group, tiles: [], dims: null, marks: null, selected: null, solid: true, building: false, demo: null, onRow: () => { } };
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(9, 9), page = document.documentElement, playBtn = document.getElementById('rowPlay');
-  let last = 0, frame = 0, slow = 16, light = null, scanT = -1, scanLen = SCAN, intro = false, rush = 1, stage = '', startT = 0, filmT = 0, drew = 0, film = null, flight = null, hover = null, look = false, down = null, overT = 0, reveal = 0;
+  let last = 0, frame = 0, slow = 16, light = null, scanT = -1, scanLen = SCAN, intro = false, rush = 1, stage = '', startT = 0, ready = false, steady = 0, filmT = 0, drew = 0, film = null, flight = null, hover = null, look = false, down = null, overT = 0, reveal = 0;
   let shownRow = null, demoT = 0, mat = 'tile';
   const el = renderer.domElement, aim = () => { ray.setFromCamera(mouse, camera); return ray.intersectObjects(st.tiles, false)[0]?.object || null; };
   const place = e => mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
@@ -192,6 +192,7 @@ export function makeStudio(renderer, camera, controls) {
     camera.position.set(0, 0.62, 2.6); controls.target.set(0, 0.56, 0);
     const begin = () => { if (stage !== 'start') return; stage = F.stage = 'film'; frameView(camera, renderer); film.film(); st.fly(pos, target, 15000); };
     film = makeOpening(st.dims.parent, st.tiles, U, renderer, { onBegin: begin, onSkip: () => { begin(); rush = 40; } });
+    const go = () => { ready = true; }; setTimeout(go, 2500); renderer.compileAsync(group.parent, camera).then(go, go);      // every shader is built in the black, so nothing stops once the light moves
   };
   st.fly = (pos, target, ms = 1500) => { const p = new THREE.Vector3(...pos), g = new THREE.Vector3(...target); if (calm) { camera.position.copy(p); controls.target.copy(g); } else flight = { p0: camera.position.clone(), g0: controls.target.clone(), p, g, t: 0, ms }; };
   // colours for a row, and which tiles are there: after a row change you see the vault as built so far
@@ -235,7 +236,7 @@ export function makeStudio(renderer, camera, controls) {
   st.update = now => {
     const gap = now - last, dt = Math.min(0.05, gap / 1000 || 0.016); last = now; frame++;
     if (group.visible && gap < 200) slow += (gap - slow) * 0.02;                      // a slow device draws fewer pixels instead of stuttering
-    if (group.visible && frame === 240 && slow > 24 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
+    if (group.visible && frame % 60 === 0 && slow > 19 && startT > 1 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() * 0.8)); slow = 16; }
     if (!calm) U.uTime.value = now / 1000 % 3600;
     if (st.marks) st.marks.visible = !F.stage || !group.visible;                      // the corner letters stay out of the opening
     if (!group.visible) return;                                                       // in AR only the clock runs
@@ -253,7 +254,8 @@ export function makeStudio(renderer, camera, controls) {
     }
     if (stage) {
       if (U.uDrift.value > 0) floating(step);
-      startT += step; el.style.opacity = clamp01(startT / 1.2);
+      steady = gap < 40 ? steady + 1 : 0; if (startT > 0 || now > 6000 || (ready && steady > 5)) startT += step;      // the clock starts when the frames run evenly
+      el.style.opacity = clamp01(startT / 1.2);
       if (stage === 'start') {
         film.draw(drew = ease(clamp01((startT - 0.5) / TRACE))); U.uShow.value = 0.45 + 0.45 * Math.exp(-Math.max(0, startT - BURST) * 2); if (startT > BURST) film.burst();
         c.set(0, 0, 0).project(camera); page.style.setProperty('--base', ((1 - c.y) / 2 * innerHeight).toFixed(1) + 'px');   // the words stand inside the arch
@@ -271,7 +273,7 @@ export function makeStudio(renderer, camera, controls) {
         if (f > 1.1 && F.stage) { F.stage = ''; frameView(camera, renderer); film.leave(); page.classList.replace('intro', 'lit'); }
       }
       if (f >= 1) U.uHolo.value = 0;
-      if (f > (intro ? 1.22 : 1)) { if (intro) st.tiles.forEach(m => dress(m, mat)); scanT = -1; intro = false; rush = 1; U.uScan.value = 2; U.uLight.value = 1; if (stage) { stage = ''; setTimeout(film.end, 900); } }
+      if (f > (intro ? 1.22 : 1)) { if (intro) st.tiles.forEach(m => dress(m, mat)); scanT = -1; intro = false; rush = 1; U.uScan.value = 2; U.uLight.value = 1; if (stage) { stage = ''; setTimeout(film.end, 900); dispatchEvent(new Event('opening-over')); } }
       else if (stage) film.update(filmT, f, renderer.getPixelRatio() * innerHeight / 860);
     } else if (stage === 'film') film.update(filmT, 0, 1);
     const L = U.uLight.value, line = clamp01(U.uScan.value);

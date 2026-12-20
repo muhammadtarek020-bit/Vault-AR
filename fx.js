@@ -9,10 +9,11 @@ let last = 0;
 function tick(now) {
   const dt = Math.min(0.032, (now - last) / 1000 || 0.016); last = now;
   if (mouse.moved || springs.size) {
-    for (const b of document.querySelectorAll('button, #arSlot > *')) {
+    const boxes = q => [...document.querySelectorAll(q)].map(e => [e, e.getBoundingClientRect()]), glass = mouse.moved ? boxes('.glass') : [];      // measure everything first, then move: mixing the two makes the browser lay out the page again and again
+    for (const [b, r] of boxes('button, #arSlot > *')) {
       let s = springs.get(b);
       if (!s && !mouse.moved) continue;
-      const r = b.getBoundingClientRect(); if (!r.width) { springs.delete(b); continue; }
+      if (!r.width) { springs.delete(b); continue; }
       const dx = mouse.x - (r.left + r.width / 2 - (s?.x || 0)), dy = mouse.y - (r.top + r.height / 2 - (s?.y || 0));
       const near = !b.disabled && Math.abs(dx) < r.width / 2 + REACH && Math.abs(dy) < r.height / 2 + REACH;
       if (!s) { if (!near) continue; springs.set(b, s = { x: 0, y: 0, vx: 0, vy: 0 }); }
@@ -23,8 +24,8 @@ function tick(now) {
       b.style.translate = `${s.x.toFixed(2)}px ${s.y.toFixed(2)}px`;
       b.style.scale = near ? '1.012' : '';
     }
-    if (mouse.moved) for (const g of document.querySelectorAll('.glass')) {        // light on the glass edge nearest the cursor
-      const r = g.getBoundingClientRect(); if (!r.width) continue;
+    for (const [g, r] of glass) {        // light on the glass edge nearest the cursor
+      if (!r.width) continue;
       g.style.setProperty('--mx', mouse.x - r.left + 'px'); g.style.setProperty('--my', mouse.y - r.top + 'px');
     }
     mouse.moved = false;

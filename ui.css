@@ -58,8 +58,9 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 .scanbar { height: 1px; margin: 32px 0 16px; background: rgba(255, 255, 255, .2); } .scanbar i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; }
 .film dl { display: flex; gap: 32px; margin: 0; } .film dt { font-size: 13px; color: var(--soft); } .film dd { margin: 0; min-width: 7ch; font: 400 15px/24px var(--mono); }
 .skip { position: absolute; right: var(--edge); bottom: var(--edge); background: none; color: var(--soft); animation: say 1.4s 3.6s var(--ease) backwards; }
-@keyframes appear { from { opacity: 0; } }
-.lit .glass, .lit .credit { animation: appear 1.4s var(--ease) backwards; }
+@keyframes appear { from { opacity: 0; visibility: hidden; } }
+.lit .glass, .lit .credit { animation: appear 1.4s var(--ease) backwards; }     /* one after another: each pane of glass costs a moment to draw */
+.lit .status, .lit .credit { animation-delay: .1s; } .lit .rail { animation-delay: .2s; } .lit .panel.left { animation-delay: .3s; } .lit .panel.right { animation-delay: .45s; } .lit .dock { animation-delay: .6s; }
 
 /* the glass edge catches light near the cursor */
 .glass::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none;
