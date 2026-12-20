@@ -6,10 +6,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=6';
-import { host } from './sync.js?v=3';
+import { host } from './sync.js?v=4';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
-import * as AN from './analysis.js?v=3';
-import { icon, initRail, frameView, makeStudio, clayTiles, paintClay, CLAY } from './studio.js?v=1';
+import * as AN from './analysis.js?v=4';
+import { icon, initRail, frameView, makeStudio, clayTiles, paintClay, dimensions, CLAY } from './studio.js?v=2';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -36,6 +36,7 @@ function linkStatus(s) {
     'code-in-use': 'Code in use – another window open?', error: 'Link error – retrying' }[s] || s;
   p.textContent = txt; p.className = 'pill ' + (s === 'connected' ? 'on' : s === 'waiting' ? 'warn' : s === 'reconnecting' ? 'warn' : 'bad');
   const tag = $('linkTag'); if (tag) { tag.textContent = s === 'connected' ? 'connected' : s === 'waiting' ? 'waiting' : s; tag.className = 'tag ' + p.className; }
+  if (s === 'connected') studio.scan();
   if (s !== 'connected') { hs = null; gotSettings = false; renderState(); }
 }
 try {
@@ -106,14 +107,15 @@ const view = $('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 view.prepend(renderer.domElement);
-const scene = new THREE.Scene(); scene.add(makeStudio(renderer));
+const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
 camera.position.set(2.6, 2.0, 2.2);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.5, -0.6); controls.update();
+controls.target.set(0, 0.5, -0.6);
+const studio = makeStudio(renderer, camera, controls); scene.add(studio.group);
 function sprite(text, color, h = 0.07) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-  const g = c.getContext('2d'); g.fillStyle = color; g.font = '600 84px Figtree, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
+  const g = c.getContext('2d'); g.fillStyle = color; g.font = '600 84px Geist, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.scale.set(h, h, 1); return sp;
 }
 for (const [k, p] of Object.entries(data.setoutV)) {
@@ -129,6 +131,7 @@ for (const mesh of tileMeshes.values()) {
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }));
   mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
+studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
@@ -138,6 +141,7 @@ function colorTiles() {
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
   const structural = shown === 'tna' || shown === 'load';
+  studio.dims.visible = !structural;
   for (const [name, mesh] of tileMeshes) {
     const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
     paintClay(mesh, row);
@@ -145,9 +149,10 @@ function colorTiles() {
     else if (mapMode && r) {
       const c = mapMode === 'status' ? AN.STATUS_RGB[r.status] : mapMode === 'colour' ? AN.divRGB(r.devN.reduce((a, v) => a + v, 0) / r.devN.length, settings)
         : AN.heatRGB(mapMode === 'magnitude' ? AN.magnitude(r) : r.maxMM, settings);
-      mat.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
+      mesh.userData.to.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
     }
-    else if (mapMode) mat.color.set(CLAY.plain);
+    else if (mapMode) mesh.userData.to.set(CLAY.plain);
+    if (mapMode || structural) mesh.userData.hot.value = 0;
     mat.depthWrite = mesh.castShadow = !structural;
     const sel = name === selected;
     em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = sel || structural;
@@ -182,10 +187,10 @@ renderer.domElement.addEventListener('pointerup', e => {
   const hit = ray.intersectObjects([...tileMeshes.values()], false)[0];
   if (hit) select(hit.object.userData.tile.name);
 });
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(t => { studio.update(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
-function setView(k) { const [p, t] = VIEWS[k]; camera.position.set(...p); controls.target.set(...t); controls.update(); }
+function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
 $('viewReset').onclick = () => setView('home'); $('viewSide').onclick = () => setView('side'); $('viewTop').onclick = () => setView('top');
 $('viewMap').classList.toggle('on', tintTiles);
 $('viewMap').onclick = () => { tintTiles = !tintTiles; localStorage.setItem('vaultAR.desk.tint', tintTiles ? '1' : '0'); $('viewMap').classList.toggle('on', tintTiles); colorTiles(); };
@@ -231,23 +236,23 @@ function drawHeat(r) {
   if (flipU) mu = 1 - mu; if (flipV) mv = 1 - mv;
   const wx = x0 + mu * w, wy = y0 + (1 - mv) * h;
   g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(wx, wy, 11, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#fff'; g.font = '600 20px Figtree, Segoe UI'; g.textAlign = wx > x0 + w / 2 ? 'right' : 'left';
+  g.fillStyle = '#fff'; g.font = '600 20px Geist, Segoe UI'; g.textAlign = wx > x0 + w / 2 ? 'right' : 'left';
   g.fillText(`${r.maxMM} mm`, wx + (wx > x0 + w / 2 ? -16 : 16), wy - 14);
   // corner values (signed: + = above the design surface)
-  g.font = '600 17px Figtree, Segoe UI'; g.fillStyle = '#0b0e12';
+  g.font = '600 17px Geist, Segoe UI'; g.fillStyle = '#0b0e12';
   const corner = (i, j, x, y, al) => { const k = j * r.nu + i; g.textAlign = al; g.fillText(fmt(r.devN[k]), x, y); };
   const I = u => (flipU ? 1 - u : u) * (r.nu - 1), J = v => (flipV ? 1 - v : v) * (r.nv - 1);
   corner(I(0), J(1), x0 + 6, y0 + 22, 'left'); corner(I(1), J(1), x0 + w - 6, y0 + 22, 'right');
   corner(I(0), J(0), x0 + 6, y0 + h - 8, 'left'); corner(I(1), J(0), x0 + w - 6, y0 + h - 8, 'right');
   // labels
-  g.fillStyle = '#d6cfc8'; g.font = '16px Figtree, Segoe UI'; g.textAlign = 'center';
+  g.fillStyle = '#d6cfc8'; g.font = '16px Geist, Segoe UI'; g.textAlign = 'center';
   g.fillText('B–D side', x0 + w / 2, y0 - 12); g.fillText('A–C side', x0 + w / 2, y0 + h + 22);
   g.save(); g.translate(x0 - 18, y0 + h / 2); g.rotate(-Math.PI / 2); g.fillText('lower end', 0, 0); g.restore();
   g.save(); g.translate(x0 + w + 22, y0 + h / 2); g.rotate(Math.PI / 2); g.fillText('upper end', 0, 0); g.restore();
   // legend
   const ly = y0 + h + 46, lw = w, max = settings.warnMM * 2;
   for (let px = 0; px < lw; px++) { const c = heatRGB(px / lw * max, stops); g.fillStyle = `rgb(${c.join(',')})`; g.fillRect(x0 + px, ly, 1, 14); }
-  g.fillStyle = '#d6cfc8'; g.font = '14px Figtree, Segoe UI'; g.textAlign = 'center';
+  g.fillStyle = '#d6cfc8'; g.font = '14px Geist, Segoe UI'; g.textAlign = 'center';
   for (const v of [0, settings.okMM, settings.warnMM, max]) g.fillText(v + ' mm', x0 + lw * v / max, ly + 32);
   g.textAlign = 'left'; g.fillText('deviation from design (numbers at corners: + above / − below the design face)', x0, ly + 52);
 }
@@ -528,4 +533,5 @@ let toastT = null;
 function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
 
 fillSettings(); applyTolerances(false); renderState(); show(shown);
-window.__desk = { data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+camera.position.set(4.2, 1.5, 1.4); studio.fly(...VIEWS.home, 2800); studio.scan();      // opening: the vault is scanned into clay
+window.__desk = { studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

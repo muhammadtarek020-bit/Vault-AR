@@ -11,19 +11,27 @@ async function peerClass() {
 export async function host(code, { onMessage, onStatus, onJoin }) {
   const Peer = await peerClass();
   const conns = new Set();
-  const peer = new Peer(PREFIX + code);
+  let peer, stopped = false;
+  function start() {
+  let taken = false;
+  peer = new Peer(PREFIX + code);
   peer.on('open', () => onStatus(conns.size ? 'connected' : 'waiting'));
   peer.on('connection', c => {
     c.on('open', () => { conns.add(c); onStatus('connected'); onJoin?.(c); });
     c.on('data', d => onMessage(d, c));
     c.on('close', () => { conns.delete(c); onStatus(conns.size ? 'connected' : 'waiting'); });
   });
-  peer.on('disconnected', () => { onStatus('reconnecting'); setTimeout(() => !peer.destroyed && peer.reconnect(), 2000); });
-  peer.on('error', e => onStatus(e.type === 'unavailable-id' ? 'code-in-use' : 'error', e));
+  peer.on('disconnected', () => { if (taken) return; onStatus('reconnecting'); setTimeout(() => !peer.destroyed && peer.reconnect(), 2000); });
+  peer.on('error', e => {
+    taken = e.type === 'unavailable-id'; onStatus(taken ? 'code-in-use' : 'error', e);
+    if (taken) { peer.destroy(); setTimeout(() => !stopped && start(), 5000); }
+  });
+  }
+  start();
   return {
     send: msg => conns.forEach(c => c.open && c.send(msg)),
     get connected() { return [...conns].some(c => c.open); },
-    destroy: () => peer.destroy(),
+    destroy: () => { stopped = true; peer.destroy(); },
   };
 }
 

@@ -1,6 +1,7 @@
 // Shared by the laptop and Quest pages: icons, rail + panels, and the plaster studio with the clay vault.
 import * as THREE from 'three';
 import { toV } from './core.js?v=6';
+import { calm } from './fx.js?v=1';
 
 // line icons (Lucide style, 24 × 24); also drawn in the headset menu with Path2D
 export const ICONS = {
@@ -28,13 +29,14 @@ export const ICONS = {
 export const icon = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 for (const el of document.querySelectorAll('[data-i]')) el.insertAdjacentHTML('afterbegin', icon(el.dataset.i));
 // text drawn on canvases needs the font first; never wait long for it
-await Promise.race([Promise.all(['400', '600'].map(w => document.fonts.load(w + ' 20px Figtree'))).catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
+await Promise.race([Promise.all(['400 20px Geist', '500 20px Geist', '600 20px Geist', '500 20px "Geist Mono"'].map(f => document.fonts.load(f))).catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
 
 // ---------- rail: one section open at a time; on narrow screens the left and right panels take turns ----------
 export function initRail(store, first, onLayout) {
   const L = document.querySelector('.panel.left'), R = document.querySelector('.panel.right'), btnR = document.getElementById('toggleRight');
   const narrow = () => innerWidth < 1100;
   let sec = localStorage.getItem(store) ?? first;
+  if (innerWidth <= 760) { sec = ''; R?.classList.add('shut'); }                                    // small screens open on the vault
   if (sec && !document.querySelector(`.sec[data-sec="${sec}"]`)) sec = first;
   const apply = () => { btnR?.setAttribute('aria-pressed', !R.classList.contains('shut')); onLayout(); };
   const open = (s, save = true) => {
@@ -53,7 +55,8 @@ export function initRail(store, first, onLayout) {
   open(sec, false);
   return { open, right };
 }
-// keep the vault centred and fully visible in the free space between the panels
+// keep the vault centred and fully visible in the free space between the panels (glides there, see update)
+const F = { mid: 0, zoom: 0, toMid: 0, toZoom: 1, dirty: true };
 export function frameView(camera, renderer) {
   if (renderer.xr.isPresenting) return;
   const w = innerWidth, h = innerHeight, visible = q => { const e = document.querySelector(q); return e && !e.classList.contains('shut') ? e : null; };
@@ -63,25 +66,135 @@ export function frameView(camera, renderer) {
     if (L) a = L.offsetLeft + L.offsetWidth;
     if (R) b = R.offsetLeft;
   }
-  const mid = (a + b) / 2;
-  document.documentElement.style.setProperty('--mid', mid + 'px');
-  renderer.setSize(w, h); camera.aspect = w / h; camera.zoom = Math.min(0.84, (b - a) / (h * 1.05));
-  camera.setViewOffset(w, h, w / 2 - mid, h * 0.035, w, h); camera.updateProjectionMatrix();
+  F.toMid = (a + b) / 2; F.toZoom = Math.min(0.84, (b - a) / (h * 1.18));
+  if (!F.zoom || calm) { F.mid = F.toMid; F.zoom = F.toZoom; }
+  F.dirty = true;
+  renderer.setSize(w, h); camera.aspect = w / h; U.uAspect.value = w / h;
 }
 
+// ---------- shaders ----------
+const ICE = new THREE.Color('#9fdcff');
+const U = { uTime: { value: 0 }, uScan: { value: calm ? 2 : -0.12 }, uHolo: { value: calm ? 0 : 1 }, uPulse: { value: 99 }, uMouse: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uIce: { value: ICE } };
+
+// living background: slow drifting light on plaster, with soft slanted light as from a workshop window
+const BACKDROP = {
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',
+  fragmentShader: `varying vec2 vUv; uniform float uTime, uAspect; uniform vec2 uMouse;
+    float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    float fbm(vec2 p) { return 0.5 * n(p) + 0.3 * n(p * 2.03 + 7.0) + 0.2 * n(p * 4.1 + 3.0); }
+    void main() {
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0); float t = uTime * 0.06;
+      float m = fbm(p * 1.1 + vec2(fbm(p * 0.9 + t), fbm(p * 0.9 - t + 9.0)) * 1.1 + vec2(t, -t * 0.6));
+      vec2 c = p - vec2(0.0, 0.12) - uMouse * 0.12; float pool = exp(-dot(c, c) * 2.0);
+      float s = fract((p.x * 0.8 + p.y * 0.55 + (m - 0.5) * 0.3) * 1.3 + uTime * 0.012);
+      float shaft = smoothstep(0.1, 0.35, s) * smoothstep(0.75, 0.5, s);
+      vec3 col = mix(vec3(0.165, 0.150, 0.140), vec3(0.60, 0.555, 0.51), pool * 0.9);
+      col += vec3(1.0, 0.95, 0.9) * (m - 0.47) * 0.22 * (0.35 + pool) + vec3(0.11, 0.085, 0.055) * shaft * pool;
+      col += (h(vUv * 917.0 + fract(uTime)) - 0.5) * 0.012;
+      gl_FragColor = vec4(col, 1.0);
+    }` };
+// measured floor: a 50 cm grid that fades out, with a ring of light when the vault is scanned
+const FLOOR = {
+  vertexShader: 'varying vec3 vP; void main() { vP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }',
+  fragmentShader: `varying vec3 vP; uniform float uPulse; uniform vec3 uIce;
+    float line(vec2 p, float w) { vec2 f = abs(fract(p - 0.5) - 0.5) / fwidth(p); return 1.0 - min(min(f.x, f.y) / w, 1.0); }
+    void main() {
+      vec2 p = vP.xz - vec2(0.0, -0.595); float r = length(p);
+      float fade = smoothstep(3.6, 0.6, r), g = line(p * 2.0, 1.2) * 0.26 + line(p * 10.0, 1.0) * 0.05 * smoothstep(2.0, 0.5, r);
+      float ring = exp(-pow((r - uPulse) * 7.0, 2.0)) * smoothstep(3.6, 1.0, r);
+      gl_FragColor = vec4(mix(vec3(1.0), uIce, min(1.0, ring * 2.0)), g * fade + ring * (0.12 + line(p * 10.0, 1.0) * 0.5));
+    }` };
+// clay: ahead of the scan line a tile is only its glowing outline, behind it fired clay; light runs along the row to lay
+function clayShader(hot) {
+  return s => {
+    Object.assign(s.uniforms, { uTime: U.uTime, uScan: U.uScan, uHolo: U.uHolo, uIce: U.uIce, uHot: hot });
+    s.vertexShader = 'varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP = position;');
+    s.fragmentShader = 'varying vec3 vP; uniform float uTime, uScan, uHolo, uHot; uniform vec3 uIce;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      float along = atan(max(vP.y, 0.0), -vP.x) / PI, ahead = along - uScan;         // 0 = A–B foot, 0.5 = crown, 1 = C–D foot
+      vec2 e = min(vMapUv, 1.0 - vMapUv) * vec2(2.0, 1.0); float rim = 1.0 - smoothstep(0.0, 0.07, min(e.x, e.y));
+      if (uHolo > 0.5 && ahead > 0.0) { if (rim < 0.25) discard; gl_FragColor = vec4(uIce * 1.3, rim * (0.35 + 0.65 * exp(-ahead * 5.0))); }
+      gl_FragColor.rgb += uIce * exp(-abs(ahead) * 46.0) * 1.6;
+      float run = fract(-vP.z * 0.7 - uTime * 0.22);
+      gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * uHot * pow(smoothstep(0.0, 0.5, run) * smoothstep(1.0, 0.5, run), 4.0) * 0.35;`);
+  };
+}
+// the same running light for the row being laid, in AR (only the fill: the guide lines stay exact and steady)
+export const rowGlow = color => new THREE.ShaderMaterial({
+  uniforms: { uTime: U.uTime, uColor: { value: new THREE.Color(color) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `varying vec3 vP; uniform float uTime; uniform vec3 uColor; void main() { float r = fract(-vP.z * 0.7 - uTime * 0.22);
+    gl_FragColor = vec4(uColor, 0.17 + 0.22 * pow(smoothstep(0.0, 0.5, r) * smoothstep(1.0, 0.5, r), 4.0));\n#include <colorspace_fragment>\n}`,
+});
+
 // ---------- studio ----------
-export function makeStudio(renderer) {
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const g = new THREE.Group();
-  const sun = new THREE.DirectionalLight(0xfff1df, 2.6); sun.position.set(2.2, 4.2, 2.4); sun.target.position.set(0, 0.4, -0.6); sun.castShadow = true;
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+export function makeStudio(renderer, camera, controls) {
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+  controls.enableDamping = true; controls.dampingFactor = 0.06;
+  const group = new THREE.Group(), pick = u => Object.fromEntries(u.map(k => [k, U[k]]));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...BACKDROP, uniforms: pick(['uTime', 'uAspect', 'uMouse']), depthTest: false, depthWrite: false }));
+  back.frustumCulled = false; back.renderOrder = -100;
+  const sun = new THREE.DirectionalLight(0xfff0dc, 3); sun.target.position.set(0, 0.4, -0.6); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -2.4, right: 2.4, top: 2.4, bottom: -2.4, near: 0.5, far: 10 });
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.012;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ color: 0x2a1c14, opacity: 0.42 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  const grid = new THREE.GridHelper(6, 12, 0xffffff, 0xffffff); grid.position.set(0, 0.001, -0.595);
-  Object.assign(grid.material, { transparent: true, opacity: 0.13, depthWrite: false });
-  g.add(new THREE.HemisphereLight(0xfff6ec, 0x8a6f5e, 1.7), sun, sun.target, floor, grid);
-  return g;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.012; sun.shadow.radius = 5;
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ color: 0x1c120c, opacity: 0 })); shade.rotation.x = -Math.PI / 2; shade.receiveShadow = true;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShaderMaterial({ ...FLOOR, uniforms: pick(['uPulse', 'uIce']), transparent: true, depthWrite: false })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.002, -0.595);
+  group.add(back, new THREE.HemisphereLight(0xfff6ec, 0x7d6250, 1.5), sun, sun.target, shade, floor);
+
+  const st = { group, tiles: [], dims: null }, ray = new THREE.Raycaster(), mouse = new THREE.Vector2(9, 9);
+  let last = 0, frame = 0, slow = 16, light = null, scanT = -1, flight = null, hover = null, look = false;
+  const el = renderer.domElement;
+  addEventListener('pointermove', e => { mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); look = e.target === el && !e.buttons; if (!look) hover = null; }, { passive: true });
+  controls.addEventListener('start', () => { flight = null; });
+  st.scan = () => { if (!calm) { scanT = 0; U.uPulse.value = 0; } };                  // a scan line of light passes over the vault
+  st.fly = (pos, target, ms = 1100) => { const p = new THREE.Vector3(...pos), g = new THREE.Vector3(...target); if (calm) { camera.position.copy(p); controls.target.copy(g); } else flight = { p0: camera.position.clone(), g0: controls.target.clone(), p, g, t: 0, ms }; };
+  st.update = now => {
+    const gap = now - last, dt = Math.min(0.05, gap / 1000 || 0.016); last = now; frame++;
+    if (group.visible && gap < 200) slow += (gap - slow) * 0.02;                      // a slow device draws fewer pixels instead of stuttering
+    if (group.visible && frame === 240 && slow > 24 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
+    if (!calm) U.uTime.value = now / 1000 % 3600;
+    if (!group.visible) return;                                                       // in AR only the clock runs
+    const k = 1 - Math.exp(-dt * 7); let moving = frame % 30 === 0;                   // shadows are redrawn when something moves, and twice a second in any case
+    if (flight) {
+      flight.t += Math.min(120, gap); const f = ease(Math.min(1, flight.t / flight.ms));
+      camera.position.lerpVectors(flight.p0, flight.p, f); controls.target.lerpVectors(flight.g0, flight.g, f); if (flight.t >= flight.ms) flight = null;
+    }
+    controls.update();
+    if (F.dirty) {
+      F.mid += (F.toMid - F.mid) * k; F.zoom += (F.toZoom - F.zoom) * k;
+      if (Math.abs(F.toMid - F.mid) < 0.3 && Math.abs(F.toZoom - F.zoom) < 0.001) { F.mid = F.toMid; F.zoom = F.toZoom; F.dirty = false; }
+      document.documentElement.style.setProperty('--mid', F.mid.toFixed(1) + 'px');
+      camera.zoom = F.zoom; camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - F.mid, innerHeight * 0.035, innerWidth, innerHeight);
+    }
+    // the scan: light travels from the A–B foot over the crown to the C–D foot
+    if (scanT >= 0) {
+      scanT += Math.min(0.12, gap / 1000); U.uScan.value = -0.12 + 1.3 * ease(Math.min(1, scanT / 2.6)); U.uPulse.value = scanT * 1.5; moving = true;
+      if (scanT > 2.8) { scanT = -1; U.uHolo.value = 0; U.uScan.value = 2; }
+    }
+    const built = U.uHolo.value ? Math.max(0, Math.min(1, U.uScan.value)) : 1; shade.material.opacity = 0.5 * built * built;
+    if (st.dims) st.dims.traverse(o => { if (o.material) o.material.opacity += ((U.uHolo.value ? 0 : o.userData.op) - o.material.opacity) * k * 0.5; });
+    // the sun keeps its side of your view: turn the vault and light and shadows travel over it; the cursor tilts it slightly
+    const m = calm || Math.abs(mouse.x) > 1 ? { x: 0, y: 0 } : mouse; U.uMouse.value.lerp(m, k * 0.3);
+    const want = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) - 0.65 + U.uMouse.value.x * 0.3;
+    if (light === null) light = want;
+    const d = Math.atan2(Math.sin(want - light), Math.cos(want - light)); light += d * k * 0.45; if (Math.abs(d) > 0.0015) moving = true;
+    sun.position.set(Math.sin(light) * 3.5, 3.7 + U.uMouse.value.y * 0.5, -0.6 + Math.cos(light) * 3.5);
+    // tiles: rise under the cursor, drop into place when their row becomes the one to lay
+    if (look && frame % 3 === 0) { ray.setFromCamera(mouse, camera); hover = ray.intersectObjects(st.tiles, false)[0]?.object || null; el.style.cursor = hover ? 'pointer' : ''; }
+    for (const t of st.tiles) {
+      const s = t.userData; t.material.color.lerp(s.to, k);
+      if (s.wait > 0) { s.wait -= dt; continue; }
+      const to = t === hover && !calm && !U.uHolo.value ? 0.028 : 0;
+      if (s.lift !== to || s.v) {
+        s.v += ((to - s.lift) * 190 - s.v * 15) * dt; s.lift += s.v * dt; moving = true;
+        if (Math.abs(to - s.lift) < 1e-4 && Math.abs(s.v) < 1e-3) { s.lift = to; s.v = 0; }
+        t.position.copy(s.n).multiplyScalar(s.lift);
+      }
+    }
+    renderer.shadowMap.needsUpdate = moving;
+  };
+  return st;
 }
 function clayTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
@@ -95,21 +208,40 @@ function clayTexture() {
 }
 const FACES = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]], UV = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
 export function clayTiles(data) {
-  const map = new Map(), tex = clayTexture();
+  const map = new Map(), tex = clayTexture(), avg = a => a.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(1 / a.length);
   data.tiles.forEach((t, n) => {
-    const p = t.c.map(toV), pos = [], uv = [];
+    const p = t.c.map(toV), pos = [], uv = [], hot = { value: 0 };
     for (const [a, b, c, d] of FACES) { pos.push(...[p[a], p[b], p[c], p[a], p[c], p[d]].flatMap(v => v.toArray())); uv.push(...UV); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, side: THREE.DoubleSide, transparent: true }));
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData = { tile: t, shade: 0.9 + 0.2 * (n * 7919 % 101) / 100 };          // every fired tile is a little different
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88, side: THREE.DoubleSide, transparent: true, color: CLAY.later });
+    mat.onBeforeCompile = clayShader(hot); mat.customProgramCacheKey = () => 'clay';
+    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData = { tile: t, shade: 0.9 + 0.2 * (n * 7919 % 101) / 100, hot, to: new THREE.Color(CLAY.later), n: avg(p.slice(0, 4)).sub(avg(p.slice(4, 8))).normalize(), lift: 0, v: 0, wait: 0 };
     map.set(t.name, mesh);
   });
   return map;
 }
-export const CLAY = { laid: '#a8512f', row: '#fff0da', later: '#d08c66', plain: '#8f8880' };
+export const CLAY = { laid: '#a8512f', row: '#ffe6c4', later: '#d08c66', plain: '#8f8880' };
 export function paintClay(mesh, row) {                                                 // laid rows · row being laid · rows to come
-  const r = mesh.userData.tile.row, k = r < row ? 'laid' : r === row ? 'row' : 'later';
-  mesh.material.color.set(CLAY[k]).multiplyScalar(k === 'row' ? 1 : mesh.userData.shade); mesh.material.opacity = 1;
+  const s = mesh.userData, r = s.tile.row, k = r < row ? 'laid' : r === row ? 'row' : 'later';
+  s.to.set(CLAY[k]).multiplyScalar(k === 'row' ? 1 : s.shade); s.hot.value = k === 'row' ? 1 : 0; mesh.material.opacity = 1;
+  if (k === 'row' && s.k && s.k !== k && !calm) { s.lift = 0.13; s.v = 0; s.wait = s.tile.col * 0.045; mesh.position.copy(s.n).multiplyScalar(s.lift); }
+  s.k = k;
+}
+// drawing-style dimensions of the vault: span, width, crown height
+export function dimensions(data) {
+  const g = new THREE.Group(), S = data.setoutV, V = (x, y, z) => new THREE.Vector3(x, y, z), mm = (a, b) => Math.round(a.distanceTo(b) * 1000) + ' mm', pts = [];
+  const text = (t, p) => {
+    const c = document.createElement('canvas'); c.width = 384; c.height = 96; const x = c.getContext('2d');
+    x.font = '500 46px "Geist Mono", Consolas, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.shadowColor = 'rgba(30,20,14,.7)'; x.shadowBlur = 10; x.fillText(t, 192, 50);
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true, opacity: 0 })); m.scale.set(0.6, 0.15, 1); m.position.copy(p); m.userData.op = 0.95; m.renderOrder = 6; g.add(m);
+  };
+  const dim = (a, b, tick, label, at) => { pts.push(a, b, a.clone().sub(tick), a.clone().add(tick), b.clone().sub(tick), b.clone().add(tick)); text(label, at); };
+  const a = S.A, c = S.C, d = S.D, top = data.size_mm ? data.size_mm[2] / 1000 : 1.27, z = V(0, 0, 0.04), x = V(0.04, 0, 0);
+  dim(V(a.x, 0.003, 0.26), V(c.x, 0.003, 0.26), z, mm(a, c), V((a.x + c.x) / 2, 0.02, 0.4));
+  dim(V(c.x + 0.26, 0.003, c.z), V(d.x + 0.26, 0.003, d.z), x, mm(c, d), V(c.x + 0.48, 0.05, (c.z + d.z) / 2));
+  dim(V(0, 0.003, 0), V(0, top, 0), x, Math.round(top * 1000) + ' mm', V(0.28, top * 0.42, 0));
+  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); l.userData.op = 0.6; g.add(l);
+  return g;
 }

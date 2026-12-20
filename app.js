@@ -10,13 +10,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=6';
-import { join } from './sync.js?v=3';
+import { join } from './sync.js?v=4';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=15';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
-import * as AN from './analysis.js?v=3';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, paintClay } from './studio.js?v=1';
+import * as AN from './analysis.js?v=4';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, paintClay, dimensions, rowGlow } from './studio.js?v=2';
 import { createSpotify, redirectUri } from './spotify.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -58,12 +58,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 50);
 camera.position.set(2.6, 2.0, 2.2);
 const orbit = new OrbitControls(camera, renderer.domElement);
-orbit.target.set(0, 0.5, -0.6); orbit.update();
+orbit.target.set(0, 0.5, -0.6);
 const layout = () => frameView(camera, renderer);
 initRail('vaultAR.section', 'start', layout);
-const studio = makeStudio(renderer); scene.add(studio);
+const studio = makeStudio(renderer, camera, orbit); scene.add(studio.group);
 const model = new THREE.Group(); model.matrixAutoUpdate = false; scene.add(model);
-const preview = new THREE.Group(); preview.add(...clayTiles(data).values()); model.add(preview);
+const preview = new THREE.Group(); studio.tiles = [...clayTiles(data).values()]; studio.dims = dimensions(data); preview.add(...studio.tiles, studio.dims); model.add(preview);
 const EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
 
 function rods(segments, radius, color, opacity = 1) {
@@ -81,7 +81,7 @@ function rods(segments, radius, color, opacity = 1) {
 }
 function label(text, color = '#ffffff', h = 0.035) {
   const c = document.createElement('canvas'), g = c.getContext('2d');
-  const F = '600 48px Figtree, system-ui, sans-serif'; g.font = F;
+  const F = '600 48px Geist, system-ui, sans-serif'; g.font = F;
   const W = Math.max(200, Math.ceil(g.measureText(text).width) + 64); c.width = W; c.height = 96;   // wide enough for the text
   g.fillStyle = 'rgba(38,34,31,.82)'; g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 2; g.beginPath(); g.roundRect(4, 4, W - 8, 88, 44); g.fill(); g.stroke();
   g.fillStyle = color; g.font = F; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -112,7 +112,7 @@ for (let r = 1; r <= NROWS; r++) {
   fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(fillPos, 3));
   const current = new THREE.Group();
   current.add(rods(segs, 0.0015, color));
-  current.add(new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })));
+  current.add(new THREE.Mesh(fillGeo, rowGlow(color)));
   const done = rods(segs, 0.0008, 0x2fae63, 0.45), ghost = rods(segs, 0.0006, 0xffffff, 0.18);
   model.add(current, done, ghost, labels);
   rows.push({ current, done, ghost, labels });
@@ -480,8 +480,8 @@ function applyRows() {
     g.current.visible = S.inXR && r === S.row; g.labels.visible = S.inXR && r === S.row && S.labels;
     g.done.visible = S.inXR && r < S.row; g.ghost.visible = S.inXR && r > S.row && S.showAll;
   });
-  studio.visible = preview.visible = !S.inXR; renderer.shadowMap.enabled = !S.inXR;
-  preview.children.forEach(m => paintClay(m, S.row));
+  studio.group.visible = preview.visible = !S.inXR; renderer.shadowMap.enabled = !S.inXR;
+  studio.tiles.forEach(m => paintClay(m, S.row));
   localStorage.setItem(K.row, S.row);
   document.getElementById('rowLabel').textContent = `Row ${S.row} / ${NROWS}`;
   document.getElementById('all').textContent = S.showAll ? 'Hide later rows' : 'Show all';
@@ -791,7 +791,7 @@ menu.renderOrder = 20;
 let hover = -1, menuRects = [];
 const mctx = menuCanvas.getContext('2d'); mctx.scale(2, 2);
 menuTex.anisotropy = 8;
-function FONT(w, px) { return `${w} ${px}px Figtree, system-ui, sans-serif`; }
+function FONT(w, px) { return `${w} ${px}px Geist, system-ui, sans-serif`; }
 function wrapText(text, maxLines, colour, font = FONT(400, 20), width = MW - 72) {
   mctx.font = font; const out = []; let line = '';
   for (const w of String(text).split(' ')) {
@@ -974,6 +974,7 @@ function drawThrust() {
 
 // ---------- controllers ----------
 const raycaster = new THREE.Raycaster();
+const buzz = (c, strength, ms) => c.userData.src?.gamepad?.hapticActuators?.[0]?.pulse?.(strength, ms);
 const controllers = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
   const ballMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
@@ -985,12 +986,12 @@ const controllers = [0, 1].map(i => {
   c.add(tip, stem, ray);
   c.userData = { tip, stem, ray, ballMat, hand: null };
   c.addEventListener('connected', e => {
-    c.userData.hand = e.data.handedness; setTip(c);
+    c.userData.hand = e.data.handedness; c.userData.src = e.data; setTip(c);
     if (e.data.handedness === 'left') { menu.position.set(0, 0.115, -0.07); menu.rotation.x = -0.7; c.add(menu); drawMenu(); }
   });
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
-    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { menuAction(menuRects[hover].id); return; }
+    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); menuAction(menuRects[hover].id); return; }
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
@@ -1058,7 +1059,7 @@ function updatePointer() {
       h = menuRects.findIndex(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
     }
   }
-  if (h !== hover) { hover = h; drawMenu(); }
+  if (h !== hover) { hover = h; if (h >= 0) buzz(right, 0.2, 12); drawMenu(); }
 }
 const prevBtn = new Map();
 const pressed = (key, now) => { const was = prevBtn.get(key); prevBtn.set(key, now); return now && !was; };
@@ -1259,7 +1260,7 @@ renderer.xr.addEventListener('sessionstart', async () => {
 });
 renderer.xr.addEventListener('sessionend', () => {
   session = null; S.inXR = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1; applyRows();
-  camera.fov = 40; camera.scale.set(1, 1, 1); camera.position.set(2.6, 2.0, 2.2); orbit.update(); setTimeout(layout, 100);
+  camera.fov = 40; camera.scale.set(1, 1, 1); camera.position.set(2.6, 2.0, 2.2); setTimeout(layout, 100);
   msg('Preview. Enter AR on the Quest to place the vault in your room.');
 });
 let frameNo = 0;
@@ -1278,12 +1279,14 @@ renderer.setAnimationLoop((t, frame) => {
     if (tracked !== S.tracked) { S.tracked = tracked; drawMenu(); dirty = true; }
     if (pendingAnchors && S.fit) createAnchors(frame);
     if (frameNo % 90 === 1) drawRoom(frame);
-  } else orbit.update();
+  }
+  studio.update(t);
   updatePlacement();
   renderer.render(scene, camera);
 });
 
 applyRows(); drawHeat(); renderTable(); msg(S.msg);
+camera.position.set(4.2, 1.5, 1.4); studio.fly([2.6, 2.0, 2.2], [0, 0.5, -0.6], 2800); studio.scan();      // opening: the vault is scanned into clay
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
