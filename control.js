@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=6';
-import { host } from './sync.js?v=4';
+import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=4';
 import { sfx } from './sfx.js?v=1';
