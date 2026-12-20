@@ -2,8 +2,8 @@
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mouse = { x: -9999, y: -9999, moved: false };
 
-// ---------- magnetic buttons: a loose spring pulls each button toward the cursor, then it wobbles back ----------
-const REACH = 34, PULL = 0.24, MAX = 7, STIFF = 210, DAMP = 11;
+// ---------- magnetic buttons: a loose spring pulls each button toward the cursor, then it settles back softly ----------
+const REACH = 16, PULL = 0.1, MAX = 2.5, STIFF = 150, DAMP = 15;
 const springs = new Map();                                        // button -> { x, y, vx, vy }
 let last = 0;
 function tick(now) {
@@ -19,11 +19,9 @@ function tick(now) {
       const clamp = v => Math.max(-MAX, Math.min(MAX, v)), tx = near ? clamp(dx * PULL * Math.min(1, 60 / r.width)) : 0, ty = near ? clamp(dy * PULL) : 0;
       s.vx += ((tx - s.x) * STIFF - s.vx * DAMP) * dt; s.vy += ((ty - s.y) * STIFF - s.vy * DAMP) * dt;
       s.x += s.vx * dt; s.y += s.vy * dt;
-      if (!near && Math.abs(s.x) + Math.abs(s.y) < 0.05 && Math.abs(s.vx) + Math.abs(s.vy) < 1) { springs.delete(b); b.style.translate = b.style.rotate = b.style.scale = ''; continue; }
-      const speed = Math.min(1, Math.hypot(s.vx, s.vy) / 260);     // jelly: stretches a little while it moves
+      if (!near && Math.abs(s.x) + Math.abs(s.y) < 0.05 && Math.abs(s.vx) + Math.abs(s.vy) < 1) { springs.delete(b); b.style.translate = b.style.scale = ''; continue; }
       b.style.translate = `${s.x.toFixed(2)}px ${s.y.toFixed(2)}px`;
-      b.style.rotate = `${(Math.max(-60, Math.min(60, s.vx)) * 0.025 * Math.min(1, 80 / r.width)).toFixed(2)}deg`;
-      b.style.scale = `${(1 + (near ? 0.025 : 0) + speed * 0.03).toFixed(3)} ${(1 + (near ? 0.025 : 0) - speed * 0.03).toFixed(3)}`;
+      b.style.scale = near ? '1.012' : '';
     }
     if (mouse.moved) for (const g of document.querySelectorAll('.glass')) {        // light on the glass edge nearest the cursor
       const r = g.getBoundingClientRect(); if (!r.width) continue;

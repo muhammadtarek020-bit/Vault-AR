@@ -16,7 +16,8 @@ import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
 import * as AN from './analysis.js?v=4';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, paintClay, dimensions, rowGlow } from './studio.js?v=2';
+import { sfx } from './sfx.js?v=1';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=3';
 import { createSpotify, redirectUri } from './spotify.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -63,7 +64,7 @@ const layout = () => frameView(camera, renderer);
 initRail('vaultAR.section', 'start', layout);
 const studio = makeStudio(renderer, camera, orbit); scene.add(studio.group);
 const model = new THREE.Group(); model.matrixAutoUpdate = false; scene.add(model);
-const preview = new THREE.Group(); studio.tiles = [...clayTiles(data).values()]; studio.dims = dimensions(data); preview.add(...studio.tiles, studio.dims); model.add(preview);
+const preview = new THREE.Group(); studio.tiles = [...clayTiles(data).values()]; studio.dims = dimensions(data); preview.add(...studio.tiles, studio.dims); model.add(preview); studio.onRow = () => applyRows();
 const EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
 
 function rods(segments, radius, color, opacity = 1) {
@@ -481,10 +482,10 @@ function applyRows() {
     g.done.visible = S.inXR && r < S.row; g.ghost.visible = S.inXR && r > S.row && S.showAll;
   });
   studio.group.visible = preview.visible = !S.inXR; renderer.shadowMap.enabled = !S.inXR;
-  studio.tiles.forEach(m => paintClay(m, S.row));
+  if (S.inXR) studio.demo = null; studio.paint(studio.demo ?? S.row);
   localStorage.setItem(K.row, S.row);
-  document.getElementById('rowLabel').textContent = `Row ${S.row} / ${NROWS}`;
-  document.getElementById('all').textContent = S.showAll ? 'Hide later rows' : 'Show all';
+  document.getElementById('rowLabel').textContent = `Row ${studio.demo || S.row} / ${NROWS}`;
+  document.getElementById('all').textContent = (S.inXR ? S.showAll : !studio.building) ? 'Hide later rows' : 'Show all';
   document.getElementById('scaleBtn').textContent = `Scale 1:${SCALES[S.scaleIdx]}`;
   drawMenu(); dirty = true;
 }
@@ -530,9 +531,9 @@ function act(id) {
       S.scaleIdx = (S.scaleIdx + 1) % SCALES.length; localStorage.setItem(K.scale, SCALES[S.scaleIdx]);
       msg(SCALES[S.scaleIdx] === 1 ? 'Scale 1:1 – real size, for building.' : `PREVIEW 1:${SCALES[S.scaleIdx]} – not for building or checking.`);
       applyRows(); break;
-    case 'rowPrev': S.row = Math.max(1, S.row - 1); applyRows(); break;
-    case 'rowNext': S.row = Math.min(NROWS, S.row + 1); applyRows(); break;
-    case 'all': S.showAll = !S.showAll; applyRows(); break;
+    case 'rowPrev': studio.demo = null; S.row = Math.max(1, S.row - 1); applyRows(); break;
+    case 'rowNext': studio.demo = null; S.row = Math.min(NROWS, S.row + 1); applyRows(); break;
+    case 'all': if (S.inXR) { S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
     case 'labels': S.labels = !S.labels; applyRows(); break;
     case 'grid': S.grid = !S.grid; drawMenu(); dirty = true; break;
     case 'step': S.stepIdx = (S.stepIdx + 1) % STEPS_MM.length; drawMenu(); dirty = true; break;
@@ -690,7 +691,7 @@ function arrowTo(fromR, toR, color) {
 }
 let fixTile = null;                                          // the tile whose arrows are shown (its heat map is hidden meanwhile)
 function drawFix(r) {
-  clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
+  sfx(r.status === 'OK' ? 'good' : 'bad'); clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
   const t = data.byName[r.tile]; if (!t) return;
   const info = tileInfo(t), M = new THREE.Matrix4().fromArray(r.M);
   const design = info.c.slice(0, 4).map(p => p.clone()), now = design.map(p => p.clone().applyMatrix4(M));
@@ -914,6 +915,7 @@ S.thrust = localStorage.getItem('vaultAR.thrust') === '1';
 heatGroup.visible = localStorage.getItem('vaultAR.heat') !== '0';
 function saveST(push = true) {
   localStorage.setItem('vaultAR.struct', JSON.stringify(ST)); AR = null;
+  studio.material(ST.material);
   if (S.thrust || tab === 'analysis') scheduleAnalysis(); else drawThrust();
   if (push) link?.send({ type: 'struct', struct: ST });
 }
@@ -991,7 +993,7 @@ const controllers = [0, 1].map(i => {
   });
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
-    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); menuAction(menuRects[hover].id); return; }
+    if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); sfx('tap'); menuAction(menuRects[hover].id); return; }
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
@@ -1285,8 +1287,8 @@ renderer.setAnimationLoop((t, frame) => {
   renderer.render(scene, camera);
 });
 
-applyRows(); drawHeat(); renderTable(); msg(S.msg);
-camera.position.set(4.2, 1.5, 1.4); studio.fly([2.6, 2.0, 2.2], [0, 0.5, -0.6], 2800); studio.scan();      // opening: the vault is scanned into clay
+studio.material(ST.material, false); applyRows(); drawHeat(); renderTable(); msg(S.msg);
+camera.position.set(3.5, 0.9, 1.3); studio.fly([2.6, 2.0, 2.2], [0, 0.5, -0.6], 7500); studio.intro();      // opening: the vault is scanned in the dark, then the light comes up
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });

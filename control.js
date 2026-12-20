@@ -9,7 +9,8 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
 import { host } from './sync.js?v=4';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=12';
 import * as AN from './analysis.js?v=4';
-import { icon, initRail, frameView, makeStudio, clayTiles, paintClay, dimensions, CLAY } from './studio.js?v=2';
+import { sfx } from './sfx.js?v=1';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=3';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -51,7 +52,7 @@ try {
       if (m.type === 'tts') lv?.request(m);
       if (m.type === 'ttsCancel') lv?.cancel();
       if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
-      if (m.type === 'check') { toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
+      if (m.type === 'check') { sfx(m.result.status === 'OK' ? 'good' : 'bad'); toast(`${m.result.summary}<br><b>${m.result.status === 'OK' ? 'OK – continue' + (m.result.next ? ' with ' + m.result.next : '') : 'Fix: ' + m.result.advice}</b>`); selected = m.result.tile; }
     },
   });
 } catch (e) { linkStatus('error'); }
@@ -132,19 +133,19 @@ for (const mesh of tileMeshes.values()) {
   mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
 studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
+studio.onRow = () => renderState(); studio.pick = name => select(name);
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
 let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
-  const row = hs?.row ?? localRow;
+  const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
   const structural = shown === 'tna' || shown === 'load';
-  studio.dims.visible = !structural;
+  studio.dims.visible = studio.solid = !structural; studio.selected = selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
     const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
-    paintClay(mesh, row);
     if (structural) mat.opacity = 0.2;
     else if (mapMode && r) {
       const c = mapMode === 'status' ? AN.STATUS_RGB[r.status] : mapMode === 'colour' ? AN.divRGB(r.devN.reduce((a, v) => a + v, 0) / r.devN.length, settings)
@@ -152,10 +153,10 @@ function colorTiles() {
       mesh.userData.to.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
     }
     else if (mapMode) mesh.userData.to.set(CLAY.plain);
-    if (mapMode || structural) mesh.userData.hot.value = 0;
-    mat.depthWrite = mesh.castShadow = !structural;
+    if (mapMode || structural) mesh.userData.uHot.value = 0;
+    mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = !structural;
     const sel = name === selected;
-    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = sel || structural;
+    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = structural;
   }
   heatGroup.clear();
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
@@ -163,7 +164,7 @@ function colorTiles() {
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
   $('legend3d').innerHTML = structural ? 'Yellow lines show how the weight travels through the vault to the floor'
     : mapMode === 'status' ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
-    : mapMode ? AN.MAPS[mapMode].title + ' on the checked tiles' : key(CLAY.laid, 'Laid') + key(CLAY.row, 'Row to lay now') + key(CLAY.later, 'Still to lay');
+    : mapMode ? AN.MAPS[mapMode].title + ' on the checked tiles' : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
 // thrust network in 3D: the line of thrust repeated across the width + cross ties
 function drawNetwork(line, col = 0xffd60a) {
@@ -176,22 +177,11 @@ function drawNetwork(line, col = 0xffd60a) {
   for (let k = 0; k < line.pts.length; k += 5) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ys.map(y => toV([line.pts[k][0], y, line.pts[k][1]]))), tie));
   networkGroup.renderOrder = 5;
 }
-// picking
-let down = null;
-renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointerup', e => {
-  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const rect = renderer.domElement.getBoundingClientRect();
-  const ray = new THREE.Raycaster();
-  ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera);
-  const hit = ray.intersectObjects([...tileMeshes.values()], false)[0];
-  if (hit) select(hit.object.userData.tile.name);
-});
 renderer.setAnimationLoop(t => { studio.update(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
-$('viewReset').onclick = () => setView('home'); $('viewSide').onclick = () => setView('side'); $('viewTop').onclick = () => setView('top');
+$('viewReset').onclick = () => { setView('home'); studio.whole(); }; $('viewSide').onclick = () => setView('side'); $('viewTop').onclick = () => setView('top');
 $('viewMap').classList.toggle('on', tintTiles);
 $('viewMap').onclick = () => { tintTiles = !tintTiles; localStorage.setItem('vaultAR.desk.tint', tintTiles ? '1' : '0'); $('viewMap').classList.toggle('on', tintTiles); colorTiles(); };
 
@@ -328,7 +318,7 @@ function applyTolerances(announce) {
   refreshAll();
 }
 const saveStruct = (push = true) => {
-  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; fillStruct(); if (shown === 'tna' || shown === 'load') structure();
+  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; studio.material(STRUCT.material); fillStruct(); colorTiles(); if (shown === 'tna' || shown === 'load') structure();
   if (push) send({ type: 'struct', struct: STRUCT });             // keep the headset's menu in step
 };
 // the material / layers / test load were changed from the menu in the headset
@@ -475,7 +465,7 @@ function renderState() {
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
   if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
   $('sHeight').textContent = on && hs.height != null ? (hs.height > 0 ? '+' : '') + hs.height + ' mm' : on ? 'update the Quest page' : '–';
-  const row = hs?.row ?? localRow;
+  const row = studio.demo === null ? hs?.row ?? localRow : Math.max(1, studio.demo);
   $('rowLabel').textContent = `Row ${row} / ${data.rows}`;
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
@@ -491,7 +481,7 @@ document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => send({ type: 'nudge', rot: +b.dataset.rot * +$('rstep').value }));
 document.querySelectorAll('[data-hgt]').forEach(b => b.onclick = () => send({ type: 'nudge', dy: +b.dataset.hgt * +$('step').value }));
 $('scalePick').onchange = () => send({ type: 'setScale', scale: +$('scalePick').value });
-const setRow = r => { r = Math.max(1, Math.min(data.rows, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
+const setRow = r => { studio.demo = null; r = Math.max(1, Math.min(data.rows, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
 $('rowPrev').onclick = () => setRow((hs?.row ?? localRow) - 1);
 $('rowNext').onclick = () => setRow((hs?.row ?? localRow) + 1);
 
@@ -532,6 +522,6 @@ $('clearAll').onclick = () => {
 let toastT = null;
 function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 7000); }
 
-fillSettings(); applyTolerances(false); renderState(); show(shown);
-camera.position.set(4.2, 1.5, 1.4); studio.fly(...VIEWS.home, 2800); studio.scan();      // opening: the vault is scanned into clay
+fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
+camera.position.set(3.5, 0.9, 1.3); studio.fly(...VIEWS.home, 7500); studio.intro();      // opening: the vault is scanned in the dark, then the light comes up
 window.__desk = { studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

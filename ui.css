@@ -4,9 +4,9 @@
   --glass: rgba(38, 34, 31, .66); --well: rgba(0, 0, 0, .24); --fill: rgba(255, 255, 255, .1); --fill2: rgba(255, 255, 255, .18);
   --line: rgba(255, 255, 255, .14); --solid: #f7f4f0; --ink: #231f1c;
   --ok: #6fdc97; --check: #ffc15e; --fix: #ff8a7a;
-  --spring: cubic-bezier(.3, 1.35, .5, 1);
+  --spring: cubic-bezier(.22, 1, .36, 1);
   --mono: "Geist Mono", Consolas, monospace;
-  --ease: cubic-bezier(.2, .7, .3, 1); --edge: 20px; --mid: 50%;
+  --ease: cubic-bezier(.22, 1, .36, 1); --edge: 20px; --mid: 50%;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -35,6 +35,12 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 
 .credit { left: 376px; right: auto; transform: none; }                 /* beside the logo, clear of the longest status */
 
+/* opening: the page waits in the dark while the vault is scanned, then fades in */
+.intro body { background: #0b0908; }
+.intro .glass, .intro .credit { opacity: 0; pointer-events: none; }
+@keyframes appear { from { opacity: 0; } }
+.lit .glass, .lit .credit { animation: appear 1.4s var(--ease) backwards; }
+
 /* the glass edge catches light near the cursor */
 .glass::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none;
   background: radial-gradient(220px circle at var(--mx, -400px) var(--my, -400px), rgba(255, 255, 255, .85), transparent 70%);
@@ -46,14 +52,14 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 .rail button { height: 56px; padding: 0; border-radius: 20px; background: none; flex-direction: column; gap: 4px; font-size: 11px; line-height: 12px; color: var(--soft); }
 .rail button.sel, .tabs button.sel { color: var(--ink); }
 .rail button, .tabs button { position: relative; }
-.glider { position: absolute; left: 0; top: 0; border-radius: 20px; background: var(--solid); pointer-events: none; transition: transform .45s var(--spring), width .3s var(--ease), height .3s var(--ease), opacity .2s; }
+.glider { position: absolute; left: 0; top: 0; border-radius: 20px; background: var(--solid); pointer-events: none; transition: transform .6s var(--spring), width .6s var(--ease), height .6s var(--ease), opacity .3s; }
 .panel { position: fixed; top: 92px; border-radius: 28px; padding: 24px; overflow: auto; z-index: 2; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent;
-  transition: opacity .2s var(--ease), transform .2s var(--ease), visibility .2s; }
+  transition: opacity .45s var(--ease), transform .55s var(--ease), visibility .45s; }
 .panel.left { left: calc(var(--edge) + 88px); width: 320px; max-height: calc(100% - 112px); }
 .panel.right { right: var(--edge); width: 400px; max-height: calc(100% - 112px); }
 .panel.shut { visibility: hidden; opacity: 0; pointer-events: none; transform: translateY(12px) scale(.98); }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
-.sec.sel > *, .pane.sel > .card > * { animation: rise .45s var(--ease) backwards; }
+.sec.sel > *, .pane.sel > .card > * { animation: rise .7s var(--ease) backwards; }
 .sec.sel > :nth-child(2), .pane.sel > .card > :nth-child(2) { animation-delay: .04s; } .sec.sel > :nth-child(3), .pane.sel > .card > :nth-child(3) { animation-delay: .08s; }
 .sec.sel > :nth-child(4), .pane.sel > .card > :nth-child(4) { animation-delay: .12s; } .sec.sel > :nth-child(n+5), .pane.sel > .card > :nth-child(n+5) { animation-delay: .16s; }
 .brand, .status { animation: rise .6s .2s var(--ease) backwards; }
@@ -64,8 +70,8 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
 
 /* controls */
 button, #arSlot > * { min-height: 40px; padding: 8px 16px; border: 0; border-radius: 20px; background: var(--fill); color: var(--text); font: 500 14px/20px Geist, "Segoe UI", sans-serif; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background-color .15s var(--ease), color .15s var(--ease), transform .1s var(--ease); }
-button:hover:not(:disabled) { background: var(--fill2); } button:active:not(:disabled) { transform: scale(.95); }
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background-color .3s var(--ease), color .3s var(--ease), transform .25s var(--ease); }
+button:hover:not(:disabled) { background: var(--fill2); } button:active:not(:disabled) { transform: scale(.97); }
 button.primary { background: var(--solid); color: var(--ink); } button.primary:hover:not(:disabled) { background: #fff; }
 button.danger { color: #ffb5aa; } button:disabled { opacity: .42; cursor: default; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

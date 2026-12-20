@@ -8,13 +8,14 @@
 <link rel="icon" href="icon-192.png?v=2">
 <meta name="theme-color" content="#4d4742">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="ui.css?v=2">
+<link rel="stylesheet" href="ui.css?v=3">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
     "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
 } }
 </script>
+<script>if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { const c = document.documentElement.classList; c.add('intro'); setTimeout(() => c.remove('intro'), 15000); }</script>
 </head>
 <body>
 <section id="view"></section>
@@ -171,6 +172,7 @@
     <section class="sec" data-sec="settings">
       <h2>Settings</h2>
       <div class="body">
+        <div class="btns"><button data-sound>Sounds: on</button></div>
         <div class="grid2">
           <div><label class="f">OK if worst point ≤ (mm)</label><input type="number" id="okMM" step="0.5"></div>
           <div><label class="f">CHECK if ≤ (mm)</label><input type="number" id="warnMM" step="0.5"></div>
@@ -277,14 +279,14 @@
   </aside>
 <div class="caption glass" id="legend3d"></div>
 <div class="dock glass">
-  <button class="icon" id="rowPrev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="rowNext" data-i="right" aria-label="Next row"></button>
+  <button class="icon" id="rowPrev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="rowNext" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button class="primary r" data-act="measure">Check tile</button><span class="sep"></span>
-  <button class="icon" id="viewReset" data-i="home" title="Starting view" aria-label="Starting view"></button>
+  <button class="icon" id="viewReset" data-i="home" title="Starting view, whole vault" aria-label="Starting view, whole vault"></button>
   <button class="icon" id="viewSide" data-i="arch" title="Side view" aria-label="Side view"></button>
   <button class="icon" id="viewTop" data-i="grid" title="Top view" aria-label="Top view"></button>
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with the map shown in Results" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=30"></script>
+<script type="module" src="control.js?v=31"></script>
 </body>
 </html>
