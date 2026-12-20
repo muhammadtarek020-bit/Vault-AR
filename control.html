@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=4">
 <meta name="theme-color" content="#2b2019">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="ui.css?v=7">
+<link rel="stylesheet" href="ui.css?v=8">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -170,77 +170,42 @@
     </section>
   </aside>
 <aside class="panel right glass"><button class="close" data-i="x" aria-label="Close results"></button>
-    <div class="tabs" id="tabs">
-      <button data-show="status">Deviation</button><button data-show="heat">Heat</button><button data-show="colour">Colour</button><button data-show="magnitude">Magnitude</button>
-      <button data-show="tna">Thrust</button><button data-show="load">Load</button><button data-show="tile">Tile check</button>
-    </div>
+    <div class="tabs" id="tabs"><button data-show="accuracy">Accuracy</button><button data-show="strength">Strength</button></div>
 
-    <div class="pane" data-pane="map">
+    <div class="pane" data-pane="accuracy">
       <div class="card">
-        <h2 id="mapTitle">Deviation map</h2>
-        <div class="hint" id="mapWhat" style="margin:0"></div>
+        <h2>How close is it to the design?</h2>
         <canvas class="map" id="mapCanvas"></canvas>
-        <div class="hint" id="mapHover">The vault surface unrolled flat: left = A–B foot, right = C–D foot, crown in the middle. Click a tile to see it.</div>
+        <div class="hint" id="mapHover" style="min-height:40px"></div>
         <div class="stats" id="mapStats"></div>
         <div class="verdict" id="mapVerdict"></div>
       </div>
-    </div>
-
-    <div class="pane" data-pane="tna">
-      <div class="card">
-        <h2>Thrust network analysis</h2>
-        <div class="hint" style="margin:0">The vault is a barrel: the same arch repeats across the 1.19 m width, so its thrust network is a set of parallel arches (shown in 3D). Each arch is checked with limit analysis: masonry is safe while a line of thrust fits inside the tiles.</div>
-        <canvas class="map" id="tnaCanvas" style="cursor:default"></canvas>
-        <canvas class="map" id="forceCanvas" style="cursor:default"></canvas>
-        <div class="stats" id="tnaStats"></div>
-        <div class="verdict" id="tnaVerdict"></div>
-        <details class="more"><summary>How this is calculated</summary>
-          <p>Self-weight = density × thickness × arch length, per 1 m strip, applied along the centre line (80 segments). For each horizontal thrust H and left vertical reaction V the line of thrust is found joint by joint (moment ÷ force across the joint). The vault is <b>safe</b> if some line stays inside the thickness everywhere and every joint is in compression (no tension, no sliding, stone does not crush – Heyman's assumptions).</p>
-          <p><b>Geometric safety factor</b> = actual thickness ÷ the smallest thickness that can still contain a line of thrust. 1 = just stands, 2 or more is usually wanted for real masonry. Real tile vaults also get some help from the plaster/mortar bond, which this method ignores (it is on the safe side).</p>
-        </details>
-      </div>
-    </div>
-
-    <div class="pane" data-pane="load">
-      <div class="card">
-        <h2>Load analysis</h2>
-        <div class="hint" style="margin:0">How much load (a plank across the full width, on top of a row) the vault can carry before no line of thrust fits inside the tiles any more – the collapse load by limit analysis.</div>
-        <canvas class="map" id="capCanvas" style="cursor:pointer"></canvas>
-        <canvas class="map" id="loadCanvas" style="cursor:default"></canvas>
-        <div class="stats" id="loadStats"></div>
-        <div class="verdict" id="loadVerdict"></div>
-        <h3>Test load</h3>
-        <div class="grid2">
-          <div><label class="f">On row</label><select id="loadRow"></select></div>
-          <div><label class="f">Load (kg, across the width)</label><input type="number" id="loadKg" step="0.1" min="0"></div>
-        </div>
-        <div class="hint">Click a bar to put the test load on that row. Thickness and density are under Material.</div>
-      </div>
-    </div>
-
-    <div class="pane" data-pane="tile">
       <div class="card" id="detail">
         <h2>Tile check</h2>
-        <div class="empty" id="detailEmpty">No check selected. Click a tile in the 3D view, on a map or in the list.</div>
+        <div class="empty" id="detailEmpty">Click a tile in the 3D view, on the map or in the list.</div>
         <div id="detailBody" style="display:none">
           <div style="display:flex;align-items:center;gap:10px"><b style="font-size:18px" id="dTile"></b><span class="badge" id="dStatus"></span><span class="hint" id="dTime" style="margin:0 0 0 auto"></span></div>
-          <canvas id="heat" width="740" height="420"></canvas>
-          <div class="stats">
-            <div class="stat"><span>ΔX span</span><b id="dX"></b></div>
-            <div class="stat"><span>ΔY width</span><b id="dY"></b></div>
-            <div class="stat"><span>ΔZ height</span><b id="dZ"></b></div>
-            <div class="stat"><span>Angle design</span><b id="aD"></b></div>
-            <div class="stat"><span>Angle laid</span><b id="aM"></b></div>
-            <div class="stat"><span>Δ angle / twist</span><b id="aDelta"></b></div>
-            <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
-            <div class="stat"><span>RMS all points</span><b id="dRms"></b></div>
-            <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
-            <div class="stat"><span>Precision (±)</span><b id="dUnc"></b></div>
-            <div class="stat"><span>Warp (4th corner)</span><b id="dWarp"></b></div>
-            <div class="stat"><span>Placed by</span><b id="dPlaced"></b></div>
-          </div>
-          <div class="hint" id="dUncNote"></div>
           <div class="advice" id="dAdvice"></div>
+          <div class="stats">
+            <div class="stat"><span>Worst point</span><b id="dMax"></b></div>
+            <div class="stat"><span>Average</span><b id="dRms"></b></div>
+            <div class="stat"><span>Precision</span><b id="dUnc"></b></div>
+            <div class="stat"><span>Moved along (X)</span><b id="dX"></b></div>
+            <div class="stat"><span>Moved across (Y)</span><b id="dY"></b></div>
+            <div class="stat"><span>Moved up (Z)</span><b id="dZ"></b></div>
+          </div>
+          <canvas id="heat" width="740" height="420" aria-label="Heat map of this tile"></canvas>
+          <details class="more"><summary>All measurements of this tile</summary>
+            <div class="stats">
+              <div class="stat"><span>Angle design</span><b id="aD"></b></div>
+              <div class="stat"><span>Angle laid</span><b id="aM"></b></div>
+              <div class="stat"><span>Δ angle / twist</span><b id="aDelta"></b></div>
+              <div class="stat"><span>Touch quality</span><b id="dTouch"></b></div>
+              <div class="stat"><span>Warp (4th corner)</span><b id="dWarp"></b></div>
+              <div class="stat"><span>Placed by</span><b id="dPlaced"></b></div>
+            </div>
+            <div class="hint" id="dUncNote"></div>
+          </details>
         </div>
       </div>
       <div class="card">
@@ -258,6 +223,30 @@
         </div>
       </div>
     </div>
+    <div class="pane" data-pane="strength">
+      <div class="card">
+        <h2>How much can it carry?</h2>
+        <div class="hint" style="margin:0">Click the vault to put a load there, then change its weight. Each load is a bar across the full width of a row.</div>
+        <div id="loads"></div>
+        <div class="btns"><button id="addLoad">Add a load</button><button class="primary" id="failBtn">Show how it fails</button></div>
+        <div class="verdict" id="strVerdict" aria-live="polite"></div>
+        <canvas class="map" id="secCanvas" style="cursor:default" aria-label="The arch from the side with the line of thrust"></canvas>
+        <h3 id="useTitle">Thrust</h3>
+        <div class="hint" style="margin:0">The arch straightened out. The line must stay between the two edges. When it touches them in four places, the vault folds.</div>
+        <canvas class="map" id="useCanvas" style="cursor:default" aria-label="Thrust graph"></canvas>
+        <h3>Load</h3>
+        <div class="hint" style="margin:0">The most each row can carry on its own, in kg. The white line is the load on it now. Click a bar to move the load.</div>
+        <canvas class="map" id="capCanvas" style="cursor:pointer" aria-label="Load graph"></canvas>
+        <details class="more" id="strMore"><summary>All numbers and method</summary>
+          <div class="stats" id="strStats"></div>
+          <canvas class="map" id="forceCanvas" style="cursor:default" aria-label="Force diagram"></canvas>
+          <p>The vault is a barrel, so the same arch repeats across its 1.19 m width. The arch is checked with limit analysis: it stands as long as a line of thrust in balance with its weight and the loads fits inside the tiles, every joint is pressed together, and the tile is not crushed (force up to half of strength × thickness). The line is found exactly, with a linear programme, at 81 joints along the arch.</p>
+          <p>In the drawing, touching the edge means the limit. With mortar or glue the joints can hold a little bending, so the real line may then pass slightly outside the tiles, as in the 3D view.</p>
+          <p><b>Shape safety</b> is the real thickness divided by the thinnest thickness that would still stand with dry joints. It is so high because the design follows the ideal arch almost perfectly. A built vault is never that exact, so the thinnest thickness is a theoretical number and not one to build.</p>
+          <p><b>Not included:</b> tiles sliding, feet that move, mistakes in laying, and a load on one spot only. A heavy object on one spot would need a 3D model.</p>
+        </details>
+      </div>
+    </div>
   </aside>
 <div class="caption glass" id="legend3d"></div>
 <div class="dock glass">
@@ -266,9 +255,9 @@
   <button class="icon" id="viewReset" data-i="home" title="Starting view, whole vault" aria-label="Starting view, whole vault"></button>
   <button class="icon" id="viewSide" data-i="arch" title="Side view" aria-label="Side view"></button>
   <button class="icon" id="viewTop" data-i="grid" title="Top view" aria-label="Top view"></button>
-  <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with the map shown in Results" aria-label="Colour tiles"></button>
+  <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=37"></script>
+<script type="module" src="control.js?v=38"></script>
 </body>
 </html>

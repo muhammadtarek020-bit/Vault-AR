@@ -223,6 +223,12 @@ export function makeStudio(renderer, camera, controls) {
   };
   st.whole = (all = true) => { st.demo = null; st.building = !all; shownRow = null; st.onRow(); };
   st.play = () => { if (st.demo !== null) return st.whole(); st.demo = 0; demoT = 0; st.onRow(); };   // the build film: row after row, tile by tile
+  // the failure film (collapse.js) moves the tiles itself; null: they are laid again, row by row
+  let fall = null;
+  st.collapse = film => {
+    if (film) st.whole(); fall = film;
+    for (const m of st.tiles) { const s = m.userData; s.redo = false; s.lift = s.v = 0; s.p = film || calm ? 1 : 0; s.wait = film ? 0 : (s.tile.row - 1) * 0.06 + s.tile.col * 0.015; }
+  };
   if (playBtn) playBtn.onclick = st.play;
   // another material: a scan line passes and changes the tiles behind it
   st.material = (key, sweep = true) => { if (!MATS[key]) key = 'custom'; if (key === mat) return; mat = key; if (sweep) st.scan(); else st.tiles.forEach(m => dress(m, mat)); };
@@ -320,11 +326,13 @@ export function makeStudio(renderer, camera, controls) {
     reveal += ((!stage && overT > 0 && !U.uHolo.value ? 1 : 0) - reveal) * (calm ? 1 : 1 - Math.exp(-dt * 5)); st.dims?.userData.reveal(reveal);
     // the build film
     if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= st.tiles.at(-1).userData.tile.row) st.whole(); else { st.demo++; st.onRow(); } }
+    if (fall && !fall.done) { fall.step(dt); moving = true; }
     for (const t of st.tiles) {
       const s = t.userData; if (s.mat !== mat && (scanT < 0 || U.uScan.value > s.along)) dress(t, mat);
       t.material.color.lerp(s.to, k);
       const sel = s.tile.name === st.selected, near = t === hover && s.goal && !U.uHolo.value;
       s.uSel.value += ((sel ? 1 : near ? 0.35 : 0) - s.uSel.value) * k;
+      if (fall) { s.uIn.value = 1; t.castShadow = true; continue; }
       const up = calm || !s.goal ? 0 : sel ? 0.055 : near ? 0.02 : 0, old = s.p;
       s.v += ((up - s.lift) * 110 - s.v * 19) * dt; s.lift += s.v * dt;
       if (s.wait > 0) s.wait -= dt;

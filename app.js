@@ -15,8 +15,8 @@ import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=15';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey } from './assistant.js?v=13';
 import { createMedia } from './media.js?v=10';
-import * as AN from './analysis.js?v=4';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=8';
+import * as AN from './analysis.js?v=5';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=9';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -934,8 +934,7 @@ function runAnalysis() {
     caps.push({ row: r, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) });
   }
   const weakest = caps.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null);
-  const k = AN.jointOfRow(A, data, ST.loadRow);
-  const load = k == null ? null : AN.analyse(A, { k, W: ST.loadKg * 9.81 / geoA.width });
+  const on = AN.loadsOf(A, data, ST).filter(l => !l.foot), load = on.length ? AN.analyse(A, on) : null;      // the laptop can add more loads
   AR = { A, self, caps, weakest, load, cap: caps.find(c => c.row === ST.loadRow), selfKg: kg(A.Wself) };
   drawThrust(); drawMenu(); dirty = true;
 }
@@ -953,8 +952,8 @@ function analysisLines() {
     [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#f7f4f0']];
   if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#d6cfc8']);
   else if (load) {
-    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#6fdc97' : '#ff8a7a', true]);
-    if (cap) L.push([`Collapse there at about ${cap.kg.toFixed(1)} kg`, '#d6cfc8']);
+    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow}${ST.more?.length ? ` + ${ST.more.length} more` : ''} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#6fdc97' : '#ff8a7a', true]);
+    if (cap) L.push([`Row ${ST.loadRow} alone can carry ${cap.kg.toFixed(1)} kg`, '#d6cfc8']);
   }
   L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#d6cfc8']);
   return L;

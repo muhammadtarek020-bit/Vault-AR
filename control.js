@@ -8,8 +8,10 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
   checksJSON, checksCSV, download } from './core.js?v=6';
 import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
-import * as AN from './analysis.js?v=4';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=8';
+import * as AN from './analysis.js?v=5';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=9';
+import { makeCollapse } from './collapse.js?v=1';
+import { calm } from './fx.js?v=3';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -19,8 +21,7 @@ let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
-let shown = localStorage.getItem('vaultAR.desk.show') || 'status';   // what the right strip shows
-if (shown === 'tna' || shown === 'load') shown = 'status';            // their lines would show through the opening
+let shown = 'accuracy';                                          // what the right strip shows: accuracy | strength
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -123,7 +124,7 @@ for (const mesh of tileMeshes.values()) {
   mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
 studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
-studio.onRow = () => renderState(); studio.pick = name => select(name);
+studio.onRow = () => renderState(); studio.pick = name => { if (shown === 'accuracy') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
@@ -131,34 +132,33 @@ let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
-  const mapMode = tintTiles && results.length && ['status', 'heat', 'colour', 'magnitude'].includes(shown) ? shown : null;
-  const structural = shown === 'tna' || shown === 'load';
-  studio.dims.visible = studio.solid = !structural; studio.selected = selected; studio.paint(row);
+  const mapMode = tintTiles && results.length && shown === 'accuracy';
+  const structural = shown === 'strength', see = film ? 1 : 0.2;
+  studio.dims.visible = studio.solid = !structural; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
     const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
-    if (structural) mat.opacity = 0.2;
+    if (structural) mat.opacity = see;
     else if (mapMode && r) {
-      const c = mapMode === 'status' ? AN.STATUS_RGB[r.status] : mapMode === 'colour' ? AN.divRGB(r.devN.reduce((a, v) => a + v, 0) / r.devN.length, settings)
-        : AN.heatRGB(mapMode === 'magnitude' ? AN.magnitude(r) : r.maxMM, settings);
+      const c = AN.STATUS_RGB[r.status];
       mesh.userData.to.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
     }
     else if (mapMode) mesh.userData.to.set(CLAY.plain);
     if (mapMode || structural) mesh.userData.uHot.value = 0;
-    mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = !structural;
+    mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = !structural || !!film;
     const sel = name === selected;
-    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = structural;
+    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = structural && !film;
   }
   heatGroup.clear();
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
   heatGroup.visible = !structural;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
-  $('legend3d').innerHTML = structural ? 'Yellow lines show how the weight travels through the vault to the floor'
-    : mapMode === 'status' ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
-    : mapMode ? AN.MAPS[mapMode].title + ' on the checked tiles' : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
+  $('legend3d').innerHTML = structural ? film ? 'The vault folds at its 4 weakest lines' : 'The lines show how the weight travels to the floor. Click the vault to move the load'
+    : mapMode ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
+    : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
 // thrust network in 3D: the line of thrust repeated across the width + cross ties
 function drawNetwork(line, col = 0xffd60a) {
-  networkGroup.clear();
+  wipe(networkGroup);
   if (!line) return;
   const ys = Array.from({ length: 8 }, (_, i) => geo.yMin + geo.width * i / 7);
   const mat = new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 });
@@ -241,47 +241,40 @@ function drawHeat(r) {
 function select(name) { selected = name; refreshAll(); }
 
 // ---------- right strip: what is shown ----------
-const MAP_MODES = ['status', 'heat', 'colour', 'magnitude'];
 function show(what) {
-  shown = what; localStorage.setItem('vaultAR.desk.show', what);
-  const pane = MAP_MODES.includes(what) ? 'map' : what;
-  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === pane));
+  shown = what;
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === what));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
-  $('viewMap').hidden = !MAP_MODES.includes(what);
-  if (what === 'tna' || what === 'load') structure(); else drawNetwork(null);
+  $('viewMap').hidden = what !== 'accuracy';
+  if (what === 'strength') { renderLoads(); structure(); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); }
   refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
 
-// surface maps
+// the accuracy map
 let hits = [];
+const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+const side = r => { const m = mean(r.devN); return Math.abs(m) < 0.5 ? 'level with the design' : `${Math.abs(m).toFixed(1)} mm ${m > 0 ? 'above' : 'below'} the design`; };
+function mapNote(n) {
+  const r = n && results.find(x => x.tile === n);
+  $('mapHover').innerHTML = !n ? 'This is the vault unrolled flat. The number is the worst distance from the design in mm. Click a tile to see how it moved.'
+    : r ? `<b>${n}</b> <span class="badge ${r.status}">${r.status}</span> ${side(r)}, moved ${AN.magnitude(r).toFixed(1)} mm` : `<b>${n}</b> is not checked yet`;
+}
 function renderMap() {
-  if (!MAP_MODES.includes(shown)) return;
-  const m = AN.MAPS[shown]; $('mapTitle').textContent = m.title; $('mapWhat').textContent = m.what;
-  hits = AN.drawMap($('mapCanvas'), geo, shown, results, settings, selected);
-  const st = AN.mapStats(results, data, shown);
-  const cells = shown === 'status' ? [['Tiles checked', st.checked], ['OK', st.OK], ['CHECK', st.CHECK], ['FIX', st.FIX], ['Mean deviation', st.meanDev], ['Worst', st.maxDev]]
-    : shown === 'heat' ? [['Tiles checked', st.checked], ['Mean deviation', st.meanDev], ['Worst', st.maxDev]]
-    : shown === 'colour' ? [['Tiles checked', st.checked], ['Highest above', st.above], ['Deepest below', st.below]]
-    : [['Tiles checked', st.checked], ['Mean displacement', st.meanMag], ['Largest', st.maxMag]];
-  $('mapStats').innerHTML = cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
-  const v = $('mapVerdict');
-  if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch the 4 top corners of a laid tile – it appears here in colour.'; }
-  else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `<b>${st.FIX} tile${st.FIX > 1 ? 's need' : ' needs'} fixing</b> – click one to see what to do.`; }
-  else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `<b>${st.CHECK} tile${st.CHECK > 1 ? 's are' : ' is'} close to the limit</b>, the rest are within tolerance.`; }
+  if (shown !== 'accuracy') return;
+  hits = AN.drawMap($('mapCanvas'), geo, results, selected); mapNote(selected);
+  const st = AN.mapStats(results, data);
+  $('mapStats').innerHTML = [['Tiles checked', st.checked], ['Average', st.meanDev], ['Worst', st.worst ? `${st.worst.maxMM} mm` : '–']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  const v = $('mapVerdict'), n = (c, one, many) => `<b>${c} ${c > 1 ? many : one}</b>`;
+  if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch the 4 top corners of a laid tile. It then appears here in colour.'; }
+  else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `${n(st.FIX, 'tile needs fixing.', 'tiles need fixing.')} Click a red one to see what to do.`; }
+  else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `${n(st.CHECK, 'tile is close to the limit.', 'tiles are close to the limit.')} The rest are fine.`; }
   else { v.className = 'verdict good'; v.innerHTML = '<b>All checked tiles are within tolerance.</b>'; }
 }
-const mapCv = $('mapCanvas');
-mapCv.onclick = e => { const r = mapCv.getBoundingClientRect(), n = AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top); if (n) select(n); };
-mapCv.onmousemove = e => {
-  const r = mapCv.getBoundingClientRect(), n = AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top);
-  const c = n && results.find(x => x.tile === n);
-  $('mapHover').innerHTML = !n ? 'The vault surface unrolled flat: left = A–B foot, right = C–D foot, crown in the middle. Click a tile to see it.'
-    : c ? `<b>${n}</b> · <span class="badge ${c.status}">${c.status}</span> worst ${c.maxMM} mm · moved ${AN.magnitude(c).toFixed(1)} mm (X ${fmt(c.dx)} Y ${fmt(c.dy)} Z ${fmt(c.dz)}) · ${c.advice}`
-    : `<b>${n}</b> · not checked yet`;
-};
+const mapCv = $('mapCanvas'), mapTile = e => { const r = mapCv.getBoundingClientRect(); return AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top); };
+mapCv.onclick = e => { const n = mapTile(e); if (n) select(n === selected ? null : n); };
+mapCv.onmousemove = e => mapNote(mapTile(e) || selected); mapCv.onmouseleave = () => mapNote(selected);
 
-// thrust network + load
 // material: drives density, thickness, strength, joints and the deviation tolerances
 const tileLayer = +(geo.thick * 1000).toFixed(1);
 const presetOf = key => { const m = AN.MATERIALS[key] || AN.MATERIALS.tile; return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() }; };
@@ -289,14 +282,12 @@ const STRUCT = { ...presetOf('tile'), layers: 1, loadRow: 3, loadKg: 5, ...JSON.
 if (STRUCT.thick == null || STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1);
 $('material').innerHTML = Object.entries(AN.MATERIALS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
 $('joint').innerHTML = Object.entries(AN.JOINTS).map(([k, j]) => `<option value="${k}">${j.label}</option>`).join('');
-$('loadRow').innerHTML = Array.from({ length: data.rows }, (_, i) => `<option value="${i + 1}">row ${i + 1}</option>`).join('');
 const fillStruct = () => {
   const m = AN.MATERIALS[STRUCT.material];
   $('material').value = STRUCT.material; $('matNote').textContent = m.note; $('matTag').textContent = m.label.split(' (')[0].replace('…', '');
   $('layers').value = String(STRUCT.layers); $('layerMM').value = STRUCT.layerMM; $('thick').value = STRUCT.thick; $('density').value = STRUCT.density;
   $('fc').value = STRUCT.fc; $('ft').value = STRUCT.ft; $('joint').value = STRUCT.joint;
   [$('mOk').value, $('mWarn').value, $('mOkDeg').value, $('mWarnDeg').value] = STRUCT.tol;
-  $('loadRow').value = STRUCT.loadRow; $('loadKg').value = STRUCT.loadKg;
 };
 // the tolerances belong to the material: copy them into the check settings and send them to the headset
 function applyTolerances(announce) {
@@ -308,7 +299,7 @@ function applyTolerances(announce) {
   refreshAll();
 }
 const saveStruct = (push = true) => {
-  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); capCache = null; studio.material(STRUCT.material); fillStruct(); colorTiles(); if (shown === 'tna' || shown === 'load') structure();
+  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); stopFilm(); studio.material(STRUCT.material); fillStruct(); colorTiles(); if (shown === 'strength') { renderLoads(); structure(); }
   if (push) send({ type: 'struct', struct: STRUCT });             // keep the headset's menu in step
 };
 // the material / layers / test load were changed from the menu in the headset
@@ -330,71 +321,115 @@ $('fc').onchange = () => { const v = num('fc', 0.01); if (v) STRUCT.fc = v; save
 $('ft').onchange = () => { const v = num('ft', 0); if (v != null) STRUCT.ft = v; saveStruct(); };
 $('joint').onchange = () => { STRUCT.joint = $('joint').value; STRUCT.ft = AN.JOINTS[STRUCT.joint].ft; saveStruct(); };
 ['mOk', 'mWarn', 'mOkDeg', 'mWarnDeg'].forEach((id, i) => { $(id).onchange = () => { const v = num(id, 0.1); if (v) STRUCT.tol[i] = v; saveStruct(); applyTolerances(true); }; });
-$('loadRow').onchange = () => { STRUCT.loadRow = +$('loadRow').value; saveStruct(); };
-$('loadKg').onchange = () => { const v = num('loadKg', 0); if (v != null) STRUCT.loadKg = v; saveStruct(); };
-fillStruct();let capCache = null;
+fillStruct();
 const kg = N => N * geo.width / 9.81;                            // N per m strip -> kg over the full width
 const force = N => N >= 1000 ? (N / 1000).toFixed(2) + ' kN' : N >= 10 ? N.toFixed(0) + ' N' : N.toFixed(1) + ' N';   // total over the width
 const stress = kPa => kPa >= 1000 ? (kPa / 1000).toFixed(2) + ' MPa' : kPa >= 1 ? kPa.toFixed(0) + ' kPa' : (kPa * 1000).toFixed(0) + ' Pa';
+const kgText = v => v >= 100 ? v.toFixed(0) + ' kg' : v.toFixed(1) + ' kg';
 const statHTML = cells => cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
-const arch = () => AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
-const capRow = (A, i) => { const k = AN.jointOfRow(A, data, i + 1); if (k == null) return null; const foot = k <= 2 || k >= A.N - 2; return { row: i + 1, k, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; };
-// the load each row can carry takes a moment to work out: done row by row in spare time, so opening Load does not stop the picture
-function warmLoad() {
-  const A = arch(), key = JSON.stringify(STRUCT), rows = [], idle = window.requestIdleCallback || (f => setTimeout(f, 50));
-  const next = () => { if (capCache || key !== JSON.stringify(STRUCT)) return; if (rows.length < data.rows) { rows.push(capRow(A, rows.length)); idle(next); } else capCache = rows.filter(Boolean); };
-  idle(next);
+
+// ---------- strength: loads on the vault ----------
+const allLoads = () => [{ row: STRUCT.loadRow, kg: STRUCT.loadKg }, ...(STRUCT.more || [])], MAX_LOADS = 4;
+let touched = 0, base = null, ST = null, film = null;
+function setLoads(list, done = true) {
+  ({ row: STRUCT.loadRow, kg: STRUCT.loadKg } = list[0]); STRUCT.more = list.slice(1); touched = Math.min(touched, list.length - 1); stopFilm();
+  if (done) { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); send({ type: 'struct', struct: STRUCT }); renderLoads(); }
+  structure();
 }
-addEventListener('opening-over', () => setTimeout(warmLoad, 2500), { once: true });
+const changeLoad = (i, part, done) => { touched = i; setLoads(allLoads().map((l, n) => n === i ? { ...l, ...part } : l), done); };
+// what the vault can carry depends only on the material, so it is worked out once
+function strengthBase() {
+  const key = [STRUCT.thick, STRUCT.density, STRUCT.fc, STRUCT.ft].join(); if (base?.key === key) return base;
+  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
+  const caps = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1), foot = k <= 2 || k >= A.N - 2; return { row: i + 1, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; });
+  return base = { key, A, self: AN.analyse(A), caps, weakest: caps.reduce((a, c) => c.kg < a.kg ? c : a) };
+}
+function renderLoads() {
+  const { caps, weakest } = strengthBase();
+  $('loads').innerHTML = allLoads().map((l, i, all) => {
+    const cap = caps[l.row - 1], top = Math.max(l.kg, (cap.foot ? weakest.kg * 3 : cap.kg * 1.5), 1), step = top > 200 ? 5 : top > 40 ? 0.5 : 0.1, max = Math.ceil(top / step / 10) * step * 10;
+    return `<div class="load" data-i="${i}"><select aria-label="Row of load ${i + 1}">${caps.map(c => `<option value="${c.row}"${c.row === l.row ? ' selected' : ''}>Row ${c.row}</option>`).join('')}</select>` +
+      `<input type="range" min="0" max="${max}" step="${step}" value="${l.kg}" aria-label="Weight of load ${i + 1}"><label><input type="number" min="0" step="0.1" value="${l.kg}" aria-label="Weight of load ${i + 1} in kg">kg</label>` +
+      (all.length > 1 ? `<button class="x" title="Remove this load" aria-label="Remove load ${i + 1}">${icon('x')}</button>` : '') + '</div>';
+  }).join('');
+  $('addLoad').hidden = allLoads().length >= MAX_LOADS;
+}
+const loadIndex = e => +e.target.closest('.load').dataset.i;
+$('loads').oninput = e => { if (e.target.type !== 'range') return; e.target.parentElement.querySelector('[type=number]').value = e.target.value; changeLoad(loadIndex(e), { kg: +e.target.value }, false); };
+$('loads').onchange = e => { const v = parseFloat(e.target.value); changeLoad(loadIndex(e), e.target.tagName === 'SELECT' ? { row: v } : { kg: isFinite(v) && v >= 0 ? Math.min(v, 1e5) : 0 }); };
+$('loads').onclick = e => { if (e.target.closest('.x')) { const i = loadIndex(e); setLoads(allLoads().filter((_, n) => n !== i)); } };
+$('addLoad').onclick = () => { const used = allLoads().map(l => l.row), row = [7, 4, 10, 8, 6].find(r => !used.includes(r)) ?? 7; touched = used.length; setLoads([...allLoads(), { row, kg: Math.max(0.1, +(strengthBase().caps[row - 1].kg / 4).toFixed(1)) }]); };
+
+// the loads in 3D: an iron bar across the row with its weight written above it; thrust lines and hinges belong to the same drawing
+const loadGroup = new THREE.Group(), hingeGroup = new THREE.Group(); scene.add(loadGroup, hingeGroup);
+const iron = new THREE.MeshStandardMaterial({ color: 0x38322e, roughness: 0.45, metalness: 0.3 }), midY = geo.yMin + geo.width / 2;
+function weightLabel(text) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 80; const g = c.getContext('2d'); g.font = '500 50px Geist, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 10; g.lineJoin = 'round'; g.strokeStyle = 'rgba(35,31,28,.85)'; g.strokeText(text, 128, 42); g.fillStyle = '#fff'; g.fillText(text, 128, 42);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.set(0.29, 0.09, 1); s.renderOrder = 6; return s;
+}
+const wipe = g => { g.traverse(o => { if (o !== g) { o.geometry?.dispose(); o.material?.map?.dispose(); if (o.material !== iron) o.material?.dispose(); } }); g.clear(); };
+function drawLoads(A, loads, hinges, color) {
+  wipe(loadGroup); wipe(hingeGroup);
+  for (const l of loads) if (l.kg > 0) {
+    const [x, z] = A.c[l.k], [tx, tz] = A.T[l.k], s = Math.min(0.15, 0.035 + 0.02 * Math.sqrt(l.kg)), lift = Math.min(0.1, Math.abs(tz / tx) * s / 2), top = geo.thick / 2 / Math.max(0.3, tx) + lift;
+    const c = toV([x, midY, z + top + s / 2]), bar = new THREE.Mesh(new THREE.BoxGeometry(s, s, geo.width).translate(c.x, c.y, c.z), iron), tag = weightLabel(`${+l.kg.toFixed(1)} kg`);
+    bar.castShadow = true; bar.userData = { c, k: l.k, s }; tag.position.copy(toV([x, midY, z + top + s + 0.07])); loadGroup.add(bar, tag);
+  }
+  for (const q of hinges) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, geo.width, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true }));
+    rod.position.copy(toV([A.c[q.k][0] + q.side * A.h * A.Nn[q.k][0], midY, A.c[q.k][1] + q.side * A.h * A.Nn[q.k][1]])); rod.renderOrder = 6; hingeGroup.add(rod);
+  }
+}
 function structure() {
-  const A = arch();
-  const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], jointName = AN.JOINTS[STRUCT.joint].label.split(' (')[0].split(' –')[0].toLowerCase();
-  const self = AN.analyse(A);
-  if (shown === 'tna') {
-    AN.drawSection($('tnaCanvas'), A, self, { height: 290 });
-    AN.drawForce($('forceCanvas'), A, self);
-    const L = self.best || self.crit;
-    $('tnaStats').innerHTML = statHTML([
-      ['Material', matName], ['Thickness', STRUCT.thick + ' mm'], ['Self-weight', kg(A.Wself) < 10 ? kg(A.Wself).toFixed(2) + ' kg' : kg(A.Wself).toFixed(0) + ' kg'],
-      ['Safety factor (shape)', self.gsf.toFixed(2)], ['Strength used', self.crushUse != null ? (self.crushUse * 100).toFixed(self.crushUse < 0.01 ? 2 : 0) + ' %' : '–'], ['Joints', jointName],
-      ['Thrust H min', self.minH ? force(self.minH.H * geo.width) : '–'], ['Thrust H max', self.maxH ? force(self.maxH.H * geo.width) : '–'],
-      ['Needs at least', self.tMinMM.toFixed(1) + ' mm'],
-      ['Push on each foot', L ? force(L.H * geo.width) + ' sideways' : '–'], ['Weight on each foot', L ? force(L.V * geo.width) : '–'],
-      ['Stress (average)', self.maxStressKPa ? stress(self.maxStressKPa) : '–'],
-    ]);
-    const v = $('tnaVerdict');
-    if (self.safe && self.geomSafe && self.gsf >= 2) { v.className = 'verdict good'; v.innerHTML = `<b>Safe under its own weight</b> – the shape alone gives a safety factor of ${self.gsf.toFixed(2)}, and the ${matName.toLowerCase()} uses only ${(self.crushUse * 100).toFixed(1)} % of its strength.`; }
-    else if (self.safe && self.geomSafe) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands, but with little margin</b> (safety factor ${self.gsf.toFixed(2)}; about 2 or more is usual). Lines of thrust fit between the green (lowest thrust) and red (highest thrust) dashed lines.${A.Mt ? ` The ${jointName} joints add some extra help.` : ''}`; }
-    else if (self.safe) { v.className = 'verdict warn'; v.innerHTML = `<b>Stands only because the joints are connected</b> (${jointName}). With dry joints no line of thrust would fit in ${STRUCT.thick} mm – the shape needs ${self.tMinMM.toFixed(1)} mm. Where the line leaves the material the joints work in bending; if they fail (humidity, peeling glue) it would fold.`; }
-    else if (self.crushLimited) { v.className = 'verdict bad'; v.innerHTML = `<b>The ${matName.toLowerCase()} would crush</b> – a line of thrust exists, but the force is more than ${STRUCT.fc} MPa × ${STRUCT.thick} mm can take. Use a thicker or stronger material.`; }
-    else { v.className = 'verdict bad'; v.innerHTML = `<b>No line of thrust fits inside ${STRUCT.thick} mm</b>${A.Mt ? `, even with the ${jointName} joints` : ''}. This shape needs at least <b>${self.tMinMM.toFixed(1)} mm</b> with dry joints (safety factor now ${self.gsf.toFixed(2)}). Add layers or use stronger connections (glue).`; }    drawNetwork(L, self.safe ? 0xffd60a : 0xff4b3e);
+  const { A, self, caps, weakest } = strengthBase(), loads = AN.loadsOf(A, data, STRUCT), on = loads.filter(l => !l.foot && l.kg > 0);
+  const lim = on.length && self.safe ? AN.limit(A, on) : null, f = lim ? lim.factor : Infinity, now = AN.analyse(A, on), fails = !self.safe || f < 1;
+  const level = fails ? 'bad' : (lim ? f : self.gsf) >= 2 ? 'good' : 'warn', color = AN.rgb(AN.RESULT[level]), hinges = fails && lim ? lim.hinges : [], L = fails && lim ? lim.line : now.best || now.crit;
+  ST = { A, on, lim };
+  const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], one = on.length === 1 ? on[0] : null, cap = one && caps[one.row - 1].kg;
+  const limitText = one ? `Row ${one.row} can carry <b>${kgText(cap)}</b>` : `These loads together can be <b>${f >= 10 ? f.toFixed(0) : f.toFixed(1)} times</b> as heavy before it fails`;
+  const v = $('strVerdict'); v.className = 'verdict ' + level;
+  v.innerHTML = !self.safe ? (self.crushLimited ? `<b>The ${matName.toLowerCase()} would crush.</b> The force is more than ${STRUCT.fc} MPa can take at ${STRUCT.thick} mm. Choose a thicker or stronger material under Material.`
+      : `<b>It cannot stand.</b> At ${STRUCT.thick} mm with these joints it falls under its own weight. Add layers or choose stronger joints under Material.`)
+    : !on.length ? `<b>It stands under its own weight.</b> ${loads.some(l => l.foot && l.kg > 0) ? 'This load sits on the foot, so it goes straight into the floor. Move it to a higher row to test the vault.' : 'Give a load some weight to test it.'}`
+    : fails ? `<b>It fails.</b> ${one ? `${limitText}, so ${kgText(one.kg)} is too much.` : `These loads together are <b>${(1 / f).toFixed(1)} times</b> too heavy.`} ${lim.hinges.length ? 'The dots show where it opens like a hinge.' : 'The material would crush there.'}`
+    : level === 'warn' ? `<b>Safe, but with little margin.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.` : `<b>Safe.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.`;
+  if (self.safe && !self.geomSafe) v.innerHTML += ' It stands only because the joints hold: with dry joints it would fall.';
+  $('failBtn').hidden = !lim?.hinges.length;
+  $('useTitle').textContent = fails ? 'Thrust at the moment it fails' : 'Thrust';
+  AN.drawSection($('secCanvas'), A, L, { loads: loads.filter(l => l.kg > 0), hinges, color }); if (L) AN.drawUse($('useCanvas'), L, hinges, color); AN.drawCapacity($('capCanvas'), caps, loads, color);
+  if ($('strMore').open) {
+    const P = now.best || now.crit, weight = N => kg(N) < 10 ? kg(N).toFixed(2) + ' kg' : kg(N).toFixed(0) + ' kg'; AN.drawForce($('forceCanvas'), A, now);
+    $('strStats').innerHTML = statHTML([['Material', matName], ['Thickness', STRUCT.thick + ' mm'], ['Vault weight', weight(A.Wself)],
+      ['Weakest row', weakest.kg ? `${weakest.row}: ${kgText(weakest.kg)}` : '–'], ['Shape safety, dry', self.gsf.toFixed(1)], ['Thinnest that stands', self.tMinMM.toFixed(1) + ' mm'],
+      ['Push on each foot', P ? force(P.H * geo.width) : '–'], ['Lowest push', now.minH ? force(now.minH.H * geo.width) : '–'], ['Highest push', now.maxH ? force(now.maxH.H * geo.width) : '–'],
+      ['Average stress', now.maxStressKPa ? stress(now.maxStressKPa) : '–'], ['Strength used', now.crushUse != null ? (now.crushUse * 100).toFixed(now.crushUse < 0.1 ? 1 : 0) + ' %' : '–'], ['Joints', AN.JOINTS[STRUCT.joint].label.split(' – ')[0].split(' (')[0]]]);
   }
-  if (shown === 'load') {
-    if (!capCache) capCache = Array.from({ length: data.rows }, (_, i) => capRow(A, i)).filter(Boolean);
-    AN.drawCapacity($('capCanvas'), capCache, STRUCT.loadRow);
-    const k = AN.jointOfRow(A, data, STRUCT.loadRow), W = STRUCT.loadKg * 9.81 / geo.width;
-    const res = AN.analyse(A, { k, W });
-    AN.drawSection($('loadCanvas'), A, res, { height: 260, point: { k, label: `${STRUCT.loadKg} kg on row ${STRUCT.loadRow}` }, showRange: false });
-    const capHere = capCache.find(c => c.row === STRUCT.loadRow)?.kg ?? 0, weakest = capCache.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null), onFoot = capCache.find(c => c.row === STRUCT.loadRow)?.foot;
-    $('loadStats').innerHTML = statHTML([
-      ['Test load', STRUCT.loadKg + ' kg'], ['Most on row ' + STRUCT.loadRow, onFoot ? 'on the foot' : capHere.toFixed(1) + ' kg'], ['Weakest row', weakest ? `row ${weakest.row}: ${weakest.kg.toFixed(1)} kg` : '–'],
-      ['Material', matName], ['Self-weight', kg(A.Wself) < 10 ? kg(A.Wself).toFixed(2) + ' kg' : kg(A.Wself).toFixed(0) + ' kg'], ['Strength used', res.crushUse != null ? (res.crushUse * 100).toFixed(res.crushUse < 0.01 ? 2 : 0) + ' %' : '–'],
-    ]);
-    const v = $('loadVerdict');
-    if (!self.safe) { v.className = 'verdict bad'; v.innerHTML = `<b>Already at the limit under its own weight</b> in ${matName.toLowerCase()} at ${STRUCT.thick} mm, so it has no spare capacity for extra load. Add layers, or choose glued joints / a stronger material under Material.`; }
-    else if (onFoot) { v.className = 'verdict good'; v.innerHTML = `<b>Row ${STRUCT.loadRow} sits on the foot</b> – a load there goes straight into the floor and does not bend the arch. Put the test load on a row higher up.`; }
-    else if (res.safe) { v.className = 'verdict ' + (STRUCT.loadKg <= capHere / 2 ? 'good' : 'warn'); v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is carried</b> – a line of thrust still fits (yellow). It would collapse at about <b>${capHere.toFixed(1)} kg</b> there${STRUCT.loadKg > capHere / 2 ? '; that is less than a safety factor of 2 – keep loads smaller' : ''}.`; }
-    else { v.className = 'verdict bad'; v.innerHTML = `<b>${STRUCT.loadKg} kg on row ${STRUCT.loadRow} is too much</b> – ${res.crushLimited ? 'the material would crush under it' : 'no line of thrust fits any more (the red line leaves the material), so it would fold at hinges'}. Limit there: about <b>${capHere.toFixed(1)} kg</b>.`; }
-    drawNetwork(res.best || res.crit, res.safe ? 0xffd60a : 0xff4b3e);
-  }
+  if (!film) { const c = new THREE.Color(`rgb(${AN.RESULT[level]})`); drawNetwork(L, c); drawLoads(A, loads, hinges, c); }
 }
-$('capCanvas').onclick = e => {
-  if (!capCache?.length) return;
-  const r = $('capCanvas').getBoundingClientRect(), bw = (r.width - 50) / capCache.length, i = Math.floor((e.clientX - r.left - 40) / bw);
-  if (capCache[i]) { STRUCT.loadRow = capCache[i].row; fillStruct(); localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); structure(); }
-};
+$('strMore').ontoggle = () => { if (shown === 'strength') structure(); };
+$('capCanvas').onclick = e => { const r = $('capCanvas').getBoundingClientRect(), row = Math.floor((e.clientX - r.left - 8) / ((r.width - 16) / data.rows)) + 1; if (row >= 1 && row <= data.rows) changeLoad(touched, { row }); };
+
+// ---------- the failure film ----------
+function playFilm() {
+  const { A, on, lim } = ST; if (!lim?.hinges.length) return;
+  const heavy = on.map(l => ({ ...l, kg: l.kg * lim.factor })), mech = AN.mechanism(A, lim.hinges, on); networkGroup.clear(); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
+  loadGroup.remove(...loadGroup.children.filter(o => o.isSprite)); const red = AN.rgb(AN.RESULT.bad);
+  AN.drawSection($('secCanvas'), A, lim.line, { loads: heavy, hinges: lim.hinges, color: red }); AN.drawUse($('useCanvas'), lim.line, lim.hinges, red); $('useTitle').textContent = 'Thrust at the moment it fails';
+  const along = ({ x, y }) => { let best = [Infinity, 0]; for (let i = 0; i < A.N; i++) { const a = A.c[i], b = A.c[i + 1], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (y - a[1]) * uz) / (ux * ux + uz * uz))), d = Math.hypot(a[0] + t * ux - x, a[1] + t * uz - y); if (d < best[0]) best = [d, i + t]; } return best[1]; };
+  const blocks = [...tileMeshes.values()].map(m => { const { c, n, tile } = m.userData; return { mesh: m, c, flat: Math.atan2(n.y, n.x), k: along(c), half: [tile.len_mm / 2000, 0.07], t: geo.thick }; });
+  for (const m of loadGroup.children) if (m.isMesh) blocks.push({ mesh: m, c: m.userData.c, flat: Math.PI / 2, k: m.userData.k, half: [m.userData.s / 2, geo.width / 2], t: m.userData.s });
+  film = makeCollapse(blocks, mech, hingeGroup.children, calm); studio.collapse(film); colorTiles();
+  studio.fly([1.15, 1.0, 3.1], [0, 0.5, -0.6], 1400);
+  $('failBtn').textContent = 'Build it again'; $('strVerdict').className = 'verdict bad';
+  $('strVerdict').innerHTML = `<b>${on.length === 1 ? `Row ${on[0].row} fails at ${kgText(heavy[0].kg)}.` : `It fails when the loads reach ${kgText(heavy.reduce((a, l) => a + l.kg, 0))} in total.`}</b> The vault opens at 4 hinges and folds. The hinges are calculated; the fall is an illustration in slow motion.`;
+}
+function stopFilm() {
+  if (!film) return; film = null; studio.collapse(null); wipe(loadGroup); wipe(hingeGroup); $('failBtn').textContent = 'Show how it fails'; colorTiles();
+}
+$('failBtn').onclick = () => { if (film) { stopFilm(); structure(); } else playFilm(); };
 let panelW = 0;                                                   // only a new width needs a new drawing
-new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (MAP_MODES.includes(shown)) renderMap(); else if (shown === 'tna' || shown === 'load') structure(); }).observe(document.querySelector('.panel.right'));
+new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else structure(); }).observe(document.querySelector('.panel.right'));
 
 const rail = initRail('vaultAR.desk.section', 'link', () => frameView(camera, renderer));
 function renderDetail() {
