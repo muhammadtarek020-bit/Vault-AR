@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalan Vault AR – camera test</title>
+<link rel="icon" href="icon-192.png?v=4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ui.css?v=8">
+<style>
+html, body { height: auto; min-height: 100%; overflow: auto; }
+main { max-width: 640px; margin: 48px auto; padding: 32px; border-radius: 24px; position: relative; }
+main ol { font-size: 16px; line-height: 24px; } main input { width: 88px; } main a { color: inherit; }
+#say { font-size: 16px; line-height: 24px; margin: 20px 0 0; } #report { white-space: pre-wrap; font: 400 13px/20px var(--mono); margin: 16px 0 0; user-select: all; }
+body > canvas { display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+</script>
+<script src="https://unpkg.com/js-aruco2@2.0.0/src/cv.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/js-aruco2@2.0.0/src/aruco.js" crossorigin="anonymous"></script>
+</head>
+<body>
+<main class="glass">
+  <h2>Camera test</h2>
+  <p>Finds out how many millimetres off the headset's camera is when it reads a printed code. It takes about three minutes.</p>
+  <ol>
+    <li>Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % (actual size).</li>
+    <li>Tape it flat to a table in good light. It must not move during the test.</li>
+    <li>Measure one black square with a ruler: <label><input id="mm" type="number" min="40" max="120" step="0.5" value="80"> mm</label></li>
+    <li>Open this page in the Quest browser and press the button.</li>
+  </ol>
+  <button id="go" class="primary">1. Allow the camera</button>
+  <p id="say" role="status"></p>
+  <pre id="report" hidden></pre>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { SHEET, square, sharpen, setUp, placeOf, apply, mul, inverse, angleOf, tileError, fromQuaternion } from './vision.js?v=1';
+const $ = id => document.getElementById(id), say = t => { $('say').textContent = t; };
+if (new URLSearchParams(location.search).has('emulate')) { const { XRDevice, metaQuest3 } = await import('https://esm.sh/iwer@2'); window.__xrDevice = new XRDevice(metaQuest3); __xrDevice.installRuntime({ forceInstall: true }); }
+const SETUP = 16, TEST = 9, KEY = 'vault-camera-test', show = t => { $('report').textContent = t; $('report').hidden = !t; };
+show(localStorage.getItem(KEY) || '');
+
+// ---------- camera: asked for before AR starts, because the question would close the AR view ----------
+const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true }), shot = document.createElement('canvas'), pen = shot.getContext('2d', { willReadFrequently: true });
+let camera = '';
+async function openCamera() {
+  const want = { width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30 } };
+  let s; try { s = await navigator.mediaDevices.getUserMedia({ video: { ...want, facingMode: { exact: 'environment' } } }); } catch (e) { if (e.name !== 'OverconstrainedError') throw e; s = await navigator.mediaDevices.getUserMedia({ video: want }); }
+  let track = s.getVideoTracks()[0];
+  if (!/back|environment/i.test(track.label + track.getSettings().facingMode)) {          // some versions only name the outside cameras once one is allowed
+    const back = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && /back/i.test(d.label));
+    if (back) { track.stop(); s = await navigator.mediaDevices.getUserMedia({ video: { ...want, deviceId: { exact: back.deviceId } } }); track = s.getVideoTracks()[0]; }
+  }
+  video.srcObject = s; await video.play(); camera = track.label || 'no name';
+}
+
+// ---------- AR view: one message in front of you ----------
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true }), scene = new THREE.Scene(), eye = new THREE.PerspectiveCamera(); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); document.body.append(renderer.domElement);
+const page = Object.assign(document.createElement('canvas'), { width: 1024, height: 384 }), g = page.getContext('2d'), tex = new THREE.CanvasTexture(page); tex.colorSpace = THREE.SRGBColorSpace;
+const board = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.24), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false })); scene.add(board);
+let shown = '';
+function tell(big, small, part = 0) {
+  const key = big + small + part; if (key === shown) return; shown = key;
+  g.clearRect(0, 0, 1024, 384); g.fillStyle = 'rgba(40,31,25,.88)'; g.beginPath(); g.roundRect(0, 0, 1024, 384, 48); g.fill();
+  g.fillStyle = '#f7f4f0'; g.font = '500 48px Geist, sans-serif'; g.fillText(big, 56, 116); g.fillStyle = '#d6cfc8'; g.font = '400 40px Geist, sans-serif'; small.split('\n').forEach((l, i) => g.fillText(l, 56, 188 + i * 54));
+  if (part) { g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(56, 330, 912, 8); g.fillStyle = '#f7f4f0'; g.fillRect(56, 330, 912 * part, 8); } tex.needsUpdate = true;
+}
+
+// ---------- taking pictures ----------
+const reader = new AR.Detector({ dictionaryName: SHEET.dictionary, maxHammingDistance: 3 });
+let looks, tests, cam, scale, trail, next, last, stage, seen;
+function read() {                                   // shortcut: reads the picture on the display thread (a short stutter), move to a worker when this goes into the app
+  const w = video.videoWidth, h = video.videoHeight; if (!w) return null; if (shot.width !== w || shot.height !== h) { shot.width = w; shot.height = h; }
+  pen.drawImage(video, 0, 0); const img = pen.getImageData(0, 0, w, h), out = [];
+  for (const m of reader.detect(img)) { const c = SHEET.codes.find(c => c.id === m.id), px = c && !out.some(o => o.c === c) && sharpen(m.corners, img); if (px) out.push({ c, px }); } return out;
+}
+const still = s => { const a = trail[0], b = trail.at(-1); if (b.at - a.at < 350) return false; const slack = Math.min(3, 1 + (b.at - s) / 8000); return trail.every(p => Math.hypot(...p.head.t.map((v, i) => v - b.head.t[i])) < 0.003 * slack && angleOf(mul(inverse(p.head).R, b.head.R)) < 0.4 * slack); };
+const fresh = (head, list) => list.every(l => Math.hypot(...l.head.t.map((v, i) => v - head.t[i])) > 0.1);
+const WAYS = ['from the front', 'from the left', 'from further left', 'from the right', 'from further right', 'from above', 'from closer', 'from lower down'];
+function tick(time, frame) {
+  renderer.render(scene, eye); const p = frame?.getViewerPose(renderer.xr.getReferenceSpace()); if (!p) return;
+  const { position: t, orientation: q } = p.transform, head = fromQuaternion(q, t), m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(q.x, q.y, q.z, q.w), new THREE.Vector3(1, 1, 1));
+  board.quaternion.setFromRotationMatrix(m); board.position.lerp(new THREE.Vector3(0, 0.2, -0.9).applyMatrix4(m), shown ? 0.12 : 1);
+  if (stage === 'busy') return;
+  trail.push({ at: time, head }); while (trail.length > 2 && time - trail[1].at > 350) trail.shift();
+  const list = stage === 'setup' ? looks : tests, total = stage === 'setup' ? SETUP : TEST, title = stage === 'setup' ? `Setup ${list.length} of ${total}` : `Test ${list.length} of ${total}`, part = list.length / total || 0.001;
+  if (time < next) return; if (!still(last)) return tell(title, `Look at the sheet ${WAYS[list.length % WAYS.length]},\nthen hold your head still.`, part);
+  next = time + 500; const codes = read();
+  if (!codes) return tell('No picture', 'The camera sends nothing in AR.\nLeave AR and tell me this message.');
+  seen = Math.max(seen, codes.length);
+  if (codes.length < 4) return tell(title, `I can read ${codes.length} of 6 codes. Get the whole sheet\nin view, 40 to 70 cm away, in good light.`, part);
+  if (!fresh(head, list)) return tell(title, `Got it. Now look ${WAYS[list.length % WAYS.length]}\n(move at least 10 cm), then hold still.`, part);
+  list.push({ head, codes, pts: codes.flatMap(({ c }) => square(SHEET.size * scale, c.x * scale, c.y * scale)), px: codes.flatMap(c => c.px) }); last = time;
+  if (list.length < total) return; stage = 'busy'; tell('Working it out', 'This takes a few seconds.');
+  setTimeout(() => { try { if (cam) finish(); else { cam = setUp(looks, shot.width, shot.height); stage = 'test'; trail = []; last = performance.now(); } } catch (e) { done('The test failed: ' + e.message); } }, 100);
+}
+
+// ---------- the answer: every code is read alone, as one tile sticker would be, and compared with where the sheet says it is ----------
+const typical = a => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length), ninth = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length * 0.9)];
+function finish() {
+  const size = SHEET.size * scale, way = n => { const mm = [], deg = []; for (const c of SHEET.codes) { const real = { R: cam.sheet.R, t: apply(cam.sheet, [c.x * scale, c.y * scale, 0]) }, had = tests.flatMap(l => l.codes.filter(k => k.c === c).map(k => ({ head: l.head, px: k.px }))); for (let i = 0; i + n <= had.length; i += n) { const got = placeOf(cam, square(size), had.slice(i, i + n), real); if (got) { mm.push(tileError(real, got)); deg.push(angleOf(mul(inverse(real).R, got.R))); } } } return { mm, deg }; };
+  const one = way(1), three = way(3), line = (n, r) => `${n}: typically ${typical(r.mm).toFixed(1)} mm and ${typical(r.deg).toFixed(1)}°, 9 of 10 within ${ninth(r.mm).toFixed(1)} mm (${r.mm.length} readings)`;
+  const best = ninth(three.mm), word = best <= 5 ? 'Good enough for the 5 mm limit' : best <= 10 ? 'Only good enough to find big mistakes' : 'Not accurate enough';
+  done(`${word}\n${line('One look', one)}\n${line('Three looks', three)}\nSetup: ${cam.px.toFixed(2)} px left over, lens ${cam.K.f.toFixed(0)} px, camera ${cam.eye.t.map(v => (v * 1000).toFixed(0)).join(' / ')} mm from the head centre\nCamera: ${camera}, ${shot.width} × ${shot.height}, square ${(size * 1000).toFixed(1)} mm`);
+  tell(word, `One look: ${typical(one.mm).toFixed(1)} mm off.  Three looks: ${typical(three.mm).toFixed(1)} mm off.\nSqueeze the trigger to leave.`);
+}
+function done(text) { stage = 'busy'; try { localStorage.setItem(KEY, text); } catch {} show(text); say('Test finished. Send me these lines or a photo of them.'); }
+
+$('go').onclick = async () => {
+  const b = $('go'), mm = +$('mm').value; if (!(mm >= 40 && mm <= 120)) return say('Type the measured width of one black square, for example 80.'); b.disabled = true;
+  try {
+    if (!video.srcObject) { if (!navigator.mediaDevices) throw Error('this page needs https'); await openCamera(); if (!await navigator.xr?.isSessionSupported('immersive-ar')) throw Error('no AR here. Open this page in the Quest browser'); say(`Camera ready (${camera}, ${video.videoWidth} × ${video.videoHeight}).`); b.textContent = '2. Start the test'; return; }
+    const session = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['local-floor'] });
+    looks = []; tests = []; cam = null; scale = mm / 1000 / SHEET.size; trail = []; next = 0; last = performance.now(); seen = 0; shown = ''; stage = 'setup'; show('');
+    session.addEventListener('select', () => { if (stage === 'busy' && !$('report').hidden) session.end(); });
+    session.addEventListener('end', () => { renderer.setAnimationLoop(null); if ($('report').hidden) say(`Stopped early: ${looks.length} setup and ${tests.length} test pictures, at most ${seen} of 6 codes seen, picture ${video.videoWidth} × ${video.videoHeight}. Press the button to try again.`); });
+    await renderer.xr.setSession(session); renderer.setAnimationLoop(tick);
+  } catch (e) { say(e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser’s site settings, then reload this page.' : e.name === 'NotFoundError' ? 'This browser does not offer a camera. Update the Quest, then try again.' : `It did not start: ${e.message}`); } finally { b.disabled = false; }
+};
+window.__test = { state: () => ({ stage, looks: looks?.length, tests: tests?.length, seen, shown, cam }) };
+</script>
+</body>
+</html>
