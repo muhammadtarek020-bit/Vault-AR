@@ -19,7 +19,7 @@ import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=6';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=11';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
-import { openStore, createRecorder } from './motion.js?v=1';
+import { openStore, createRecorder } from './motion.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -1355,6 +1355,7 @@ document.getElementById('linkBtn').onclick = () => connectLaptop(document.getEle
 document.getElementById('linkCode').value = localStorage.getItem(K.link) || '';
 setInterval(() => {
   if (!link?.connected) return;
+  if (recorder.on) link.send({ type: 'recClock', id: recorder.id, t: recorder.now() });      // the laptop times the camera by this
   const s = JSON.stringify(state());
   if (dirty || s !== lastState) { link.send({ type: 'state', state: JSON.parse(s) }); lastState = s; dirty = false; }
 }, 400);

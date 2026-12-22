@@ -5,7 +5,7 @@ import { tileInfo, toV } from './core.js?v=7';
 
 export const HZ = 30, COLS = ['t_s', ...['head', 'left', 'right'].flatMap(k => [...(k === 'head' ? [] : [k + '_source']), ...['x', 'y', 'z', 'qx', 'qy', 'qz', 'qw'].map(c => `${k}_${c}`), ...(k === 'head' ? [] : [k + '_grip'])])];
 export const W = COLS.length;                                  // one row; source: 0 not seen, 1 controller, 2 bare hand, 3 controller out of sight (the headset guesses its position; never used for a path). grip: hand = thumb to index finger in metres, controller = grip button 0..1
-const HAND = { left: 8, right: 17 }, FLUSH = 5000;
+export const HAND = { left: 8, right: 17 }; const FLUSH = 5000;
 const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
 // ---------- storage: small pieces of 5 s, so a crash or an empty battery loses 5 s at most ----------
@@ -47,7 +47,7 @@ export function createRecorder(store, { onChange, onError }) {
   // a recording that was cut off (battery, closed page) is kept as far as it was saved
   const ready = store.recs().then(async all => { for (const r of all) if (!r.done) await (r.n ? store.save({ ...r, done: true }) : store.remove(r.id)); await refresh(); }).catch(onError);
   return {
-    ready, get on() { return !!rec; }, get list() { return list; },
+    ready, get on() { return !!rec; }, get id() { return rec?.id; }, get list() { return list; },
     start() { t0 = performance.now(); last = -Infinity; saved = t0; rows = []; rec = { id: Date.now().toString(36), start: Date.now(), secs: 0, n: 0, done: false, events: [] }; navigator.storage?.persist?.().catch(() => { }); onChange(); },
     async stop() { if (!rec) return null; rec.done = true; flush(); const r = rec; rec = null; onChange(); await queue; await refresh(); return r; },
     event(type, more) { if (rec) { rec.events.push({ t: +now().toFixed(2), type, ...more }); flush(); } },
@@ -127,21 +127,22 @@ export function tilePaths(F, events, data) {
 const num = (v, d = 4) => +v.toFixed(d), axes = m => { const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(); m.extractBasis(x, y, z); return [new THREE.Vector3().setFromMatrixPosition(m), x, y].map(v => v.toArray().map(n => num(n))); };
 const UNITS = 'metres and seconds, Rhino axes (X span, Y width, Z up). Each point is a plane at the middle of the tile\'s outer face: origin, x axis along the 28 cm side, y axis; the last point is where the tile was measured';
 export const pathsCSV = paths => ['order,tile,t_s,x,y,z,xaxis_x,xaxis_y,xaxis_z,yaxis_x,yaxis_y,yaxis_z,hold_s', ...paths.flatMap((p, i) => p.path.map((s, k) => [i + 1, p.tile, num(s.t, 2), ...axes(s.m).flat(), k === p.path.length - 1 ? num(p.hold, 1) : ''].join(',')))].join('\n');
-export function motionJSON(rec, F, { paths, missing }) {
+export function motionJSON(rec, F, { paths, missing }, body) {
   const rows = []; for (let i = 0; i < F.length; i += W) rows.push(Array.from(F.subarray(i, i + W), v => num(v)));
   return JSON.stringify({ app: 'Catalan Vault AR', units: UNITS, started: new Date(rec.start).toISOString(), seconds: rec.secs,
     tiles: paths.map((p, i) => ({ order: i + 1, tile: p.tile, status: p.status, hand: p.hand, tracked_as: p.source, sure: p.sure, hold_s: num(p.hold, 1), longest_gap_s: num(p.gap, 2), path: p.path.map(s => { const [origin, x, y] = axes(s.m); return { t: num(s.t, 2), origin, x, y }; }) })),
-    checked_without_path: missing, events: rec.events, movement: { columns: COLS, rows } });
+    checked_without_path: missing, events: rec.events, movement: { columns: COLS, rows }, ...(body && { body }) });
 }
 
 // ---------- replay on the laptop ----------
-export function createReplay(rec, F, { paths }, data, onFrame) {
+export function createReplay(rec, F, { paths }, data, onFrame, body) {
   const group = new THREE.Group(), n = F.length / W, end = n ? F[(n - 1) * W] : 0, TRAIL = 4 * HZ, v = new THREE.Vector3();
   const ball = (r, col) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({ color: col })); group.add(b); return b; };
   const line = (len, col, opacity) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(len * 3), 3)); const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity })); l.frustumCulled = false; group.add(l); return l; };
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xf7f4f0 })); group.add(head);
   const hands = [['left', 0xffffff], ['right', 0x7cc4ff]].map(([k, col]) => ({ at: HAND[k], ball: ball(0.035, col), trail: line(TRAIL, col, 0.9) }));
   for (const p of paths) { const l = line(p.path.length, 0xffffff, 0.25); p.path.forEach((s, i) => { const o = toV(v.setFromMatrixPosition(s.m).toArray()); l.geometry.attributes.position.setXYZ(i, o.x, o.y, o.z); }); }
+  if (body) group.add(body.group);
   const size = data.tiles[0], box = new THREE.Mesh(new THREE.BoxGeometry(tileInfo(size).c[0].distanceTo(tileInfo(size).c[1]), tileInfo(size).c[0].distanceTo(tileInfo(size).c[3]), 0.014).translate(0, 0, -0.007), new THREE.MeshBasicMaterial({ color: 0x7cc4ff, transparent: true, opacity: 0.8 }));
   box.matrixAutoUpdate = false; group.add(box); const back = RHINO.clone().invert();
   const at = t => { let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (F[m * W] <= t) a = m; else b = m - 1; } return a; };
@@ -154,6 +155,7 @@ export function createReplay(rec, F, { paths }, data, onFrame) {
         const pos = h.trail.geometry.attributes.position; let c = 0;
         for (let k = Math.max(0, i - TRAIL + 1); k <= i; k++) { const r = k * W + h.at; if (F[r]) { const w = toV([F[r + 1], F[r + 2], F[r + 3]]); pos.setXYZ(c++, w.x, w.y, w.z); } } pos.needsUpdate = true; h.trail.geometry.setDrawRange(0, c);
       }
+      body?.at(me.t);
       const p = paths.find(p => me.t >= p.from && me.t < p.to); box.visible = !!p;
       if (p) { const k = p.path.findLast(s => s.t <= me.t) || p.path[0]; box.matrix.copy(k.m).premultiply(back); }
       me.placed = new Set(paths.filter(p => p.to <= me.t).map(p => p.tile)); onFrame(me);

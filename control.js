@@ -13,7 +13,8 @@ import * as AN from './analysis.js?v=6';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=11';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
-import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=1';
+import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=2';
+import { createCamera, createBodyRecorder, placeBody, bodyJSON, createBody } from './body.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -23,6 +24,7 @@ let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
+let bodyRec = null;                                              // the camera's side of a recording (body.js)
 let replay = null;                                               // the movement recording being shown (motion.js)
 let shown = 'accuracy';                                          // what the right strip shows: accuracy | strength
 
@@ -49,7 +51,8 @@ try {
     onStatus: linkStatus,
     onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); try { c.send({ type: 'struct', struct: STRUCT }); } catch (e) { } }, 300); },
     onMessage: m => {
-      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } renderState(); }
+      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } if (!hs.recording) bodyRec?.stop(); renderState(); }
+      if (m.type === 'recClock') bodyRec?.clock(m.id, m.t);
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'recPart') recPart(m);
       if (m.type === 'chat') { chat.push(m); renderChat(); }
@@ -560,6 +563,15 @@ const rail = initRail('vaultAR.desk.section', 'link', () => { frameView(camera, 
 // ---------- movement recordings: fetched from the headset piece by piece, replayed over the vault ----------
 const motion = openStore('vaultAR.desk.motion'), GONE = 'vaultAR.desk.recGone';
 const gone = () => JSON.parse(localStorage.getItem(GONE) || '[]'), clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+bodyRec = createBodyRecorder(openStore('vaultAR.desk.body'), e => toast('The body movement could not be saved: ' + (e?.message || e)));
+const CAM_HINT = $('camInfo').textContent, cam = createCamera($('camVideo'), $('camDraw'), { onBody: js => bodyRec.add(js), onStatus: s => { const t = s + (bodyRec.on && cam.on ? ' Recording.' : ''); if ($('camInfo').textContent !== t) $('camInfo').textContent = t; showCam(); } });
+const showCam = () => { $('camView').hidden = !cam.on; $('camBtn').textContent = cam.on ? 'Turn off the camera' : 'Turn on the camera'; };
+$('camBtn').onclick = async () => {
+  if (cam.on) { cam.stop(); showCam(); $('camInfo').textContent = CAM_HINT; return; }
+  $('camBtn').disabled = true;
+  try { await cam.start(); } catch (e) { $('camInfo').textContent = e.name === 'NotAllowedError' ? 'The browser blocked the camera. Allow it with the camera button beside the web address, then try again.' : e.name === 'NotFoundError' ? 'No camera was found on this laptop.' : e.name === 'NotReadableError' ? 'Another program is using the camera. Close it, then try again.' : 'The body tracking could not start: ' + (e?.message || e); }
+  $('camBtn').disabled = false; showCam();
+};
 const recFail = e => { asked = 0; toast('The recording could not be saved on this laptop: ' + (e?.message || e)); };
 async function listRecs() {
   recs = (await motion.recs()).sort((a, b) => b.start - a.start); const done = recs.filter(r => r.done), pick = $('recPick'), was = pick.value;
@@ -586,7 +598,8 @@ async function recPart({ rec, i, buf }) {
 }
 async function openRec() {
   const rec = recs.find(r => r.id === $('recPick').value); if (rec?.id === open?.rec.id) return; closeReplay(); open = null; if (!rec) return;
-  const F = await motion.frames(rec.id); if ($('recPick').value !== rec.id) return; open = { rec, F, ...tilePaths(F, rec.events, data) };
+  const [F, seen] = await Promise.all([motion.frames(rec.id), bodyRec.load(rec.id)]); if ($('recPick').value !== rec.id) return; open = { rec, F, ...tilePaths(F, rec.events, data), body: seen && placeBody(seen, F) };
+  $('recCam').hidden = !seen; $('recCam').textContent = !open.body ? 'The camera saw you, but the body could not be lined up: your hands were not seen by the camera and the headset at the same time for long enough.' : `Body: lined up with your hands to about ${Math.round(open.body.error * 100)} cm.${open.body.sure ? '' : ' That is uncertain. Face the camera and move both hands more.'}`;
   const n = open.paths.length, lost = open.missing.length, guess = open.paths.filter(p => !p.sure).map(p => p.tile); $('recCsv').disabled = !n;
   $('recPaths').textContent = n || lost ? `${n} tile path${n === 1 ? '' : 's'}.${guess.length ? ` Not certain for ${guess.join(', ')}: check each tile right after laying it.` : ''}${lost ? ` No hand was seen laying ${open.missing.join(', ')}.` : ''}` : 'No tile was checked in this recording, so there are no tile paths.';
   showReplay();
@@ -600,7 +613,7 @@ function showReplay() {
     $('recNote').textContent = `${clockText(r.t)} of ${clockText(r.end)}${now ? ' · laying ' + now.tile : ''}`; $('recPlay').textContent = r.playing ? 'Pause' : 'Play';
     document.querySelectorAll('[data-rec-speed]').forEach(b => { const on = +b.dataset.recSpeed === r.speed; b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); });
     if (r.placed.size !== count) { count = r.placed.size; if (replay) colorTiles(); }
-  });
+  }, open.body && createBody(open.body.J, toV));
   scene.add(replay.group); $('recTime').max = replay.end; replay.seek(0); colorTiles();
 }
 $('recPick').onchange = () => openRec().catch(recFail);
@@ -608,11 +621,11 @@ $('recPlay').onclick = () => { if (!replay) return; if (!replay.playing && repla
 $('recTime').oninput = e => { if (replay) { replay.playing = false; replay.seek(+e.target.value); } };
 document.querySelectorAll('[data-rec-speed]').forEach(b => b.onclick = () => { if (replay) { replay.speed = +b.dataset.recSpeed; replay.seek(replay.t); } });
 $('recCsv').onclick = () => open && download('vault_robot_paths.csv', pathsCSV(open.paths), 'text/csv');
-$('recJson').onclick = () => open && download('vault_movement.json', motionJSON(open.rec, open.F, open));
+$('recJson').onclick = () => open && download('vault_movement.json', motionJSON(open.rec, open.F, open, open.body && bodyJSON(open.body.J)));
 $('recDelete').onclick = async () => {
   if (!open || !confirm('Delete this recording here and on the headset? It cannot be brought back.')) return;
   const id = open.rec.id; localStorage.setItem(GONE, JSON.stringify([...gone(), id])); send({ type: 'recDelete', id });
-  try { await motion.remove(id); await listRecs(); } catch (e) { recFail(e); }
+  try { await motion.remove(id); await bodyRec.remove(id); await listRecs(); } catch (e) { recFail(e); }
 };
 listRecs().then(() => setInterval(() => fetchRecs().catch(recFail), 2000)).catch(recFail);
 function renderDetail() {
@@ -744,4 +757,4 @@ function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display
 
 fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
 studio.intro(...VIEWS.home);      // start page, then the vault is scanned in the dark and the light comes up
-window.__desk = { get replay() { return replay; }, get rec() { return open; }, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+window.__desk = { get replay() { return replay; }, get rec() { return open; }, bodyRec, cam, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

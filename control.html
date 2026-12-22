@@ -140,6 +140,10 @@
       <div class="body">
         <div class="btns"><button class="primary r" data-act="record" id="recBtn" style="flex:1">Record movement</button></div>
         <div class="hint" id="recInfo">Saves how your head and hands move while you build. Lock the placement first. Bare hands need hand tracking switched on in the Quest settings.</div>
+        <h3>Body</h3>
+        <div class="btns"><button id="camBtn" style="flex:1">Turn on the camera</button></div>
+        <div id="camView" hidden style="position:relative;margin-top:8px;transform:scaleX(-1);border-radius:12px;overflow:hidden"><video id="camVideo" muted playsinline style="display:block;width:100%"></video><canvas id="camDraw" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+        <div class="hint" id="camInfo" role="status">Follows your body with this laptop's camera while the headset records. The video is not saved and does not leave the laptop. Keep this page open in front.</div>
         <h3>Recordings</h3>
         <div class="empty" id="recEmpty">No recordings yet.</div>
         <div id="recBody" hidden>
@@ -148,6 +152,7 @@
           <input type="range" id="recTime" style="width:100%;margin-top:8px" min="0" max="1" step="0.05" value="0" aria-label="Moment of the recording">
           <div class="hint" id="recNote" style="margin:0"></div>
           <div class="hint" id="recPaths"></div>
+          <div class="hint" id="recCam" hidden></div>
           <div class="btns"><button class="primary" id="recCsv">Paths for the robot</button><button id="recJson">Everything</button><button class="danger" id="recDelete">Delete</button></div>
           <div class="hint">Each checked tile gives one path, from where you picked it up to where it was measured. White is the left hand, blue the right.</div>
         </div>
@@ -298,6 +303,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=45"></script>
+<script type="module" src="control.js?v=46"></script>
 </body>
 </html>
