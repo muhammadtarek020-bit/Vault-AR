@@ -8,7 +8,7 @@ import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileI
   checksJSON, checksCSV, download } from './core.js?v=7';
 import { host } from './sync.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
-import * as AN from './analysis.js?v=5';
+import * as AN from './analysis.js?v=6';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=10';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
@@ -152,7 +152,7 @@ function colorTiles() {
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
   heatGroup.visible = !structural;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
-  $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : 'The lines show how the weight travels to the floor. Click the vault to move the load'
+  $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : forceKey()
     : mapMode ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
     : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
@@ -167,7 +167,32 @@ function drawNetwork(line, col = 0xffd60a) {
   for (let k = 0; k < line.pts.length; k += 5) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ys.map(y => toV([line.pts[k][0], y, line.pts[k][1]]))), tie));
   networkGroup.renderOrder = 5;
 }
-renderer.setAnimationLoop(t => { studio.update(t); renderer.render(scene, camera); });
+// compression or tension in 3D: both faces of the vault coloured by their stress. In compression, light runs down the way the force goes, from the top of the push to the feet
+const clock = { value: 0 }, holo = flow => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: clock, uFlow: { value: flow && !calm ? 1 : 0 } },
+  vertexShader: 'attribute vec4 tint; attribute vec2 way; varying vec4 vTint; varying vec2 vWay; void main() { vTint = tint; vWay = way; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uTime, uFlow; varying vec4 vTint; varying vec2 vWay;
+    void main() {
+      vec2 d = abs(fract(vWay / 0.07 + 0.5) - 0.5) / fwidth(vWay / 0.07); float grid = 1.0 - min(min(d.x, d.y), 1.0);
+      float run = uFlow * pow(0.5 + 0.5 * cos((vWay.x * 2.2 - uTime * 0.5) * 6.2832), 10.0);
+      gl_FragColor = vec4(mix(vTint.rgb, vec3(1.0), run * 0.55), clamp(vTint.a * (0.72 + 0.28 * grid) + vTint.a * run * 0.5, 0.0, 1.0)); }` });
+function drawFaces(A, st, mode) {
+  wipe(networkGroup); const N = A.N, sign = mode === 'press' ? 1 : -1, top = Math.max(st[mode].v, 1e-6), s = [0]; for (let i = 1; i <= N; i++) s.push(s[i - 1] + Math.hypot(A.c[i][0] - A.c[i - 1][0], A.c[i][1] - A.c[i - 1][1]));
+  const high = st.S.indexOf(Math.min(...st.S)), mat = holo(mode === 'press');                              // where the arch is pushed least, the force parts to both feet
+  for (const [f, side] of [[st.out, 1], [st.inn, -1]]) {
+    const pos = [], tint = [], way = [], idx = [];
+    A.c.forEach(([x, z], k) => { const [r, g, b, a] = AN.stressColor(mode, sign * f[k], top, STRUCT.ft * 1000), off = side * (geo.thick / 2 + 0.004);
+      for (const y of [geo.yMin, geo.yMax]) { pos.push(...toV([x + off * A.Nn[k][0], y, z + off * A.Nn[k][1]]).toArray()); tint.push(r / 255, g / 255, b / 255, a); way.push(Math.abs(s[k] - s[high]), y - geo.yMin); } if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k); });
+    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 4)); q.setAttribute('way', new THREE.Float32BufferAttribute(way, 2)); q.setIndex(idx);
+    const m = new THREE.Mesh(q, mat); m.renderOrder = side > 0 ? 4 : 3; networkGroup.add(m);
+  }
+  const p = st[mode]; if (p.v <= 0) return;                                                              // the hardest place, marked with its number
+  const off = p.side * (geo.thick / 2 + 0.006), [x, z] = A.c[p.k], at = y => toV([x + off * A.Nn[p.k][0], y, z + off * A.Nn[p.k][1]]);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([at(geo.yMin), at(geo.yMax)]), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })), tag = weightLabel(stress(p.v)); line.renderOrder = 6;
+  tag.position.copy(at(geo.yMin - 0.13)); networkGroup.add(line, tag);
+}
+
+renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; studio.update(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
@@ -245,8 +270,8 @@ function show(what) {
   shown = what;
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === what));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
-  $('viewMap').hidden = what !== 'accuracy';
-  if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); }
+  $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what === 'strength'); frameView(camera, renderer);
+  if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); wipe(probeGroup); }
   refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
@@ -341,7 +366,7 @@ const changeLoad = (i, part, done) => { touched = i; setLoads(allLoads().map((l,
 function strengthBase() {
   const key = [STRUCT.thick, STRUCT.density, STRUCT.fc, STRUCT.ft].join(); if (base?.key === key) return base;
   const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
-  const caps = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1), foot = k <= 2 || k >= A.N - 2; return { row: i + 1, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) }; });
+  const caps = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1), foot = k <= 2 || k >= A.N - 2; const most = foot ? Infinity : kg(AN.capacityAt(A, k)); return { row: i + 1, foot, k, kg: most, crack: foot || !STRUCT.ft ? most : Math.min(most, kg(AN.firstCrack(A, { k, W: 1 }))) }; });
   return base = { key, A, self: AN.analyse(A), caps, weakest: caps.reduce((a, c) => c.kg < a.kg ? c : a) };
 }
 function renderLoads() {
@@ -384,29 +409,73 @@ function drawLoads(A, loads, hinges, color) {
 function structure() {
   const { A, self, caps, weakest } = strengthBase(), loads = AN.loadsOf(A, data, STRUCT), on = loads.filter(l => !l.foot && l.kg > 0);
   const lim = on.length && self.safe ? AN.limit(A, on) : null, f = lim ? lim.factor : Infinity, now = AN.analyse(A, on), fails = !self.safe || f < 1;
-  const level = fails ? 'bad' : (lim ? f : self.gsf) >= 2 ? 'good' : 'warn', color = AN.rgb(AN.RESULT[level]), hinges = fails && lim ? lim.hinges : [], L = fails && lim ? lim.line : now.best || now.crit;
-  ST = { A, on, lim };
+  const hinges = fails && lim ? lim.hinges : [], L = fails && lim ? lim.line : now.best || now.crit;
+  const st = AN.stresses(A, on), glued = STRUCT.ft > 0, crack = on.length ? AN.firstCrack(A, on) : Infinity, cracked = st.pull.v > STRUCT.ft * 1000 + 1e-6, risky = !fails && glued && cracked && !now.geomSafe, total = on.reduce((a, l) => a + l.kg, 0);
+  const level = fails ? 'bad' : !risky && (lim ? f : self.gsf) >= 2 ? 'good' : 'warn', color = AN.rgb(AN.RESULT[level]);
+  ST = { A, on, lim, st, L, hinges, fails, loads: loads.filter(l => l.kg > 0), cracked, color };
   const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], one = on.length === 1 ? on[0] : null, cap = one && caps[one.row - 1].kg;
   const limitText = one ? `Row ${one.row} can carry <b>${kgText(cap)}</b>` : `These loads together can be <b>${f >= 10 ? f.toFixed(0) : f.toFixed(1)} times</b> as heavy before it fails`;
   const v = $('strVerdict'); v.className = 'verdict ' + level;
   v.innerHTML = !self.safe ? (self.crushLimited ? `<b>The ${matName.toLowerCase()} would crush.</b> The force is more than ${STRUCT.fc} MPa can take at ${STRUCT.thick} mm. Choose a thicker or stronger material under Material.`
       : `<b>It cannot stand.</b> At ${STRUCT.thick} mm with these joints it falls under its own weight. Add layers or choose stronger joints under Material.`)
     : !on.length ? `<b>It stands under its own weight.</b> ${loads.some(l => l.foot && l.kg > 0) ? 'This load sits on the foot, so it goes straight into the floor. Move it to a higher row to test the vault.' : 'Give a load some weight to test it.'}`
-    : fails ? `<b>It fails.</b> ${one ? `${limitText}, so ${kgText(one.kg)} is too much.` : `These loads together are <b>${(1 / f).toFixed(1)} times</b> too heavy.`} ${lim.hinges.length ? 'The dots show where it opens like a hinge.' : 'The material would crush there.'}`
+    : fails ? `<b>It fails.</b> ${one ? `${limitText}, so ${kgText(one.kg)} is too much.` : `These loads together are <b>${(1 / f).toFixed(1)} times</b> too heavy.`} ${lim.hinges.length ? mode === 'thrust' ? 'The dots show where it opens like a hinge.' : 'Thrust shows where it opens like a hinge.' : 'The material would crush there.'}`
+    : risky ? `<b>Stands, but joints crack.</b> ${crack > 0 ? `The first one cracks at <b>${kgText(total * crack)}</b>, so stay below that.` : 'They crack even without a load.'} Cracked mortar may not hold until ${kgText(total * f)}.`
     : level === 'warn' ? `<b>Safe, but with little margin.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.` : `<b>Safe.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.`;
   if (self.safe && !self.geomSafe) v.innerHTML += ' It stands only because the joints hold: with dry joints it would fall.';
   $('failBtn').hidden = !lim?.hinges.length;
-  $('useTitle').textContent = fails ? 'Thrust at the moment it fails' : 'Thrust';
-  AN.drawSection($('secCanvas'), A, L, { loads: loads.filter(l => l.kg > 0), hinges, color }); if (L) AN.drawUse($('useCanvas'), L, hinges, color); AN.drawCapacity($('capCanvas'), caps, loads, color);
+  const read = (id, big, small, tone = '') => { $(id).innerHTML = `${big}<small>${small}</small>`; $(id).className = tone; };
+  read('rCarry', !self.safe ? 'Nothing' : on.length ? kgText(total * f) : kgText(weakest.kg), !self.safe ? 'falls by itself' : on.length ? 'then it collapses' : `on row ${weakest.row}, the weakest`, fails ? 'bad' : '');
+  const lowest = caps.reduce((a, c) => c.crack < a.crack ? c : a);
+  read('rCrack', !glued ? 'No glue' : crack === 0 ? 'Already' : on.length ? kgText(total * crack) : kgText(lowest.crack), !glued ? 'joints just open' : on.length ? 'then a joint opens' : `on row ${lowest.row}, the weakest`, glued && cracked ? 'warn' : '');
+  read('rPress', stress(st.press.v), `${share(st.press.v / (STRUCT.fc * 1000))} of the strength`, st.press.v > STRUCT.fc * 1000 ? 'bad' : '');
+  read('rPull', st.pull.v > 0 ? stress(st.pull.v) : 'None', st.pull.v <= 0 ? 'pressed everywhere' : glued ? `${share(st.pull.v / (STRUCT.ft * 1000))} of the joints` : 'dry joints open here', st.pull.v > 0 && cracked ? 'warn' : '');
+  drawGraphs(); AN.drawCapacity($('capCanvas'), caps, loads, color); $('capNote').textContent = 'The most each row can carry on its own, in kg.' + (glued ? ' The brighter part ends where the first joint cracks.' : '') + ' The white line is the load on it now. Click a bar to move the load.';
   if ($('strMore').open) {
     const P = now.best || now.crit, weight = N => kg(N) < 10 ? kg(N).toFixed(2) + ' kg' : kg(N).toFixed(0) + ' kg'; AN.drawForce($('forceCanvas'), A, now);
     $('strStats').innerHTML = statHTML([['Material', matName], ['Thickness', STRUCT.thick + ' mm'], ['Vault weight', weight(A.Wself)],
       ['Weakest row', weakest.kg ? `${weakest.row}: ${kgText(weakest.kg)}` : '–'], ['Shape safety, dry', self.gsf.toFixed(1)], ['Thinnest that stands', self.tMinMM.toFixed(1) + ' mm'],
       ['Push on each foot', P ? force(P.H * geo.width) : '–'], ['Lowest push', now.minH ? force(now.minH.H * geo.width) : '–'], ['Highest push', now.maxH ? force(now.maxH.H * geo.width) : '–'],
-      ['Average stress', now.maxStressKPa ? stress(now.maxStressKPa) : '–'], ['Strength used', now.crushUse != null ? (now.crushUse * 100).toFixed(now.crushUse < 0.1 ? 1 : 0) + ' %' : '–'], ['Joints', AN.JOINTS[STRUCT.joint].label.split(' – ')[0].split(' (')[0]]]);
+      ['Highest press', force(Math.max(...st.S) * geo.width)], ['Lowest press', force(Math.min(...st.S) * geo.width)], ['Joints', AN.JOINTS[STRUCT.joint].label.split(' – ')[0].split(' (')[0]]]);
   }
-  if (!film) { const c = new THREE.Color(`rgb(${AN.RESULT[level]})`); drawNetwork(L, c); drawLoads(A, loads, hinges, c); }
+  if (!film) { const c = new THREE.Color(`rgb(${AN.RESULT[level]})`); mode === 'thrust' ? drawNetwork(L, c) : drawFaces(A, st, mode); drawLoads(A, loads, mode === 'thrust' ? hinges : [], c); }
+  if (!film && shown === 'strength') $('legend3d').innerHTML = forceKey();
 }
+const share = f => (f * 100).toFixed(f < 0.1 ? 1 : 0) + ' %';
+// ---------- thrust | compression | tension: one drawing and one graph, pointing at them reads the value there ----------
+let mode = 'thrust', probe = null, grow = 1; const probeGroup = new THREE.Group(); scene.add(probeGroup);
+const HELP = { thrust: 'The arch straightened out. The line must stay between the two edges. When it touches them in four places, the vault folds.',
+  press: 'How hard the material is pressed together. The outer face is above the middle line, the inner face below it.',
+  pull: 'Where the arch is pulled apart. The outer face is above the middle line, the inner face below it. Past the dashed line, a joint cracks.' };
+function forceKey() {
+  if (mode === 'thrust' || !ST) return 'The lines show how the weight travels to the floor. Click the vault to move the load';
+  const v = ST.st[mode].v; if (v <= 0) return 'No tension: every joint is pressed together';
+  return `<i class="ramp ${mode}"></i>0 to ${stress(mode === 'pull' && STRUCT.ft ? Math.min(v, STRUCT.ft * 1000) : v)}` + (mode === 'pull' && ST.cracked ? `<i style="background:${AN.rgb(AN.RESULT.bad)}"></i>${STRUCT.ft ? 'A joint cracks here' : 'A dry joint opens here'}` : '');
+}
+function drawGraphs() {
+  if (!ST) return; const { A, L, hinges, loads, color, st, fails, cracked } = ST, stressed = mode !== 'thrust';
+  ST.spots = AN.drawSection($('secCanvas'), A, L, { loads, hinges: stressed ? [] : hinges, color, stress: stressed ? st : null, mode, probe });
+  if (stressed) AN.drawStress($('useCanvas'), st, mode, STRUCT.ft * 1000, { probe, grow }); else if (L) AN.drawUse($('useCanvas'), L, hinges, color, { probe, grow });
+  $('useNote').textContent = mode === 'thrust' && fails ? 'Drawn at the moment it fails. ' + HELP.thrust : mode === 'pull' && !STRUCT.ft ? 'Where the arch is pulled apart. Dry joints hold no tension, so they open wherever this is above zero.' : HELP[mode] + (!stressed || !cracked ? '' : mode === 'press' ? ' Joints are open here, so the real pressure near them is higher.' : ' After the first crack the numbers are only a guide.');
+  if (probe == null) { $('probeNote').innerHTML = 'Point at the drawing or the graph to read any place.'; return; }
+  const row = ST.rowOf ??= A.c.map((_, k) => strengthBase().caps.reduce((a, c) => Math.abs(c.k - k) < Math.abs(a.k - k) ? c : a).row), face = v => v >= 0 ? `${stress(v)} pressed` : `${stress(-v)} <b>pulled</b>`;
+  $('probeNote').innerHTML = `<b>Row ${row[probe]}</b> · outer face ${face(st.out[probe])} · inner face ${face(st.inn[probe])} · force ${force(st.S[probe] * geo.width)}`;
+}
+function setProbe(k) {
+  if (k === probe || film) return; probe = k; wipe(probeGroup); drawGraphs(); if (k == null) return;
+  const { A } = ST, ring = [[1, geo.yMin], [1, geo.yMax], [-1, geo.yMax], [-1, geo.yMin], [1, geo.yMin]].map(([s, y]) => toV([A.c[k][0] + s * (geo.thick / 2 + 0.012) * A.Nn[k][0], y, A.c[k][1] + s * (geo.thick / 2 + 0.012) * A.Nn[k][1]]));
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })); l.renderOrder = 7; probeGroup.add(l);
+}
+$('useCanvas').onpointermove = e => ST && setProbe(AN.graphJoint($('useCanvas'), e.clientX, ST.A.N));
+$('secCanvas').onpointermove = e => { if (!ST?.spots) return; const b = $('secCanvas').getBoundingClientRect(), d = ST.spots.map(p => Math.hypot(p[0] - e.clientX + b.left, p[1] - e.clientY + b.top)), m = Math.min(...d); setProbe(m < 40 ? d.indexOf(m) : null); };
+$('useCanvas').onpointerleave = $('secCanvas').onpointerleave = () => setProbe(null);
+let growing = 0;
+function setMode(m, redraw = true) {
+  mode = m; document.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('sel', b.dataset.mode === m); b.setAttribute('aria-pressed', b.dataset.mode === m); }); if (!redraw) return;
+  stopFilm(); const mine = ++growing, t0 = performance.now(); grow = calm ? 1 : 0; structure();
+  if (!calm) requestAnimationFrame(function step() { if (mine !== growing) return; const f = Math.min(1, (performance.now() - t0) / 600); grow = 1 - (1 - f) ** 3; drawGraphs(); if (f < 1) requestAnimationFrame(step); });      // the curve grows out of the middle line
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('strMore').ontoggle = () => { if (shown === 'strength') structure(); };
 $('capCanvas').onclick = e => { const r = $('capCanvas').getBoundingClientRect(), row = Math.floor((e.clientX - r.left - 8) / ((r.width - 16) / data.rows)) + 1; if (row >= 1 && row <= data.rows) changeLoad(touched, { row }); };
 
@@ -421,9 +490,10 @@ function filmBar(f) {
 async function playFilm() {
   const { A, on, lim } = ST; if (!lim?.hinges.length) return; const mine = ++run, btn = $('failBtn'); btn.disabled = true; btn.textContent = 'Calculating…';
   const over = ASSUMED.over, heavy = on.map(l => ({ ...l, kg: l.kg * lim.factor })), pls = on.map(l => ({ ...l, kg: l.kg * lim.factor * over, W: l.W * lim.factor * over })), mech = AN.mechanism(A, lim.hinges, pls);
-  networkGroup.clear(); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
+  growing++; grow = 1; setProbe(null); setMode('thrust', false);
+  wipe(networkGroup); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
   loadGroup.remove(...loadGroup.children.filter(o => o.isSprite)); const red = AN.rgb(AN.RESULT.bad);
-  AN.drawSection($('secCanvas'), A, lim.line, { loads: heavy, hinges: lim.hinges, color: red }); AN.drawUse($('useCanvas'), lim.line, lim.hinges, red); $('useTitle').textContent = 'Thrust at the moment it fails';
+  AN.drawSection($('secCanvas'), A, lim.line, { loads: heavy, hinges: lim.hinges, color: red }); AN.drawUse($('useCanvas'), lim.line, lim.hinges, red); $('useNote').textContent = 'Drawn at the moment it fails. ' + HELP.thrust;
   const along = ({ x, y }) => { let best = [Infinity, 0]; for (let i = 0; i < A.N; i++) { const a = A.c[i], b = A.c[i + 1], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (y - a[1]) * uz) / (ux * ux + uz * uz))), d = Math.hypot(a[0] + t * ux - x, a[1] + t * uz - y); if (d < best[0]) best = [d, i + t]; } return best[1]; };
   const tm = [...tileMeshes.values()], tiles = tm.map(m => { const { c, tile } = m.userData; return { pts: tile.c.map(p => toV(p).toArray()), c: c.toArray(), k: along(c), col: tile.col, len: tile.len_mm / 1000 }; });
   const bm = loadGroup.children.slice(), bars = bm.map((m, i) => ({ c: m.userData.c.toArray(), s: m.userData.s, width: geo.width, k: m.userData.k, kg: pls[i].kg }));

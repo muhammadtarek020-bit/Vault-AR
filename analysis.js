@@ -4,6 +4,8 @@
 //  2. Strength: the vault is a barrel (same arch across the whole width), so each 1 m strip is analysed as an arch with limit analysis
 //     (Heyman: masonry has no tensile strength, does not slide): it stands if a line of thrust in equilibrium with the loads fits inside
 //     the tiles. Found exactly with a linear programme, not by trial. Rhino axes, metres: X along the span, Y across, Z up.
+//  3. Compression and tension: the same strip as an elastic arch with fixed feet and no cracks yet (what Karamba calculates): the stress on
+//     the outer and the inner face at every joint, and the load at which the first joint is pulled past its strength.
 const G = 9.81;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -229,6 +231,25 @@ export function limit(A, pls) {
   return { factor, hinges: folds ? hinges : [], crush: act.some(b => b % 4 === 3), P, line: thrustLine(A, P, candOf(A, r.x)) };
 }
 export const capacityAt = (A, k) => limit(A, { k, W: 1 }).factor;      // largest single load at joint k, N per m width
+// elastic arch with fixed feet: of all lines in balance with the loads, the one with the least energy in bending and pressing.
+// S = force pressing on each joint and M = moment (per m width, M > 0 presses the inner face); out / inn = stress on the two faces in kPa, + pressed, − pulled
+export function stresses(A, pls = null) {
+  const P = prefix(A, pls), { c, T, N, t } = A, [x0, z0] = c[0], I = t ** 3 / 12;
+  const at = (H, V, m) => c.map(([x, z], k) => [H * (z - z0) + V * (x0 - x) + m, T[k][0] * H + T[k][1] * V]);
+  const own = c.map(([x], k) => [x * P.Ak[k] - P.Bk[k], -T[k][1] * P.Ak[k]]), unit = [at(1, 0, 0), at(0, 1, 0), at(0, 0, 1)];
+  const energy = (a, b) => a.reduce((s, v, k) => s + (k && k < N ? 1 : 0.5) * (v[0] * b[k][0] / I + v[1] * b[k][1] / t), 0);
+  const m = unit.map(a => [...unit.map(b => energy(a, b)), -energy(a, own)]);
+  for (let i = 0; i < 3; i++) for (let r = 0; r < 3; r++) if (r !== i) { const q = m[r][i] / m[i][i]; for (let j = i; j < 4; j++) m[r][j] -= q * m[i][j]; }
+  const x = m.map((r, i) => r[3] / r[i]), all = own.map((o, k) => [0, 1].map(j => o[j] + x.reduce((s, v, i) => s + v * unit[i][k][j], 0)));
+  const M = all.map(a => a[0]), S = all.map(a => a[1]), face = s => S.map((n, k) => (n / t + s * 6 * M[k] / (t * t)) / 1000), out = face(-1), inn = face(1);
+  const peak = sign => [out, inn].flatMap((f, i) => f.map((v, k) => ({ v: sign * v, k, side: i ? -1 : 1 }))).reduce((a, b) => b.v > a.v ? b : a);
+  return { S, M, out, inn, press: peak(1), pull: peak(-1) };          // the hardest pressed and the hardest pulled place: v (kPa), joint, side (1 = outer face)
+}
+// how many times the loads can be raised before a joint is pulled past its strength (stress grows in step with the load)
+export function firstCrack(A, pls) {
+  const a = stresses(A), b = stresses(A, pls), ft = A.ft * 1000; let f = Infinity;
+  for (const q of ['out', 'inn']) a[q].forEach((v, k) => { const d = v - b[q][k]; if (v < -ft) f = 0; else if (d > 1e-9) f = Math.min(f, (v + ft) / d); }); return f;
+}
 // self-weight (+ loads) analysis
 export function analyse(A, pls = null) {
   const P = prefix(A, pls), dry = centred(A, P, { Mt: 0, Nmax: Infinity }), free = centred(A, P, { Nmax: Infinity });
@@ -274,48 +295,97 @@ export const jointOfRow = (A, data, row) => {
 export const loadsOf = (A, data, s) => [{ row: s.loadRow, kg: s.loadKg }, ...(s.more || [])].map(l => { const k = jointOfRow(A, data, l.row); return { ...l, k, W: l.kg * G / A.width, foot: k <= 2 || k >= A.N - 2 }; });
 
 // ---------------- drawings for the strength analysis ----------------
-// the arch from the side, with a line of thrust, the loads and (at the limit) the hinges
-export function drawSection(cv, A, L, { loads = [], hinges = [], color = '#f7f4f0', height = 260 } = {}) {
+// compression and tension have their own colours; green, amber and red stay for results, so red here means: more than the joint can hold
+export const FORCE = { press: [88, 200, 255], pull: [214, 130, 255] };
+export function stressColor(mode, v, top, ft) {                    // v = stress of this kind in kPa, top = the highest one; returns [r, g, b, a]
+  if (v <= 0) return [...FORCE[mode], 0]; if (mode === 'pull' && v > ft) return [...RESULT.bad, 0.95];
+  const f = clamp(v / top, 0, 1), hot = Math.max(0, f - 0.6) / 0.4 * (mode === 'press' ? 0.6 : 0.25); return [...FORCE[mode].map(c => Math.round(c + (255 - c) * hot)), 0.12 + 0.83 * f];
+}
+const rgba = ([r, g, b, a]) => `rgba(${r},${g},${b},${a})`, kPa = v => v >= 1000 ? +(v / 1000).toFixed(1) + ' MPa' : (v >= 10 ? Math.round(v) : +v.toFixed(1)) + ' kPa';
+const glow = (g, color, width, draw) => { g.save(); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = color; g.lineWidth = width; g.shadowColor = color; g.shadowBlur = 10; g.beginPath(); draw(); g.stroke(); g.restore(); };
+const corners = (g, w, h) => { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); for (const [x, y, a, b] of [[8.5, 8.5, 1, 1], [w - 8.5, 8.5, -1, 1], [8.5, h - 8.5, 1, -1], [w - 8.5, h - 8.5, -1, -1]]) { g.moveTo(x + 9 * a, y); g.lineTo(x, y); g.lineTo(x, y + 9 * b); } g.stroke(); };
+const dot = (g, x, y, color) => { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = color; g.fill(); g.strokeStyle = '#231f1c'; g.lineWidth = 2; g.stroke(); };
+// the arch from the side: with the line of thrust and the hinges, or (stress) coloured by how hard each part is pressed or pulled.
+// Returns where each joint is drawn, for pointing at it
+export function drawSection(cv, A, L, { loads = [], hinges = [], color = '#f7f4f0', height = 208, stress = null, mode = 'press', probe = null } = {}) {
   const { g, w, h } = fitCanvas(cv, height);
   const xs = A.c.map(p => p[0]), z1 = Math.max(...A.c.map(p => p[1])), x0 = Math.min(...xs) - 0.1, x1 = Math.max(...xs) + 0.1;
-  const k = Math.min((w - 16) / (x1 - x0), (h - 108) / z1), ox = (w - (x1 - x0) * k) / 2, X = x => ox + (x - x0) * k, Y = z => h - 34 - z * k;
-  const F = Math.max(1, Math.round(16 / (A.t * k)));            // thickness drawn F times thicker so the line inside it can be seen
+  const k = Math.min((w - 16) / (x1 - x0), (h - 106) / z1), ox = (w - (x1 - x0) * k) / 2, X = x => ox + (x - x0) * k, Y = z => h - 36 - z * k;
+  const F = Math.max(1, Math.round((stress ? 20 : 16) / (A.t * k)));            // thickness drawn F times thicker so what happens inside it can be seen
   const at = (i, e) => [X(A.c[i][0] + F * e * A.Nn[i][0]), Y(A.c[i][1] + F * e * A.Nn[i][1])], path = P => P.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p));
-  g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, Y(0)); g.lineTo(w - 10, Y(0)); g.stroke();
-  g.beginPath(); path(A.c.map((_, i) => at(i, A.h))); A.c.map((_, i) => at(i, -A.h)).reverse().forEach(p => g.lineTo(...p)); g.closePath(); g.fillStyle = 'rgba(255,255,255,.1)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.45)'; g.stroke();
-  if (L) { g.strokeStyle = color; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); path(L.use.map((u, i) => at(i, Math.sign(L.ecc[i]) * Math.min(u, 2) * A.h)));   // drawn so that the edge is the limit, also where joints hold some bending
-    g.stroke(); }
-  for (const q of hinges) { const [x, y] = at(q.k, q.side * A.h); g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = color; g.fill(); g.strokeStyle = '#231f1c'; g.lineWidth = 2; g.stroke(); }
+  g.clearRect(0, 0, w, h); corners(g, w, h); g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 1; g.beginPath(); g.moveTo(16, Y(0)); g.lineTo(w - 16, Y(0)); g.stroke();
+  const outline = () => { g.beginPath(); path(A.c.map((_, i) => at(i, A.h))); A.c.map((_, i) => at(i, -A.h)).reverse().forEach(p => g.lineTo(...p)); g.closePath(); }; outline(); g.fillStyle = 'rgba(255,255,255,.07)'; g.fill();
+  if (stress) {
+    const sign = mode === 'press' ? 1 : -1, top = Math.max(stress[mode].v, 1e-6), n = 8;
+    for (let i = 0; i < A.N; i++) for (let j = 0; j < n; j++) {
+      const e = f => A.h * (2 * f / n - 1), f = (j + 0.5) / n, v = sign * ((stress.inn[i] + stress.inn[i + 1]) / 2 * (1 - f) + (stress.out[i] + stress.out[i + 1]) / 2 * f); if (v <= 0) continue;
+      g.fillStyle = rgba(stressColor(mode, v, top, A.ft * 1000)); g.beginPath(); path([at(i, e(j)), at(i + 1, e(j)), at(i + 1, e(j + 1)), at(i, e(j + 1))]); g.fill();
+    }
+  }
+  outline(); g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1; g.stroke();
+  if (L && !stress) glow(g, color, 2.5, () => path(L.use.map((u, i) => at(i, Math.sign(L.ecc[i]) * Math.min(u, 2) * A.h))));   // drawn so that the edge is the limit, also where joints hold some bending
+  for (const q of hinges) dot(g, ...at(q.k, q.side * A.h), color);
+  if (stress && stress[mode].v > 0) { const q = stress[mode], [x, y] = at(q.k, q.side * A.h); g.beginPath(); g.arc(x, y, 7, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+  if (probe != null) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); path([at(probe, A.h * 1.6), at(probe, -A.h * 1.6)]); g.stroke(); }
   g.font = '600 12px Geist, Segoe UI'; g.textAlign = 'center';
   let px = -99, up = 0;
   for (const l of [...loads].sort((a, b) => a.k - b.k)) { const [x, y] = at(l.k, A.h), b = y - 10; up = x - px < 46 ? (up + 15) % 45 : 0; px = x;   // labels of neighbours stand above each other
     g.fillStyle = g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, b - 22 - up); g.lineTo(x, b - 4); g.stroke(); g.beginPath(); g.moveTo(x, b + 2); g.lineTo(x - 5, b - 7); g.lineTo(x + 5, b - 7); g.fill(); g.fillText(`${+l.kg.toFixed(1)} kg`, clamp(x, 24, w - 24), b - 28 - up); }
-  g.fillStyle = '#d6cfc8'; g.font = '12px Geist, Segoe UI'; g.textAlign = 'left'; g.fillText('A–B foot', 10, h - 12); g.textAlign = 'right'; g.fillText('C–D foot', w - 10, h - 12);
-  if (F > 1) { g.textAlign = 'center'; g.fillText(`thickness drawn ×${F}`, w / 2, h - 12); }
+  g.fillStyle = '#d6cfc8'; g.font = '12px Geist, Segoe UI'; g.textAlign = 'left'; g.fillText('A–B foot', 18, h - 16); g.textAlign = 'right'; g.fillText('C–D foot', w - 18, h - 16);
+  if (F > 1) { g.textAlign = 'center'; g.fillText(`thickness drawn ×${F}`, w / 2, h - 16); }
+  return A.c.map((_, i) => at(i, 0));
 }
-// thrust graph: the arch straightened out. The line of thrust has to stay between the outer and the inner edge of the tiles
-export function drawUse(cv, L, hinges, color) {
-  const { g, w, h } = fitCanvas(cv, 176), x0 = 12, x1 = w - 12, mid = (h - 22) / 2, Y = v => mid - clamp(v, -1.3, 1.3) * (mid - 30), X = i => x0 + (x1 - x0) * i / (L.use.length - 1);
-  g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(x0, Y(1), x1 - x0, Y(-1) - Y(1)); g.lineWidth = 1;
-  for (const v of [1, 0, -1]) { g.strokeStyle = v ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.2)'; g.setLineDash(v ? [] : [4, 4]); g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x1, Y(v)); g.stroke(); }
-  g.setLineDash([]); g.beginPath(); L.use.forEach((v, i) => { const y = Y(Math.sign(L.ecc[i]) * v); i ? g.lineTo(X(i), y) : g.moveTo(X(i), y); }); g.strokeStyle = color; g.lineWidth = 2.5; g.lineJoin = 'round'; g.stroke();
-  for (const q of hinges) { g.beginPath(); g.arc(X(q.k), Y(q.side), 5, 0, 7); g.fillStyle = color; g.fill(); g.strokeStyle = '#231f1c'; g.lineWidth = 2; g.stroke(); }
-  g.font = '12px Geist, Segoe UI'; g.fillStyle = '#d6cfc8'; g.textAlign = 'center'; g.fillText('outer edge', w / 2, Y(1) - 10); g.fillText('inner edge', w / 2, Y(-1) + 18); g.fillText('crown', w / 2, h - 4);
-  g.textAlign = 'left'; g.fillText('A–B foot', x0, h - 4); g.textAlign = 'right'; g.fillText('C–D foot', x1, h - 4);
+// the graphs: the arch straightened out, A–B foot on the left. All three share this frame; X(i) = joint i
+const GRAPH = 184, inset = 14;
+function graph(cv, N) {
+  const { g, w, h } = fitCanvas(cv, GRAPH), x0 = inset, x1 = w - inset, X = i => x0 + (x1 - x0) * i / N; g.clearRect(0, 0, w, h); corners(g, w, h);
+  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1; g.beginPath(); for (let i = 0; i <= N; i += N / 8) { g.moveTo(X(i), 30); g.lineTo(X(i), h - 44); } g.stroke();
+  g.font = '12px Geist, Segoe UI'; g.fillStyle = '#d6cfc8'; g.textAlign = 'center'; g.fillText('crown', w / 2, h - 15); g.textAlign = 'left'; g.fillText('A–B foot', x0 + 4, h - 15); g.textAlign = 'right'; g.fillText('C–D foot', x1 - 4, h - 15);
+  return { g, w, h, x0, x1, X, mid: (h - 14) / 2 };
 }
-// load graph: the most each row can carry, with the loads now on it as white lines
+const cursor = (g, x, top, bottom, ys) => { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke(); for (const y of ys) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = '#fff'; g.fill(); } };
+export const graphJoint = (cv, clientX, N) => { const r = cv.getBoundingClientRect(); return clamp(Math.round((clientX - r.left - inset) / (r.width - 2 * inset) * N), 0, N); };
+// thrust: the line has to stay between the outer and the inner edge of the tiles
+export function drawUse(cv, L, hinges, color, { probe = null, grow = 1 } = {}) {
+  const N = L.use.length - 1, { g, w, h, x0, x1, X, mid } = graph(cv, N), Y = v => mid - clamp(v, -1.3, 1.3) * (mid - 40), val = i => Y(Math.sign(L.ecc[i]) * L.use[i] * grow);
+  g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(x0, Y(1), x1 - x0, Y(-1) - Y(1)); g.lineWidth = 1;
+  for (const v of [1, 0, -1]) { g.strokeStyle = v ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.22)'; g.setLineDash(v ? [] : [4, 4]); g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x1, Y(v)); g.stroke(); } g.setLineDash([]);
+  glow(g, color, 2.5, () => L.use.forEach((_, i) => i ? g.lineTo(X(i), val(i)) : g.moveTo(X(i), val(i))));
+  for (const q of hinges) dot(g, X(q.k), Y(q.side), color);
+  g.font = '12px Geist, Segoe UI'; g.fillStyle = '#d6cfc8'; g.textAlign = 'center'; g.fillText('outer edge', w / 2, Y(1) - 9); g.fillText('inner edge', w / 2, Y(-1) + 18);
+  if (probe != null) cursor(g, X(probe), 24, h - 40, [val(probe)]);
+}
+// compression or tension along the arch: the outer face above the middle line, the inner face below it, in the same scale
+export function drawStress(cv, st, mode, ft, { probe = null, grow = 1 } = {}) {
+  const N = st.S.length - 1, { g, w, h, x0, x1, X, mid } = graph(cv, N), pull = mode === 'pull', sign = pull ? -1 : 1, peak = st[mode], limit = pull && ft > 0 ? ft : 0;
+  const top = Math.max(peak.v, limit) * 1.12 || 1, room = mid - 30, val = (f, i) => Math.max(0, sign * f[i]) * grow, Y = (v, s) => mid - s * v / top * room;
+  for (const [f, s] of [[st.out, 1], [st.inn, -1]]) {
+    const shape = () => { g.beginPath(); g.moveTo(X(0), mid); f.forEach((_, i) => g.lineTo(X(i), Y(val(f, i), s))); g.lineTo(X(N), mid); g.closePath(); }, fill = c => { const q = g.createLinearGradient(0, mid, 0, Y(top, s)); q.addColorStop(0, rgba([...c, 0.1])); q.addColorStop(1, rgba([...c, 0.75])); return q; };
+    const line = c => glow(g, rgb(c), 2, () => f.forEach((_, i) => { const y = Y(val(f, i), s); i ? g.lineTo(X(i), y) : g.moveTo(X(i), y); }));
+    shape(); g.fillStyle = fill(FORCE[mode]); g.fill(); line(FORCE[mode]);
+    if (pull && peak.v > ft) { g.save(); g.beginPath(); const y = Y(ft, s); g.rect(x0, s > 0 ? 0 : y, x1 - x0, s > 0 ? y : h - y); g.clip(); shape(); g.fillStyle = fill(RESULT.bad); g.fill(); f.forEach((_, i) => { if (i && (val(f, i) > ft || val(f, i - 1) > ft)) { g.strokeStyle = rgb(RESULT.bad); g.lineWidth = 2; g.beginPath(); g.moveTo(X(i - 1), Y(val(f, i - 1), s)); g.lineTo(X(i), Y(val(f, i), s)); g.stroke(); } }); g.restore(); }   // the part the joints cannot hold
+    if (limit) { g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x0, Y(limit, s)); g.lineTo(x1, Y(limit, s)); g.stroke(); g.setLineDash([]); }
+  }
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, mid); g.lineTo(x1, mid); g.stroke();
+  g.font = '12px Geist, Segoe UI'; g.fillStyle = '#d6cfc8'; g.textAlign = 'left'; g.fillText('outer face', x0 + 14, 24); g.fillText('inner face', x0 + 14, h - 36);
+  if (limit) { g.textAlign = 'right'; g.fillText(`cracks at ${kPa(limit)}`, x1 - 14, 24); }
+  if (peak.v > 0) { const x = X(peak.k), y = Y(peak.v * grow, peak.side); g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = '#fff'; g.fill(); if (probe == null) { g.font = '600 13px Geist, Segoe UI'; const t = kPa(peak.v), tw = g.measureText(t).width, right = x + tw + 14 < x1; g.textAlign = right ? 'left' : 'right'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(35,31,28,.9)'; const tx = x + (right ? 9 : -9), ty = y + (peak.side > 0 ? 14 : -5); g.strokeText(t, tx, ty); g.fillText(t, tx, ty); } }
+  if (probe != null) cursor(g, X(probe), 30, h - 44, [Y(val(st.out, probe), 1), Y(val(st.inn, probe), -1)]);
+}
+// load graph: the most each row can carry, with the loads now on it as white lines. The full colour ends where the first joint cracks
 export function drawCapacity(cv, caps, loads, color) {
-  const { g, w, h } = fitCanvas(cv, 190); g.clearRect(0, 0, w, h);
-  const real = caps.filter(c => !c.foot), low = Math.min(...real.map(c => c.kg)), max = Math.max(low * 2.6, 1e-6), bw = (w - 16) / caps.length, Y = v => h - 34 - Math.min(v, max) / max * (h - 62);
+  const { g, w, h } = fitCanvas(cv, 200); g.clearRect(0, 0, w, h); corners(g, w, h);
+  const real = caps.filter(c => !c.foot), low = Math.min(...real.map(c => c.kg)), max = Math.max(low * 2.6, 1e-6), bw = (w - 32) / caps.length, Y = v => h - 40 - Math.min(v, max) / max * (h - 76);
   g.font = '12px Geist, Segoe UI'; g.textAlign = 'center';
   caps.forEach((c, i) => {
-    const x = 8 + i * bw, here = loads.filter(l => l.row === c.row).reduce((a, l) => a + l.kg, 0); g.fillStyle = '#d6cfc8'; g.fillText(c.row, x + bw / 2, h - 16);
-    if (c.foot) { g.fillText('foot', x + bw / 2, h - 38); return; }
-    const y = Y(c.kg); g.fillStyle = here ? color : 'rgba(255,255,255,.26)'; g.beginPath(); g.roundRect(x + 3, y, bw - 6, h - 34 - y, [4, 4, 0, 0]); g.fill();
+    const x = 16 + i * bw, here = loads.filter(l => l.row === c.row).reduce((a, l) => a + l.kg, 0); g.fillStyle = '#d6cfc8'; g.fillText(c.row, x + bw / 2, h - 24);
+    if (c.foot) { g.fillText('foot', x + bw / 2, h - 44); return; }
+    const y = Y(c.kg), split = Y(c.crack ?? c.kg); g.fillStyle = here ? color : 'rgba(255,255,255,.4)'; g.globalAlpha = 0.4; g.beginPath(); g.roundRect(x + 3, y, bw - 6, h - 40 - y, [4, 4, 0, 0]); g.fill();
+    g.globalAlpha = here ? 1 : 0.7; g.save(); g.clip(); g.fillRect(x, split, bw, h); g.restore(); g.globalAlpha = 1;
     g.fillStyle = '#f7f4f0'; g.font = '11px Geist, Segoe UI'; g.fillText(c.kg >= 100 ? Math.round(c.kg) : +c.kg.toFixed(1), x + bw / 2, y - 6); g.font = '12px Geist, Segoe UI';
     if (here) { g.strokeStyle = '#231f1c'; g.lineWidth = 5; for (const p of [0, 1]) { g.beginPath(); g.moveTo(x, Y(here)); g.lineTo(x + bw, Y(here)); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; } }
   });
-  g.fillStyle = '#d6cfc8'; g.fillText('row', w / 2, h - 2);
+  g.fillStyle = '#d6cfc8'; g.fillText('row', w / 2, h - 9);
 }
 // force diagram: the pull of the weight on the line of thrust, the classic graphic-statics drawing
 export function drawForce(cv, A, res) {

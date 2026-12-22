@@ -85,6 +85,8 @@ p { margin: 8px 0; } ol { margin: 8px 0; padding-left: 20px; } li { margin: 8px 
   transition: opacity .45s var(--ease), transform .55s var(--ease), visibility .45s; }
 .panel.left { left: calc(var(--edge) + 88px); width: 320px; max-height: calc(100% - 112px); }
 .panel.right { right: var(--edge); width: 400px; max-height: calc(100% - 112px); }
+@media (min-width: 1400px) { .panel.right.wide { width: 480px; } .wide .gauges { grid-template-columns: repeat(4, 1fr); } .wide .gauges > div { padding: 10px 8px 10px 12px; } .wide .gauges b { font-size: 18px; line-height: 24px; } .wide .gauges small { font-size: 11px; } }
+.wide .tabs { margin-bottom: 12px; } .wide .verdict, .wide .modes { margin-top: 12px; } .wide canvas.map { margin-top: 8px; }
 .panel.shut { visibility: hidden; opacity: 0; pointer-events: none; transform: translateY(12px) scale(.98); }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 .sec.sel > *, .pane.sel > .card > * { animation: rise .7s var(--ease) backwards; }
@@ -131,6 +133,14 @@ canvas.map, #heat { width: 100%; display: block; border-radius: 16px; background
 .stat span { display: block; font-size: 12px; line-height: 16px; color: var(--soft); } .stat b { font-size: 20px; line-height: 24px; font-weight: 400; letter-spacing: -.02em; }
 .verdict, .advice { margin-top: 20px; padding: 12px 16px; border-radius: 16px; background: var(--well); }
 .verdict.good > b:first-child { color: var(--ok); } .verdict.warn > b:first-child { color: var(--check); } .verdict.bad > b:first-child { color: var(--fix); }
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 12px; border-radius: 16px; overflow: hidden; background: var(--line); }
+.gauges > div { padding: 12px 16px; background: #35291f; } .gauges span { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--soft); }
+.gauges b { display: block; margin-top: 4px; font: 400 24px/28px var(--mono); letter-spacing: -.05em; } .gauges small { display: block; font: 400 12px/16px Geist, "Segoe UI", sans-serif; letter-spacing: 0; color: var(--soft); }
+.gauges b.warn { color: var(--check); } .gauges b.bad { color: var(--fix); }
+.gauges .press span::before, .gauges .pull span::before, .modes button::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: var(--text); } .gauges .press span::before, .modes [data-mode=press]::before { background: #58c8ff; } .gauges .pull span::before, .modes [data-mode=pull]::before { background: #d682ff; }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 20px; padding: 4px; border-radius: 22px; background: var(--well); } .modes button { min-height: 36px; padding: 0 8px; border-radius: 18px; background: none; color: var(--soft); } .modes button.sel { background: var(--fill2); color: var(--text); }
+.probeline { min-height: 40px; font-variant-numeric: tabular-nums; } .probeline b { color: var(--text); }
+.caption i.ramp { width: 56px; } .ramp.press { background: linear-gradient(90deg, rgba(88, 200, 255, .12), #58c8ff 70%, #c4ecff); } .ramp.pull { background: linear-gradient(90deg, rgba(214, 130, 255, .12), #d682ff); }
 .badge { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--ink); background: var(--soft); }
 .badge.OK { background: var(--ok); } .badge.CHECK { background: var(--check); } .badge.FIX { background: var(--fix); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
