@@ -12,10 +12,10 @@ import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSet
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=7';
 import { join } from './sync.js?v=5';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES } from './live.js?v=1';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=15';
-import { createMedia } from './media.js?v=11';
+import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=6';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=11';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
@@ -165,7 +165,7 @@ let link = null, dirty = true, lastState = '';
 // the live conversation (Google key): hears, thinks and speaks in one go; the older voice below is the fallback
 let inTool = false;
 const live = createLive({
-  get system() { return LIVE_SYSTEM; }, tools: TOOLS,
+  get system() { return LIVE_SYSTEM.replaceAll('{accent}', LIVE_ACCENTS[getLiveAccent()]); }, tools: TOOLS,
   runTool: (name, input) => { inTool = true; try { return runTool(name, input); } finally { inTool = false; } },
   vocabulary: ['Oculus', 'Catalan vault', 'timbrel', 'thrust line', 'anchor points', 'mortar', 'plaster', 'Rhino', 'UPC', 'A B foot line', 'C D foot line'],
   onStatus: s => { S.live = s; setVoiceStatus(s); },
@@ -269,7 +269,7 @@ const spotifyStatus = () => {
   document.getElementById('spotifyBtn').textContent = spotify.signedIn ? 'Disconnect' : 'Connect Spotify';
 };
 const spotify = createSpotify({ onChange: () => { spotifyStatus(); dirty = true; } });
-const duck = () => { const b = listening || talking || live.awake || !!assistant?.busy; media.duck(b); spotify.duck(b); };
+const duck = () => { const now = listening || talking || !!assistant?.busy, b = now || live.awake; media.duck(now ? 0.2 : b ? 0.4 : 1); spotify.duck(b); };
 {
   const idBox = document.getElementById('spotifyId');
   idBox.value = spotify.clientId;
@@ -337,7 +337,7 @@ Catalan vault practice you can advise on: first layer laid with fast-setting gyp
 })();
 
 const LIVE_SYSTEM = `# Who you are
-You are the voice inside a Meta Quest headset, helping a student build a Catalan vault by hand. Think of a brilliant, calm British right-hand assistant from a science-fiction film: quick, warm, a little dry, never robotic, never flattering. Speak English with an unmistakably British accent; if you are spoken to in another language, answer in that language. Say "sir" now and then, not every time.
+You are the voice inside a Meta Quest headset, helping a student build a Catalan vault by hand. Think of a brilliant, calm {accent} right-hand assistant from a science-fiction film: quick, warm, a little dry, never robotic, never flattering. Speak English with an unmistakably {accent} accent; if you are spoken to in another language, answer in that language. Say "sir" now and then, not every time.
 
 # How you talk
 - This is a real spoken conversation. Answer straight away and short: usually one or two sentences. Go longer only when asked to explain or walk through something.
@@ -446,6 +446,7 @@ function runTool(name, input) {
     link.send({ type: 'note', title, text }); return 'It is on the laptop with a Copy button, and in the headset.';
   }
   if (name === 'go_quiet') return 'Quiet now.';
+  if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent]) return 'No such voice or accent.'; setTimeout(() => changeLive(null, input.voice, input.accent)); return 'Changing now.'; }
   if (name === 'get_app_state') return stateText() + '\n' + strengthText();
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
@@ -527,15 +528,18 @@ function ask(q) {
   live.wake(false); live.tell(q);
 }
 function setLiveKeyStatus() { document.getElementById('liveStatus').textContent = getLiveKey() ? live.failed || 'key saved' : 'no key'; dirty = true; }
-function changeLive(key, v) {                       // new key or voice: start the line again with it
-  if (key != null) setLiveKey(key); if (v) setLiveVoice(v);
-  document.getElementById('liveVoice').value = getLiveVoice(); live.stop(); if (voice.on) live.start(voice.ctx); setLiveKeyStatus();
+function changeLive(key, v, accent) {               // new key, voice or accent: start the line again with it
+  const was = live.awake;
+  if (key != null) setLiveKey(key); if (v) setLiveVoice(v); if (accent) setLiveAccent(accent);
+  document.getElementById('liveVoice').value = getLiveVoice(); document.getElementById('liveAccent').value = getLiveAccent(); live.stop(); if (voice.on) live.start(voice.ctx); setLiveKeyStatus();
+  if (was && getLiveKey()) { live.wake(false); live.tell('[APP] The user has just changed how you sound. Say hello in one short sentence, so they hear it.'); }      // only in a running conversation: quiet stays quiet
   if (voice.on && !getLiveKey()) setVoiceStatus('listening – say "Oculus"');
 }
 {
   const pick = document.getElementById('liveVoice'), box = document.getElementById('liveKey');
   pick.innerHTML = Object.entries(LIVE_VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); pick.value = getLiveVoice();
   pick.onchange = () => changeLive(null, pick.value);
+  const say = document.getElementById('liveAccent'); say.innerHTML = Object.entries(LIVE_ACCENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); say.value = getLiveAccent(); say.onchange = () => changeLive(null, null, say.value);
   document.getElementById('liveKeyBtn').onclick = () => { changeLive(box.value); box.value = ''; };
   setLiveKeyStatus();
 }
@@ -1284,7 +1288,7 @@ function state() {
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
+    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -1308,7 +1312,7 @@ function onLinkMessage(m) {
     case 'clear': results = []; saveResults(); break;
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
     case 'ask': if (m.text) ask(String(m.text)); break;
-    case 'liveKey': changeLive(m.key ?? null, m.voice); if (m.key != null) msg(m.key ? 'Google key received from the laptop. ' + (voice.on ? 'Say "Oculus".' : 'Press Enable voice.') : 'Google key removed.'); break;
+    case 'liveKey': changeLive(m.key ?? null, m.voice, m.accent); if (m.key != null) msg(m.key ? 'Google key received from the laptop. ' + (voice.on ? 'Say "Oculus".' : 'Press Enable voice.') : 'Google key removed.'); break;
     case 'opened': waitingOpen[0]?.(!!m.ok); break;
     case 'laptopVoice': S.laptopVoice = !!m.ready; dirty = true; break;
     case 'claudeModel': assistant.setModel(m.model); dirty = true; break;

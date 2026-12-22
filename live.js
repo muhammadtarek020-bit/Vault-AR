@@ -8,17 +8,22 @@ export const RATE = 16000;                             // microphone rate the mo
 const OUT_RATE = 24000, FRAME_MS = 40;
 const WAKE_FRAMES = 50, CUT_IN_FRAMES = 8;             // sound kept from before "Oculus" was recognised (2 s) / before a cut-in (0.3 s)
 const IDLE_MS = 3 * 60e3;                              // nobody spoke for 3 minutes: go quiet by herself
-export const LIVE_VOICES = { Charon: 'Charon – calm, informative', Algieba: 'Algieba – smooth', Sadaltager: 'Sadaltager – knowledgeable', Achird: 'Achird – friendly', Sulafat: 'Sulafat – warm', Kore: 'Kore – firm', Aoede: 'Aoede – breezy' };
-const KEY = 'vaultAR.geminiKey', VOICE = 'vaultAR.liveVoice';
+export const LIVE_VOICES = Object.fromEntries(['Charon calm, informative', 'Algieba smooth', 'Sadaltager knowledgeable', 'Achird friendly', 'Sulafat warm', 'Kore firm', 'Aoede breezy', 'Algenib gravelly', 'Gacrux mature', 'Orus firm', 'Alnilam firm', 'Schedar even', 'Iapetus clear', 'Rasalgethi informative', 'Umbriel easy-going', 'Enceladus breathy', 'Zubenelgenubi casual', 'Puck upbeat', 'Fenrir excitable', 'Sadachbia lively', 'Zephyr bright', 'Leda youthful', 'Callirrhoe easy-going', 'Autonoe bright', 'Despina smooth', 'Erinome clear', 'Laomedeia upbeat', 'Achernar soft', 'Pulcherrima forward', 'Vindemiatrix gentle']
+  .map(s => { const [name, ...style] = s.split(' '); return [name, name + ' – ' + style.join(' ')]; }));      // all voices this model has, with Google's own words for them
+export const LIVE_ACCENTS = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-SG': 'Singaporean' };
+const KEY = 'vaultAR.geminiKey', VOICE = 'vaultAR.liveVoice', ACCENT = 'vaultAR.liveAccent';
 export const getLiveKey = () => localStorage.getItem(KEY) || '';
 export const setLiveKey = k => { k = (k || '').trim(); if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); };
 export const getLiveVoice = () => LIVE_VOICES[localStorage.getItem(VOICE)] ? localStorage.getItem(VOICE) : 'Charon';
 export const setLiveVoice = v => { if (LIVE_VOICES[v]) localStorage.setItem(VOICE, v); };
+export const getLiveAccent = () => LIVE_ACCENTS[localStorage.getItem(ACCENT)] ? localStorage.getItem(ACCENT) : 'en-GB';
+export const setLiveAccent = v => { if (LIVE_ACCENTS[v]) localStorage.setItem(ACCENT, v); };
 
 const SLOW = new Set(['get_weather', 'media', 'spotify', 'open_website']);      // she may keep talking while these run
 const EXTRA = [
   { name: 'get_app_state', description: 'The live state of the AR app: time, battery, alignment, current row, latest tile checks, next tile, tolerances, music, and how much load each row of the vault can carry. Call it before answering anything about these.', input_schema: { type: 'object', properties: {} } },
   { name: 'go_quiet', description: 'Stop listening until the user says "Oculus" again. Call it at once, without speaking, when the user asks for quiet, says to hold on because they are talking to somebody, or says goodbye.', input_schema: { type: 'object', properties: {} } },
+  { name: 'set_voice', description: 'Change your own voice or accent when the user asks for it. Give only what should change. Voices: ' + Object.values(LIVE_VOICES).join('; ') + '.', input_schema: { type: 'object', properties: { voice: { type: 'string', enum: Object.keys(LIVE_VOICES) }, accent: { type: 'string', enum: Object.keys(LIVE_ACCENTS), description: Object.entries(LIVE_ACCENTS).map(([k, v]) => k + ' ' + v).join(', ') } } } },
 ];
 // the same tools Claude uses, written the way this API wants them
 export function declarations(tools) {
@@ -27,10 +32,10 @@ export function declarations(tools) {
     ...(Object.keys(t.input_schema.properties).length ? { parameters: { type: 'object', properties: t.input_schema.properties, required: t.input_schema.required } } : {}),
   }));
 }
-export function setupMessage({ system, tools, vocabulary, voice, handle }) {
+export function setupMessage({ system, tools, vocabulary, voice, accent = 'en-GB', handle }) {
   return { setup: {
     model: MODEL,
-    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { languageCode: 'en-GB', voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { languageCode: accent, voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
     systemInstruction: { parts: [{ text: system }] },
     tools: [{ googleSearch: {} }, { functionDeclarations: declarations(tools) }],
     realtimeInputConfig: { automaticActivityDetection: { endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 100, silenceDurationMs: 500 } },
@@ -49,7 +54,7 @@ export function createLive(opts) {
   let ws = null, ctx = null, out = null, ready = false, stopped = true, failed = '', handle = null, tries = 0, everReady = false, plain = false, timer = 0, downSince = 0, leaving = false;
   let awake = false, lastActivity = 0, queue = [];
   let srcs = [], playUntil = 0, wasTalking = false, talkedAt = -1e9, dropping = 0;
-  let ring = [], echo = 0.03, loud = 0, holdUntil = 0, openRms = 0, dipUntil = 0, saidRecently = '';
+  let ring = [], echo = 0.03, loud = 0, holdUntil = 0, openRms = 0, saidRecently = '';
   let q = '', a = '', lastVoice = 0, secs = null;
   const now = () => performance.now();
   const status = s => onStatus?.(s);
@@ -65,7 +70,7 @@ export function createLive(opts) {
     downSince ||= now(); say();
     let chain = Promise.resolve();                     // messages may arrive as Blobs: keep their order while they are read
     sock.onopen = () => {
-      const m = setupMessage({ system: opts.system, tools, vocabulary, voice: getLiveVoice(), handle });
+      const m = setupMessage({ system: opts.system, tools, vocabulary, voice: getLiveVoice(), accent: getLiveAccent(), handle });
       if (plain) delete m.setup.generationConfig.speechConfig;
       sock.send(JSON.stringify(m));
     };
@@ -117,7 +122,7 @@ export function createLive(opts) {
     const t = Math.max(playUntil, ctx.currentTime + 0.06); src.start(t); playUntil = t + buf.duration; srcs.push(src);
     lastActivity = now();
   }
-  function flush() { if (talking()) talkedAt = now(); for (const s of srcs) { try { s.stop(); } catch (e) { } } srcs = []; playUntil = 0; if (out) out.gain.setTargetAtTime(1.5, ctx.currentTime, 0.02); }
+  function flush() { if (talking()) talkedAt = now(); for (const s of srcs) { try { s.stop(); } catch (e) { } } srcs = []; playUntil = 0; }
   // the user said "stop" / "wait": silence at once, and ignore the rest of this answer
   function hush() { if (!talking()) return; flush(); dropping = now() + 2000; }
 
@@ -137,9 +142,7 @@ export function createLive(opts) {
       opened = loud === 2 && t > holdUntil;
       if (loud >= 2) holdUntil = t + 700;
       open = t < holdUntil;
-      if (opened) { out.gain.setTargetAtTime(0.4, ctx.currentTime, 0.03); dipUntil = t + 900; }      // she lowers her voice as soon as you speak…
     }
-    if (dipUntil && t > dipUntil) { dipUntil = 0; out.gain.setTargetAtTime(1.5, ctx.currentTime, 0.1); }      // …and carries on if it was nothing
     if (rms > 0.02 && !her) lastVoice = t;
     // when a cut-in is noticed its first word has already begun: hand over the last 0.3 s with it
     const piece = opened ? ring.slice(-CUT_IN_FRAMES) : [open ? f : new Float32Array(f.length)];
@@ -176,7 +179,11 @@ export function createLive(opts) {
   return {
     start(context) {
       if (!getLiveKey()) return;
-      ctx = context; out ||= ctx.createGain(); out.gain.value = 1.5; out.connect(ctx.destination);
+      ctx = context;
+      if (!out) {                                      // one even loudness: loud words are held back, quiet ones come up
+        out = ctx.createDynamicsCompressor(); out.threshold.value = -28; out.knee.value = 12; out.ratio.value = 4; out.attack.value = 0.005; out.release.value = 0.25;
+        const up = ctx.createGain(); up.gain.value = 1.4; out.connect(up).connect(ctx.destination);
+      }
       stopped = false; failed = ''; tries = 0; everReady = plain = false; handle = null; downSince = 0; connect();
     },
     stop() { stopped = true; clearTimeout(timer); awake = ready = false; flush(); queue = []; ws?.close(); ws = null; },
