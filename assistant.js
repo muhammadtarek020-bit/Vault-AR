@@ -19,13 +19,14 @@ const IDLE_RESET_MS = 20 * 60e3;     // …or after 20 minutes of silence
 
 let fast = true;                     // fast output mode (about 2.5× quicker speech start); switched off if the account can't use it
 export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_to_row', 'lock', 'unlock',
-  'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result'];
+  'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result', 'start_recording', 'stop_recording'];
 
 export const TOOLS = [
   {
     name: 'app_action',
     description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). ' +
       'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
+      'start_recording and stop_recording save the movement of the head and both hands while building, for the robot arm (not sound, not video). ' +
       'Only use this when the user asks for the action or clearly wants it.',
     eager_input_streaming: true,
     strict: true,

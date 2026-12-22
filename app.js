@@ -14,11 +14,12 @@ import { join } from './sync.js?v=5';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=15';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=16';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=6';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=11';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
+import { openStore, createRecorder } from './motion.js?v=1';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -159,7 +160,8 @@ let adjust = (() => { const a = JSON.parse(localStorage.getItem(K.adjust) || 'nu
 const saveAdjust = () => localStorage.setItem(K.adjust, JSON.stringify(adjust.toArray()));
 let anchors = {}, pendingAnchors = null, refSpace = null, session = null, boundedSpace = null;
 let results = JSON.parse(localStorage.getItem(K.results) || '[]');
-let link = null, dirty = true, lastState = '';
+let link = null, dirty = true, lastState = '', checkFrom = null;
+const motion = openStore('vaultAR.motion'), recorder = createRecorder(motion, { onChange: () => { dirty = true; drawMenu(); }, onError: e => msg('The recording could not be saved: ' + (e?.message || e)) });
 
 // ---------- voice control ----------
 // the live conversation (Google key): hears, thinks and speaks in one go; the older voice below is the fallback
@@ -222,7 +224,7 @@ function voiceCommand(id) {
     case 'lock':
       if (!S.locked && !S.fit) return speak(['align_first']);
       if (!S.locked) act('lock'); return speak(['locked']);
-    case 'unlock': if (S.locked) act('lock'); return speak(['unlocked']);
+    case 'unlock': if (S.locked) act('lock'); return speak([S.locked ? 'sorry' : 'unlocked']);
     case 'showAll': if (!S.showAll) act('all'); return speak(['showing_all']);
     case 'hideRows': if (S.showAll) act('all'); return speak(['hiding']);
     case 'labelsOn': if (!S.labels) act('labels'); return speak(['labels_on']);
@@ -379,6 +381,7 @@ function stateText() {
     `current row: ${S.row} of ${NROWS}; show all rows: ${S.showAll}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
     `mode: ${S.mode}${S.mode === 'check' ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `on-screen message: ${S.msg}`,
+    `movement recording: ${recorder.on ? 'running' : 'off'}; saved recordings: ${recorder.list.length}`,
     `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
     `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
     `latest checks:${last.length ? '\n  ' + last.join('\n  ') : ' none'}`,
@@ -474,6 +477,8 @@ function runTool(name, input) {
     case 'labels_on': if (!S.labels) act('labels'); break;
     case 'labels_off': if (S.labels) act('labels'); break;
     case 'cancel': act('cancel'); break;
+    case 'start_recording': if (!recorder.on) act('record'); break;
+    case 'stop_recording': if (recorder.on) act('record'); break;
     case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
   }
   return `Done. Row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
@@ -603,7 +608,7 @@ function act(id) {
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
       if (S.cap) break;
-      if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; S.tmp = []; S.tmpSpread = []; clearFix(); }
+      if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; checkFrom = recorder.now(); S.tmp = []; S.tmpSpread = []; clearFix(); }
       if (tipAtTile()) { voiceMark(); break; }                                        // the tip is on a corner: this is the touch
       msg('CHECK TILE (1/2): touch the LOWER top corner of the tile and say "check" (or press B, or pull the trigger).'); break;
     case 'drift':
@@ -615,7 +620,9 @@ function act(id) {
       msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller so its point sticks out 5–10 cm in front. ' +
         'Press the point into a fixed spot (a tile corner, a dent, a tape cross), pull the trigger or say "mark", then slowly tilt the controller in a circle around the point for 6 s – the point must not slide.');
       break;
+    case 'record': toggleRecord(); break;
     case 'lock':
+      if (S.locked && recorder.on) { msg('Stop the recording first, then unlock.'); break; }
       if (!S.locked && !S.fit) { msg('Align first, then lock.'); break; }
       S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
       msg(S.locked ? 'LOCKED. The vault stays exactly here, also when you look away; moving is disabled. Tip: stick a small piece of tape under one corner pole – touching it later (Drift check) shows if anything moved.' : 'Unlocked – you can align and nudge again.');
@@ -644,6 +651,13 @@ function act(id) {
       if (results.length) { const r = results.pop(); saveResults(); clearFix(); msg(`Deleted check of ${r.tile}.`); } else msg('No checks to delete.');
       break;
   }
+}
+// movement of the head and hands while building, in the vault's own axes (motion.js); the laptop fetches it
+function toggleRecord() {
+  if (recorder.on) { recorder.stop().then(r => { if (r) msg(`Recording saved: ${Math.floor(r.secs / 60)} min ${Math.round(r.secs % 60)} s, ${new Set(r.events.map(e => e.tile)).size} tiles checked. Open Movement on the laptop to see it.`); }); return; }
+  if (!S.inXR || !S.fit) { msg(S.inXR ? 'Place the vault first, then record.' : 'Enter AR first.'); return; }
+  if (!S.locked) { msg('Lock the placement first, then record: the movement is measured from the vault.'); return; }
+  checkFrom = null; recorder.start(); msg('RECORDING your hands. Put the controllers down to lay a tile, and keep your hands in view. Check each tile after you lay it.');
 }
 function nudge(dx, dz, rotDeg = 0, dy = 0) {
   if (!S.fit || blockedIfLocked()) return;
@@ -747,7 +761,7 @@ function finishCheck() {
     : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
   if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
-  msg(t); link?.send({ type: 'check', result: r });
+  msg(t); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
 }
 function saveResults() {
   localStorage.setItem(K.results, JSON.stringify(results));
@@ -843,7 +857,7 @@ const TABS = [['build', 'Build'], ['place', 'Place'], ['material', 'Material'], 
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
-const MENU_ICON = { measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
+const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
   auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus',
   jointPrev: 'left', jointNext: 'right', tolDown: 'minus', tolUp: 'plus', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
@@ -857,6 +871,7 @@ const PAGES = {
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
+    [btn('record', recorder.on ? 'Stop recording' : 'Record movement', true)],
     [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
   place: () => [
@@ -924,7 +939,7 @@ function drawMenu() {
   menuGlyph(g, S.locked ? 'lock' : 'unlock', MW - 12 - lw, 36, 20, S.locked ? INK : WHITE); g.fillStyle = S.locked ? INK : WHITE; g.fillText(lock, MW - 42 - lw + 56, 52);
   const nA = SETOUT_KEYS.filter(k => anchors[k]).length;
   g.font = FONT(400, 17); g.fillStyle = '#d6cfc8';
-  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop ${S.link} · voice ${!voice.on ? 'off' : voice.quiet ? 'quiet' : 'on'}`, 30, 82);
+  g.fillText(`Anchors ${S.tracked}/${nA || 4} · laptop ${S.link} · voice ${!voice.on ? 'off' : voice.quiet ? 'quiet' : 'on'}${recorder.on ? ' · recording' : ''}`, 30, 82);
   const lines = wrapText(S.msg, 5, SCALES[S.scaleIdx] === 1 ? WHITE : '#ffc15e', FONT(400, 19), MW - 60);
   lines.forEach(([t, c], i) => { g.font = FONT(400, 19); g.fillStyle = c; g.fillText(t, 30, 114 + i * 24); });
   // tabs
@@ -952,7 +967,7 @@ function drawMenu() {
       const r = { x, y: y + 4, w, h: bh - 8, id: b.id };
       const n = menuRects.push(r) - 1;
       const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor' }[b.id] === S.mode;
-      const on = active || (b.id === 'thrust' && S.thrust), ink = on ? INK : WHITE;
+      const on = active || (b.id === 'thrust' && S.thrust) || (b.id === 'record' && recorder.on), ink = on ? INK : WHITE;
       box(g, r.x, r.y, r.w, r.h, 24, on ? WHITE : n === hover ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)', n === hover ? '#ffffff' : null);
       const ic = menuIcon(b.id), room = r.w - (ic ? 62 : 24);
       fitFont(g, b.label, room, 20); const lw = g.measureText(b.label).width, x0 = r.x + (ic ? 18 : (r.w - lw) / 2);
@@ -1288,7 +1303,7 @@ function state() {
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, ttsError: speaker.lastError };
+    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -1313,6 +1328,8 @@ function onLinkMessage(m) {
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
     case 'ask': if (m.text) ask(String(m.text)); break;
     case 'liveKey': changeLive(m.key ?? null, m.voice, m.accent); if (m.key != null) msg(m.key ? 'Google key received from the laptop. ' + (voice.on ? 'Say "Oculus".' : 'Press Enable voice.') : 'Google key removed.'); break;
+    case 'recGet': motion.recs().then(async l => { const rec = l.find(r => r.id === m.id); if (rec) link?.send({ type: 'recPart', rec: m.i < rec.n - 1 ? { ...rec, events: [] } : rec, i: m.i, buf: await motion.part(m.id, m.i) }); }).catch(() => { }); break;
+    case 'recDelete': recorder.remove(m.id).catch(() => { }); break;
     case 'opened': waitingOpen[0]?.(!!m.ok); break;
     case 'laptopVoice': S.laptopVoice = !!m.ready; dirty = true; break;
     case 'claudeModel': assistant.setModel(m.model); dirty = true; break;
@@ -1358,6 +1375,7 @@ renderer.xr.addEventListener('sessionstart', async () => {
   await restoreAnchors();
 });
 renderer.xr.addEventListener('sessionend', () => {
+  recorder.stop();
   session = null; S.inXR = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1; applyRows();
   camera.fov = 40; camera.scale.set(1, 1, 1); camera.position.set(2.6, 2.0, 2.2); setTimeout(layout, 100);
   msg('Preview. Enter AR on the Quest to place the vault in your room.');
@@ -1377,6 +1395,7 @@ renderer.setAnimationLoop((t, frame) => {
     if (tracked) refit();                       // otherwise keep the last placement (it does not move)
     if (tracked !== S.tracked) { S.tracked = tracked; drawMenu(); dirty = true; }
     if (pendingAnchors && S.fit) createAnchors(frame);
+    if (recorder.on && S.fit) recorder.sample(frame, refSpace, S.fit.M.clone().multiply(adjust).invert(), session.inputSources);
     if (frameNo % 90 === 1) drawRoom(frame);
   }
   studio.update(t);
@@ -1389,5 +1408,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vaul
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

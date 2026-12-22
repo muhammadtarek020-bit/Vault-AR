@@ -13,6 +13,7 @@ import * as AN from './analysis.js?v=6';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=11';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
+import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -22,6 +23,7 @@ let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
+let replay = null;                                               // the movement recording being shown (motion.js)
 let shown = 'accuracy';                                          // what the right strip shows: accuracy | strength
 
 // ---------- link ----------
@@ -49,6 +51,7 @@ try {
     onMessage: m => {
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } renderState(); }
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
+      if (m.type === 'recPart') recPart(m);
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'struct') receiveStruct(m.struct);
       if (m.type === 'open') openFor(String(m.url || ''));
@@ -168,7 +171,7 @@ function colorTiles() {
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
   const structural = shown === 'strength', see = film ? 1 : 0.2;
-  studio.dims.visible = studio.solid = !structural; studio.selected = structural ? null : selected; studio.paint(row);
+  studio.dims.visible = studio.solid = !structural && !replay; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
     const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
     if (structural) mat.opacity = see;
@@ -179,6 +182,7 @@ function colorTiles() {
     else if (mapMode) mesh.userData.to.set(CLAY.plain);
     if (mapMode || structural) mesh.userData.uHot.value = 0;
     mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = !structural || !!film;
+    if (replay && !structural) { const there = replay.placed.has(name); mat.opacity = there ? 1 : 0.1; mat.depthWrite = there; mesh.userData.uHot.value = 0; }      // the vault grows as it did on the day
     const sel = name === selected;
     em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = structural && !film;
   }
@@ -226,7 +230,8 @@ function drawFaces(A, st, mode) {
   tag.position.copy(at(geo.yMin - 0.13)); networkGroup.add(line, tag);
 }
 
-renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; studio.update(t); renderer.render(scene, camera); });
+let replayT = 0;
+renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
@@ -306,7 +311,7 @@ function show(what) {
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
   $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what === 'strength'); frameView(camera, renderer);
   if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); wipe(probeGroup); }
-  refreshAll();
+  showReplay(); refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
 
@@ -550,7 +555,66 @@ document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => film?.p
 let panelW = 0;                                                   // only a new width needs a new drawing
 new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else structure(); }).observe(document.querySelector('.panel.right'));
 
-const rail = initRail('vaultAR.desk.section', 'link', () => frameView(camera, renderer));
+let recs = [], open = null, asked = 0;
+const rail = initRail('vaultAR.desk.section', 'link', () => { frameView(camera, renderer); showReplay(); });
+// ---------- movement recordings: fetched from the headset piece by piece, replayed over the vault ----------
+const motion = openStore('vaultAR.desk.motion'), GONE = 'vaultAR.desk.recGone';
+const gone = () => JSON.parse(localStorage.getItem(GONE) || '[]'), clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const recFail = e => { asked = 0; toast('The recording could not be saved on this laptop: ' + (e?.message || e)); };
+async function listRecs() {
+  recs = (await motion.recs()).sort((a, b) => b.start - a.start); const done = recs.filter(r => r.done), pick = $('recPick'), was = pick.value;
+  pick.innerHTML = done.map(r => `<option value="${r.id}">${new Date(r.start).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${clockText(r.secs)}</option>`).join('');
+  if (done.some(r => r.id === was)) pick.value = was; $('recEmpty').hidden = !!done.length; $('recBody').hidden = !done.length; await openRec();
+}
+// ask for the next missing piece; the answer asks for the one after it. No answer in 5 s: ask again
+async function fetchRecs() {
+  if (!connected() || !hs?.recs || performance.now() - asked < 5000) return; asked = performance.now();
+  for (const { id, n } of hs.recs) {
+    if (gone().includes(id)) { send({ type: 'recDelete', id }); continue; }
+    if (recs.find(r => r.id === id)?.done) continue;
+    const i = await motion.count(id); if (i < n) { send({ type: 'recGet', id, i }); return; }
+  }
+  asked = 0;
+}
+async function recPart({ rec, i, buf }) {
+  if (ArrayBuffer.isView(buf)) buf = buf.slice().buffer;             // the link hands over a message above 16 KB as a view
+  if (!(buf instanceof ArrayBuffer) || gone().includes(rec.id)) return; const last = i === rec.n - 1; asked = performance.now();
+  try { await motion.save({ ...rec, done: last }, i, buf); } catch (e) { recFail(e); return; }
+  $('recInfo').textContent = last ? 'The recording is on this laptop.' : `Copying the recording from the headset: ${Math.round((i + 1) / rec.n * 100)} %`;
+  if (!last) { send({ type: 'recGet', id: rec.id, i: i + 1 }); return; }
+  await listRecs(); $('recPick').value = rec.id; await openRec(); toast('The movement recording is on this laptop. Open Movement to see it.'); asked = 0; fetchRecs();
+}
+async function openRec() {
+  const rec = recs.find(r => r.id === $('recPick').value); if (rec?.id === open?.rec.id) return; closeReplay(); open = null; if (!rec) return;
+  const F = await motion.frames(rec.id); if ($('recPick').value !== rec.id) return; open = { rec, F, ...tilePaths(F, rec.events, data) };
+  const n = open.paths.length, lost = open.missing.length, guess = open.paths.filter(p => !p.sure).map(p => p.tile); $('recCsv').disabled = !n;
+  $('recPaths').textContent = n || lost ? `${n} tile path${n === 1 ? '' : 's'}.${guess.length ? ` Not certain for ${guess.join(', ')}: check each tile right after laying it.` : ''}${lost ? ` No hand was seen laying ${open.missing.join(', ')}.` : ''}` : 'No tile was checked in this recording, so there are no tile paths.';
+  showReplay();
+}
+function closeReplay() { if (!replay) return; replay.dispose(); replay = null; colorTiles(); }
+function showReplay() {
+  const want = open && shown === 'accuracy' && document.querySelector('.sec[data-sec="motion"]').classList.contains('sel');
+  if (!want) return closeReplay(); if (replay) return;
+  let count = -1; replay = createReplay(open.rec, open.F, open, data, r => {
+    $('recTime').value = r.t; const now = open.paths.find(p => r.t >= p.from && r.t < p.to); $('recTime').setAttribute('aria-valuetext', clockText(r.t));
+    $('recNote').textContent = `${clockText(r.t)} of ${clockText(r.end)}${now ? ' · laying ' + now.tile : ''}`; $('recPlay').textContent = r.playing ? 'Pause' : 'Play';
+    document.querySelectorAll('[data-rec-speed]').forEach(b => { const on = +b.dataset.recSpeed === r.speed; b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); });
+    if (r.placed.size !== count) { count = r.placed.size; if (replay) colorTiles(); }
+  });
+  scene.add(replay.group); $('recTime').max = replay.end; replay.seek(0); colorTiles();
+}
+$('recPick').onchange = () => openRec().catch(recFail);
+$('recPlay').onclick = () => { if (!replay) return; if (!replay.playing && replay.t >= replay.end) replay.t = 0; replay.playing = !replay.playing; replay.seek(replay.t); };
+$('recTime').oninput = e => { if (replay) { replay.playing = false; replay.seek(+e.target.value); } };
+document.querySelectorAll('[data-rec-speed]').forEach(b => b.onclick = () => { if (replay) { replay.speed = +b.dataset.recSpeed; replay.seek(replay.t); } });
+$('recCsv').onclick = () => open && download('vault_robot_paths.csv', pathsCSV(open.paths), 'text/csv');
+$('recJson').onclick = () => open && download('vault_movement.json', motionJSON(open.rec, open.F, open));
+$('recDelete').onclick = async () => {
+  if (!open || !confirm('Delete this recording here and on the headset? It cannot be brought back.')) return;
+  const id = open.rec.id; localStorage.setItem(GONE, JSON.stringify([...gone(), id])); send({ type: 'recDelete', id });
+  try { await motion.remove(id); await listRecs(); } catch (e) { recFail(e); }
+};
+listRecs().then(() => setInterval(() => fetchRecs().catch(recFail), 2000)).catch(recFail);
 function renderDetail() {
   const r = results.find(x => x.tile === selected);
   $('detailEmpty').style.display = r ? 'none' : ''; $('detailBody').style.display = r ? '' : 'none';
@@ -616,6 +680,7 @@ function renderState() {
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';
   $('allBtn').textContent = on && hs.showAll ? 'Hide later rows' : 'Show all rows';
+  $('recBtn').textContent = on && hs.recording ? 'Stop recording' : 'Record movement';
   $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
   if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
@@ -679,4 +744,4 @@ function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display
 
 fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
 studio.intro(...VIEWS.home);      // start page, then the vault is scanned in the dark and the light comes up
-window.__desk = { studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+window.__desk = { get replay() { return replay; }, get rec() { return open; }, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

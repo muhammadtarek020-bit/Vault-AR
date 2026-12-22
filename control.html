@@ -30,6 +30,7 @@
   <button data-open="link" data-i="link">Connect</button>
   <button data-open="place" data-i="move">Place</button>
   <button data-open="build" data-i="bricks">Build</button>
+  <button data-open="motion" data-i="play">Movement</button>
   <button data-open="material" data-i="layers">Material</button>
   <button data-open="claude" data-i="mic">Voice</button>
   <button data-open="settings" data-i="sliders">Settings</button>
@@ -131,6 +132,25 @@
           <button class="r" data-act="labels" id="labelsBtn">Labels</button>
         </div>
         <div class="hint">Check tile: in the headset, put the tip on the lower corner of the tile and say "check", then on the upper corner of the same side and say "check". The result, with its precision (±mm), appears in the maps.</div>
+      </div>
+    </section>
+
+    <section class="sec" data-sec="motion">
+      <h2>Movement</h2>
+      <div class="body">
+        <div class="btns"><button class="primary r" data-act="record" id="recBtn" style="flex:1">Record movement</button></div>
+        <div class="hint" id="recInfo">Saves how your head and hands move while you build. Lock the placement first. Bare hands need hand tracking switched on in the Quest settings.</div>
+        <h3>Recordings</h3>
+        <div class="empty" id="recEmpty">No recordings yet.</div>
+        <div id="recBody" hidden>
+          <select id="recPick" aria-label="Recording"></select>
+          <div class="btns"><button id="recPlay" style="width:80px">Play</button><button data-rec-speed="1" aria-label="Real speed">1×</button><button data-rec-speed="8" aria-label="8 times faster">8×</button></div>
+          <input type="range" id="recTime" style="width:100%;margin-top:8px" min="0" max="1" step="0.05" value="0" aria-label="Moment of the recording">
+          <div class="hint" id="recNote" style="margin:0"></div>
+          <div class="hint" id="recPaths"></div>
+          <div class="btns"><button class="primary" id="recCsv">Paths for the robot</button><button id="recJson">Everything</button><button class="danger" id="recDelete">Delete</button></div>
+          <div class="hint">Each checked tile gives one path, from where you picked it up to where it was measured. White is the left hand, blue the right.</div>
+        </div>
       </div>
     </section>
 
@@ -278,6 +298,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=44"></script>
+<script type="module" src="control.js?v=45"></script>
 </body>
 </html>
