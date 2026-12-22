@@ -10,9 +10,10 @@ import { host } from './sync.js?v=5';
 import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=2';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=6';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=11';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=12';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
+import { createPeople } from './people.js?v=1';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=2';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON, createBody } from './body.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
@@ -164,7 +165,7 @@ for (const mesh of tileMeshes.values()) {
   mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
 studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
-studio.onRow = () => renderState(); studio.pick = name => { if (shown === 'accuracy') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
+studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; if (shown === 'accuracy') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
@@ -234,11 +235,21 @@ function drawFaces(A, st, mode) {
 }
 
 let replayT = 0;
-renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); renderer.render(scene, camera); });
+renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); drawPeople(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
 $('viewReset').onclick = () => { setView('home'); studio.whole(); }; $('viewSide').onclick = () => setView('side'); $('viewTop').onclick = () => setView('top');
+// people beside the vault: the button works for this picture and for the headset
+const people = createPeople(data, { calm }); scene.add(people.group);
+let peopleHs = null; const mouse = new THREE.Raycaster(), aim = new THREE.Vector2(9, 9); let press = null, onScene = false;
+people.onError = () => { $('viewPeople').classList.remove('on'); toast('The people could not be loaded. Check the internet and try again.'); };
+const showPeople = on => { if (on && !people.on) studio.fly([1.2, 1.55, 4.75], [0.05, 0.75, -0.45]); people.show(on); $('viewPeople').classList.toggle('on', on); };
+$('viewPeople').onclick = () => { showPeople(!people.on); if (connected()) send({ type: 'people', on: people.on }); };
+addEventListener('pointermove', e => { onScene = e.target === renderer.domElement && !e.buttons; aim.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }, { passive: true });
+renderer.domElement.addEventListener('pointerdown', e => { press = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => { if (press && people.hover && Math.hypot(e.clientX - press[0], e.clientY - press[1]) < 6) people.play(people.hover); press = null; });
+const drawPeople = t => { mouse.setFromCamera(aim, camera); people.update(t, camera, { ray: onScene ? mouse : null, row: hs?.row ?? localRow, quiet: shown !== 'accuracy' }); if (people.hover) renderer.domElement.style.cursor = 'pointer'; };
 $('viewMap').classList.toggle('on', tintTiles);
 $('viewMap').onclick = () => { tintTiles = !tintTiles; localStorage.setItem('vaultAR.desk.tint', tintTiles ? '1' : '0'); $('viewMap').classList.toggle('on', tintTiles); colorTiles(); };
 
@@ -695,6 +706,7 @@ function renderState() {
   $('allBtn').textContent = on && hs.showAll ? 'Hide later rows' : 'Show all rows';
   $('recBtn').textContent = on && hs.recording ? 'Stop recording' : 'Record movement';
   $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
+  if (on && hs.people !== peopleHs) { if (peopleHs !== null || hs.people) showPeople(!!hs.people); peopleHs = hs.people; }
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
   if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
   $('sHeight').textContent = on && hs.height != null ? (hs.height > 0 ? '+' : '') + hs.height + ' mm' : on ? 'update the Quest page' : '–';
@@ -757,4 +769,4 @@ function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display
 
 fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
 studio.intro(...VIEWS.home);      // start page, then the vault is scanned in the dark and the light comes up
-window.__desk = { get replay() { return replay; }, get rec() { return open; }, bodyRec, cam, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+window.__desk = { people, get replay() { return replay; }, get rec() { return open; }, bodyRec, cam, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

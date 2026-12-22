@@ -14,12 +14,14 @@ import { join } from './sync.js?v=5';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=16';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=17';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=6';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=11';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=12';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 import { openStore, createRecorder } from './motion.js?v=2';
+import { createPeople } from './people.js?v=1';
+import { calm } from './fx.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -129,6 +131,8 @@ for (let r = 1; r <= NROWS; r++) {
   for (const [k, p] of Object.entries(mS)) { const sp = label(k, '#ff6b60', 0.05); sp.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); marks.add(sp); }
 }
 const heatGroup = new THREE.Group(); model.add(heatGroup);
+const people = createPeople(data, { calm, dim: 0.34 }); model.add(people.group);        // darker between the slices: they stand in a real, bright room
+people.onTouch = i => buzz(controllers[i], 0.35, 40); people.onError = () => { msg('The people could not be loaded. Check the internet and press People again.'); drawMenu(); dirty = true; };
 
 // ---------- world helpers ----------
 const floorGrid = new THREE.Group(); scene.add(floorGrid);
@@ -477,6 +481,8 @@ function runTool(name, input) {
     case 'labels_on': if (!S.labels) act('labels'); break;
     case 'labels_off': if (S.labels) act('labels'); break;
     case 'cancel': act('cancel'); break;
+    case 'show_people': if (!people.on) act('people'); break;
+    case 'hide_people': if (people.on) act('people'); break;
     case 'start_recording': if (!recorder.on) act('record'); break;
     case 'stop_recording': if (recorder.on) act('record'); break;
     case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
@@ -646,6 +652,7 @@ function act(id) {
     case 'all': if (S.inXR) { S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
     case 'labels': S.labels = !S.labels; applyRows(); break;
     case 'grid': S.grid = !S.grid; drawMenu(); dirty = true; break;
+    case 'people': people.show(!people.on); if (people.on) msg('People are beside the vault, at real size. Walk up to one and touch them.'); drawMenu(); dirty = true; break;
     case 'step': S.stepIdx = (S.stepIdx + 1) % STEPS_MM.length; drawMenu(); dirty = true; break;
     case 'undo':
       if (results.length) { const r = results.pop(); saveResults(); clearFix(); msg(`Deleted check of ${r.tile}.`); } else msg('No checks to delete.');
@@ -857,7 +864,7 @@ const TABS = [['build', 'Build'], ['place', 'Place'], ['material', 'Material'], 
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
-const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
+const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
   auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus',
   jointPrev: 'left', jointNext: 'right', tolDown: 'minus', tolUp: 'plus', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
@@ -871,7 +878,7 @@ const PAGES = {
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
-    [btn('record', recorder.on ? 'Stop recording' : 'Record movement', true)],
+    [btn('record', recorder.on ? 'Stop recording' : 'Record movement'), btn('people', people.on ? 'People: on' : 'People: off')],
     [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
   place: () => [
@@ -1111,6 +1118,7 @@ const controllers = [0, 1].map(i => {
   c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
   c.addEventListener('select', () => {
     if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); menuAction(menuRects[hover].id); return; }
+    if (S.mode === 'idle' && c.userData.hand === 'right' && people.hover) { if (people.play(people.hover)) buzz(c, 0.35, 40); return; }
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
     if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
@@ -1168,8 +1176,8 @@ function updateCapture() {
 function updatePointer() {
   const right = controllers.find(c => c.userData.hand === 'right');
   let h = -1;
+  if (right) raycaster.setFromXRController(right);
   if (right && menu.parent) {
-    raycaster.setFromXRController(right);
     const hit = raycaster.intersectObject(menu, false)[0];
     right.userData.ray.visible = !!hit;
     if (hit) {
@@ -1300,7 +1308,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, people: people.on, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };
@@ -1309,6 +1317,7 @@ function onLinkMessage(m) {
   switch (m.type) {
     case 'hello': link.send({ type: 'state', state: state() }); link.send({ type: 'results', results }); break;
     case 'act': act(m.id); break;
+    case 'people': if (!!m.on !== people.on) act('people'); break;
     case 'row': S.row = Math.min(NROWS, Math.max(1, m.row)); applyRows(); break;
     case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0, (m.dy || 0) / 1000); break;
     case 'setScale': { const i = SCALES.indexOf(+m.scale); if (i >= 0 && i !== S.scaleIdx) { S.scaleIdx = (i - 1 + SCALES.length) % SCALES.length; act('scale'); } break; }
@@ -1401,6 +1410,8 @@ renderer.setAnimationLoop((t, frame) => {
   }
   studio.update(t);
   updatePlacement();
+  const right = session && hover < 0 && controllers.find(c => c.userData.hand === 'right');          // the pointing ray was set in updatePointer
+  people.update(t, camera, { hands: session ? controllers.map(c => c.userData.hand && tipWorld(c)) : [], ray: right ? raycaster : null, row: S.row, quiet: S.mode !== 'idle' });
   renderer.render(scene, camera);
 });
 
@@ -1409,5 +1420,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vaul
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
