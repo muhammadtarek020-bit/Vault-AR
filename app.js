@@ -17,7 +17,7 @@ import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=15';
 import { createMedia } from './media.js?v=11';
 import * as AN from './analysis.js?v=6';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=10';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=11';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',

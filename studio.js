@@ -197,7 +197,7 @@ export function makeStudio(renderer, camera, controls) {
   });
   controls.addEventListener('start', () => { flight = null; });
   st.pick = name => { st.selected = name; };
-  st.scan = () => { if (!calm && scanT < 0) { scanT = 0; scanLen = SCAN; U.uPulse.value = 0; } };   // a line of light passes over the vault
+  st.scan = () => { if (!calm && !intro && scanT < 0) { scanT = 0; scanLen = SCAN; U.uPulse.value = 0; } };   // a line of light passes over the vault; never during the opening, which has its own scan (else the tiles stay scattered)
   // opening: start page in the dark (a line draws the arch), Begin: the tiles gather, the laser scans the vault, then the room lights up
   st.intro = (pos, target) => {
     if (calm) { page.classList.remove('intro'); st.fly(pos, target); return; }
