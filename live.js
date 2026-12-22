@@ -1,0 +1,190 @@
+// Catalan Vault AR – live conversation: one Google model (Gemini Live) hears the microphone and answers with its own voice.
+// There is no "speech to text, then think, then read aloud" chain, so it answers fast, hears tone, and can be cut off at any moment.
+// While she is quiet no sound leaves the headset: voice.js listens offline for "Oculus" and then calls wake().
+// The API key stays on this device (localStorage), never in the website files.
+const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
+const MODEL = 'models/gemini-live-1';
+export const RATE = 16000;                             // microphone rate the model and the offline listener both expect
+const OUT_RATE = 24000, FRAME_MS = 40;
+const WAKE_FRAMES = 50, CUT_IN_FRAMES = 8;             // sound kept from before "Oculus" was recognised (2 s) / before a cut-in (0.3 s)
+const IDLE_MS = 3 * 60e3;                              // nobody spoke for 3 minutes: go quiet by herself
+export const LIVE_VOICES = { Charon: 'Charon – calm, informative', Algieba: 'Algieba – smooth', Sadaltager: 'Sadaltager – knowledgeable', Achird: 'Achird – friendly', Sulafat: 'Sulafat – warm', Kore: 'Kore – firm', Aoede: 'Aoede – breezy' };
+const KEY = 'vaultAR.geminiKey', VOICE = 'vaultAR.liveVoice';
+export const getLiveKey = () => localStorage.getItem(KEY) || '';
+export const setLiveKey = k => { k = (k || '').trim(); if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); };
+export const getLiveVoice = () => LIVE_VOICES[localStorage.getItem(VOICE)] ? localStorage.getItem(VOICE) : 'Charon';
+export const setLiveVoice = v => { if (LIVE_VOICES[v]) localStorage.setItem(VOICE, v); };
+
+const SLOW = new Set(['get_weather', 'media', 'spotify', 'open_website']);      // she may keep talking while these run
+const EXTRA = [
+  { name: 'get_app_state', description: 'The live state of the AR app: time, battery, alignment, current row, latest tile checks, next tile, tolerances, music, and how much load each row of the vault can carry. Call it before answering anything about these.', input_schema: { type: 'object', properties: {} } },
+  { name: 'go_quiet', description: 'Stop listening until the user says "Oculus" again. Call it at once, without speaking, when the user asks for quiet, says to hold on because they are talking to somebody, or says goodbye.', input_schema: { type: 'object', properties: {} } },
+];
+// the same tools Claude uses, written the way this API wants them
+export function declarations(tools) {
+  return [...tools.filter(t => t.input_schema), ...EXTRA].map(t => ({
+    name: t.name, description: t.description.replaceAll('web_search', 'google_search'), behavior: SLOW.has(t.name) ? 'NON_BLOCKING' : 'BLOCKING',
+    ...(Object.keys(t.input_schema.properties).length ? { parameters: { type: 'object', properties: t.input_schema.properties, required: t.input_schema.required } } : {}),
+  }));
+}
+export function setupMessage({ system, tools, vocabulary, voice, handle }) {
+  return { setup: {
+    model: MODEL,
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { languageCode: 'en-GB', voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+    systemInstruction: { parts: [{ text: system }] },
+    tools: [{ googleSearch: {} }, { functionDeclarations: declarations(tools) }],
+    realtimeInputConfig: { automaticActivityDetection: { endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 100, silenceDurationMs: 500 } },
+    inputAudioTranscription: { customVocabulary: vocabulary }, outputAudioTranscription: {},
+    contextWindowCompression: { slidingWindow: {} },   // no 15-minute limit
+    sessionResumption: handle ? { handle } : {},
+  } };
+}
+const toB64 = i16 => btoa(String.fromCharCode(...new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength)));
+export const audioMessage = f32 => ({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=' + RATE, data: toB64(Int16Array.from(f32, v => Math.max(-1, Math.min(1, v)) * 32767)) } } });
+export const textMessage = (text, answer) => ({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: answer } });
+const words = s => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+
+export function createLive(opts) {
+  const { tools, runTool, vocabulary, onStatus, onAwake, onTalking, onTurn, onFail } = opts;
+  let ws = null, ctx = null, out = null, ready = false, stopped = true, failed = '', handle = null, tries = 0, everReady = false, plain = false, timer = 0, downSince = 0, leaving = false;
+  let awake = false, lastActivity = 0, queue = [];
+  let srcs = [], playUntil = 0, wasTalking = false, talkedAt = -1e9, dropping = 0;
+  let ring = [], echo = 0.03, loud = 0, holdUntil = 0, openRms = 0, dipUntil = 0, saidRecently = '';
+  let q = '', a = '', lastVoice = 0, secs = null;
+  const now = () => performance.now();
+  const status = s => onStatus?.(s);
+  const send = m => { if (ready && ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
+  const talking = () => !!ctx && ctx.currentTime < playUntil;
+  const say = () => status(!ready ? 'connecting…' : awake ? 'live – just talk, say "quiet" to pause' : 'quiet – say "Oculus" to talk');
+
+  // ---------- connection ----------
+  function fail(text) { failed = text; ready = false; awake = false; flush(); status(text); onAwake?.(false); onFail?.(text); }
+  function connect() {
+    clearTimeout(timer); if (stopped) return;
+    const sock = ws = new WebSocket(URL_ + encodeURIComponent(getLiveKey()));
+    downSince ||= now(); say();
+    let chain = Promise.resolve();                     // messages may arrive as Blobs: keep their order while they are read
+    sock.onopen = () => {
+      const m = setupMessage({ system: opts.system, tools, vocabulary, voice: getLiveVoice(), handle });
+      if (plain) delete m.setup.generationConfig.speechConfig;
+      sock.send(JSON.stringify(m));
+    };
+    sock.onmessage = e => { chain = chain.then(async () => { if (ws === sock) receive(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text())); }).catch(err => console.warn('live voice', err)); };
+    sock.onclose = e => {
+      if (ws !== sock || stopped) return;
+      const wasReady = ready, why = e.reason || ''; ready = false; downSince ||= now();
+      if (leaving) { leaving = false; return connect(); }
+      if (/api key|permission|unauth|suspended|leaked/i.test(why)) return fail('The Google key is not accepted. Check it on the laptop app.');
+      if (/quota|exhausted|billing|rate limit/i.test(why)) return fail("Google's limit for this key is used up. Using the older voice for now.");
+      if (!wasReady && handle) handle = null;          // the old conversation cannot be picked up: start a new one
+      else if (!wasReady && e.code === 1007 && !plain) plain = true;      // this voice is not offered: use the default one
+      else if (!wasReady && !everReady && tries >= 3) return fail('The live voice could not start' + (why ? ': ' + why : '. Check the Wi-Fi.'));
+      timer = setTimeout(connect, wasReady ? 0 : Math.min(15000, 400 * 2 ** tries++)); say();
+    };
+  }
+  function receive(m) {
+    if (m.setupComplete) {
+      ready = everReady = true; tries = 0; downSince = 0; say();
+      queue.forEach(send); queue = [];
+      return;
+    }
+    if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) handle = m.sessionResumptionUpdate.newHandle;
+    if (m.goAway) { leaving = true; const go = () => { if (stopped || !leaving) return; talking() ? setTimeout(go, 300) : ws.close(); }; go(); }
+    if (m.toolCall) for (const c of m.toolCall.functionCalls || []) call(c);
+    const s = m.serverContent; if (!s) return;
+    if (s.interrupted) { flush(); dropping = 0; endTurn(); }
+    if (s.inputTranscription?.text) { q += s.inputTranscription.text; lastActivity = now(); heardMyself(); }
+    if (s.outputTranscription?.text && awake) { a += s.outputTranscription.text; saidRecently = (saidRecently + s.outputTranscription.text).slice(-600); }
+    for (const p of s.modelTurn?.parts || []) if (p.inlineData?.data && awake && now() > dropping) play(p.inlineData.data);
+    if (s.turnComplete) { dropping = 0; endTurn(); }
+  }
+  function endTurn() { if (awake && (q.trim() || a.trim())) onTurn?.({ q: q.trim(), a: a.trim(), secs }); q = a = ''; secs = null; }
+  async function call(c) {
+    let output;
+    try { output = String(await runTool(c.name, c.args || {})); } catch (e) { output = 'Error: ' + (e.message || e); }
+    if (c.name === 'go_quiet') sleep();
+    send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response: { output }, ...(SLOW.has(c.name) ? { scheduling: 'WHEN_IDLE' } : {}) }] } });
+  }
+
+  // ---------- her voice ----------
+  function play(b64) {
+    const bin = atob(b64), n = bin.length >> 1; if (!n) return;
+    const buf = ctx.createBuffer(1, n, OUT_RATE), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) { const v = bin.charCodeAt(2 * i) | bin.charCodeAt(2 * i + 1) << 8; ch[i] = (v > 32767 ? v - 65536 : v) / 32768; }
+    if (secs === null && lastVoice) secs = +((now() - lastVoice) / 1000).toFixed(1);      // from your last word to her first
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out);
+    src.onended = () => { srcs = srcs.filter(x => x !== src); };
+    const t = Math.max(playUntil, ctx.currentTime + 0.06); src.start(t); playUntil = t + buf.duration; srcs.push(src);
+    lastActivity = now();
+  }
+  function flush() { if (talking()) talkedAt = now(); for (const s of srcs) { try { s.stop(); } catch (e) { } } srcs = []; playUntil = 0; if (out) out.gain.setTargetAtTime(1.5, ctx.currentTime, 0.02); }
+  // the user said "stop" / "wait": silence at once, and ignore the rest of this answer
+  function hush() { if (!talking()) return; flush(); dropping = now() + 2000; }
+
+  // ---------- the microphone (16 kHz, 40 ms pieces); returns what the offline listener should hear ----------
+  // Quest speakers are open: while she talks, only sound clearly louder than her own echo counts as the user cutting in.
+  function mic(f) {
+    let e = 0; for (const v of f) e += v * v;
+    const rms = Math.sqrt(e / f.length), t = now(), her = talking();
+    ring.push(f); if (ring.length > WAKE_FRAMES) ring.shift();
+    if (her !== wasTalking) { wasTalking = her; loud = 0; onTalking?.(her); }
+    let open = true, opened = false;
+    if (her) {
+      talkedAt = t;
+      const limit = Math.max(0.012, echo * 2.5);
+      if (rms > limit) { loud++; openRms = Math.max(rms, openRms * 0.9); }
+      else { loud = 0; if (t > holdUntil) echo += (rms - echo) * (rms > echo ? 0.15 : 0.04); }
+      opened = loud === 2 && t > holdUntil;
+      if (loud >= 2) holdUntil = t + 700;
+      open = t < holdUntil;
+      if (opened) { out.gain.setTargetAtTime(0.4, ctx.currentTime, 0.03); dipUntil = t + 900; }      // she lowers her voice as soon as you speak…
+    }
+    if (dipUntil && t > dipUntil) { dipUntil = 0; out.gain.setTargetAtTime(1.5, ctx.currentTime, 0.1); }      // …and carries on if it was nothing
+    if (rms > 0.02 && !her) lastVoice = t;
+    // when a cut-in is noticed its first word has already begun: hand over the last 0.3 s with it
+    const piece = opened ? ring.slice(-CUT_IN_FRAMES) : [open ? f : new Float32Array(f.length)];
+    if (awake) {
+      for (const x of piece) push(audioMessage(x));
+      if (t - lastActivity > IDLE_MS) sleep();
+    }
+    return piece;
+  }
+  function push(m) { if (!send(m)) { queue.push(m); if (queue.length > 6000 / FRAME_MS) queue.shift(); } }
+  // her own words came back through the microphone as "the user": the echo is louder than assumed
+  function heardMyself() {
+    const w = words(q); if (w.length < 4) return;
+    const mine = new Set(words(saidRecently));
+    if (w.filter(x => mine.has(x)).length / w.length > 0.8) echo = Math.min(0.12, Math.max(echo, openRms * 0.8));
+  }
+
+  function wake(spoken = true) {
+    if (awake || failed) return;
+    if (!spoken) ring = [];                            // woken by a button: nobody said anything to her yet
+    awake = true; lastActivity = now(); lastVoice = 0; q = a = ''; dropping = 0;
+    ring.forEach(f => push(audioMessage(f)));          // everything since just before "Oculus", so nothing you said is lost
+    say(); onAwake?.(true);
+  }
+  function sleep() {
+    if (!awake) return;
+    endTurn(); awake = false; flush(); queue = []; ring = [];
+    send({ realtimeInput: { audioStreamEnd: true } });
+    say(); onAwake?.(false);
+  }
+  // the server drops a line that is silent for 2 minutes: send a moment of silence while she is quiet (no microphone sound)
+  setInterval(() => { if (!awake) send(audioMessage(new Float32Array(RATE / 10))); }, 45000);
+
+  return {
+    start(context) {
+      if (!getLiveKey()) return;
+      ctx = context; out ||= ctx.createGain(); out.gain.value = 1.5; out.connect(ctx.destination);
+      stopped = false; failed = ''; tries = 0; everReady = plain = false; handle = null; downSince = 0; connect();
+    },
+    stop() { stopped = true; clearTimeout(timer); awake = ready = false; flush(); queue = []; ws?.close(); ws = null; },
+    mic, wake, sleep, hush,
+    tell: (text, answer = true) => { if (awake) push(textMessage(text, answer)); },
+    get talkedJustNow() { return now() - talkedAt < 2500; },
+    get talking() { return talking(); }, get awake() { return awake; }, get failed() { return failed; },
+    // a short break in the line is bridged; after 6 s the older offline voice takes over until it is back
+    get usable() { return !stopped && !failed && (ready || (everReady && now() - downSince < 6000)); },
+  };
+}

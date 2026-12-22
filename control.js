@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
   checksJSON, checksCSV, download } from './core.js?v=7';
 import { host } from './sync.js?v=5';
+import { LIVE_VOICES } from './live.js?v=1';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=6';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=10';
@@ -50,6 +51,9 @@ try {
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
       if (m.type === 'chat') { chat.push(m); renderChat(); }
       if (m.type === 'struct') receiveStruct(m.struct);
+      if (m.type === 'open') openFor(String(m.url || ''));
+      if (m.type === 'note') { chat.push({ q: String(m.title), a: String(m.text) }); renderChat(); }
+      if (m.type === 'note') card(String(m.title), String(m.text), 'Copy', async b => { try { await navigator.clipboard.writeText(String(m.text)); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Select the text and copy it'; } });
       if (m.type === 'tts') lv?.request(m);
       if (m.type === 'ttsCancel') lv?.cancel();
       if (m.type === 'drift') { const d = m.drift; toast(`Drift at mark ${d.mark}: <b>${d.sideMM.toFixed(0)} mm</b> sideways, ${d.upMM >= 0 ? '+' : ''}${d.upMM.toFixed(0)} mm up/down${d.mm > 5 ? ' – <b>the vault has moved: put it back and lock again</b>' : ' – it is holding still'}.`); }
@@ -74,10 +78,37 @@ $('modelPick').onchange = () => { localStorage.setItem('vaultAR.desk.model', $('
 $('naturalOn').checked = lv.enabled;
 $('naturalOn').onchange = () => lv.setEnabled($('naturalOn').checked);
 $('voiceTest').onclick = () => { if (!link?.connected) { toast('Connect the headset first.'); return; } send({ type: 'ask', text: 'Say one short friendly sentence to test your voice.' }); };
+// live voice: the key and the chosen voice go to the headset, which talks to Google itself
+const LIVESTORE = 'vaultAR.desk.geminiKey';
+$('livePick').innerHTML = Object.entries(LIVE_VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('livePick').value = localStorage.getItem('vaultAR.desk.liveVoice') || 'Charon';
+$('livePick').onchange = () => { localStorage.setItem('vaultAR.desk.liveVoice', $('livePick').value); send({ type: 'liveKey', voice: $('livePick').value }); };
+$('liveKey').value = localStorage.getItem(LIVESTORE) || '';
+$('sendLive').onclick = () => {
+  const key = $('liveKey').value.trim(); if (!key) { toast('Paste the Google key first.'); return; }
+  localStorage.setItem(LIVESTORE, key);
+  if (!link?.connected) { toast('Key saved on the laptop. Connect the headset, then press Send again.'); return; }
+  send({ type: 'liveKey', key, voice: $('livePick').value }); toast('Key sent to the headset.');
+};
+$('forgetLive').onclick = () => { localStorage.removeItem(LIVESTORE); $('liveKey').value = ''; send({ type: 'liveKey', key: '' }); toast('Google key removed from the laptop and the connected headset.'); };
+// things she opens or writes for you: they stay on the screen until you close them
+function card(title, body, button, action) {
+  const t = $('toast'); clearTimeout(toastT); t.textContent = '';
+  const h = document.createElement('b'), p = document.createElement('div'), row = document.createElement('div'), go = document.createElement('button'), x = document.createElement('button');
+  h.textContent = title; p.textContent = body; p.className = 'note'; row.className = 'btns'; go.className = 'primary'; go.textContent = button; x.textContent = 'Close';
+  go.onclick = () => action(go); x.onclick = () => { t.style.display = 'none'; };
+  row.append(go, x); t.append(h, p, row); t.style.display = 'block';
+}
+function openFor(url) {
+  if (!/^(https?:\/\/|mailto:)/i.test(url || '')) return;
+  const w = window.open(url, '_blank'); if (w) w.opener = null;
+  send({ type: 'opened', ok: !!w });
+  if (!w) card('Open this page?', url, 'Open', () => { window.open(url, '_blank', 'noopener'); $('toast').style.display = 'none'; });
+}
 let chat = [];
 function renderChat() {
   const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  document.getElementById('chatLog').innerHTML = chat.slice(-20).reverse().map(c => `<p style="margin:6px 0"><b>You:</b> ${esc(c.q)}<br><b>Claude:</b> ${esc(c.a)}${c.secs != null ? ` <span style="opacity:.6">(started speaking after ${c.secs} s)</span>` : ''}</p>`).join('');
+  document.getElementById('chatLog').innerHTML = chat.slice(-20).reverse().map(c => `<p style="margin:6px 0"><b>You:</b> ${esc(c.q)}<br><b>Reply:</b> ${esc(c.a)}${c.secs != null ? ` <span style="opacity:.6">(started speaking after ${c.secs} s)</span>` : ''}</p>`).join('');
 }
 document.getElementById('claudeKey').value = localStorage.getItem(KEYSTORE) || '';
 document.getElementById('sendKey').onclick = () => {
@@ -576,6 +607,7 @@ function renderState() {
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';
   $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + (hs.tts === 'laptop' ? 'natural (from this laptop)' : hs.tts === 'none' ? 'waiting for the natural voice on this laptop' : hs.tts) : '') + (hs.claudeModel ? ' · model: ' + (MODELS[hs.claudeModel]?.label.split(' –')[0] || hs.claudeModel) : '') + (hs.claudeModel === 'opus' && hs.claudeFast === false ? ' · fast mode not available on this key' : '') + (hs.music ? ' · music ' + hs.music : '') + (hs.ttsError ? ' · last voice problem: ' + hs.ttsError : '') : 'Headset: not connected';
+  $('liveInfo').textContent = 'Headset: ' + (!on ? 'not connected' : !hs.liveKey ? 'no Google key yet' : hs.voice === 'on' ? hs.liveStatus || 'key set' : 'key set – press Enable voice in the headset');
   $('sVoice').textContent = 'Voice: ' + (on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–');
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';

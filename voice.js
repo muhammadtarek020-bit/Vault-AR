@@ -1,4 +1,6 @@
 // Catalan Vault AR – voice control for the Quest page.
+// With a Google key the conversation itself is live.js; this file then only listens offline for "Oculus", "quiet", "check" and "mark".
+// Without a key, without internet or when the key's limit is used up, everything below works as before:
 // Listening: offline speech recognition in the headset (Vosk, small English model, limited command grammar).
 // Questions: a second recogniser with the full vocabulary; anything that is not a plain command goes to Claude.
 // Speaking: pre-recorded voice clips (voice.wav + voice.json) played through the headset speakers,
@@ -19,7 +21,16 @@ const COMMANDS = {
 // said while she is talking: she stops at once and keeps listening (said when she is silent: ignored)
 const HUSH = ['wait', 'hold on', 'enough', 'be quiet', 'shut up', 'oculus wait', 'hey vault wait'];
 const BARGE_WAKE = /^(oculus|hey vault)\b/;           // the bare word "vault" is in her own sentences, so it cannot cut her off
-const GRAMMAR = [...WAKE, ...Object.keys(COMMANDS), ...HUSH, '[unk]'];
+// live conversation: these words, said on their own, are handled here because they must work instantly and every time
+const QUIET = ['quiet', 'be quiet', 'go quiet', 'shut up', 'stop listening', 'go to sleep'];
+const TOUCH = ['mark', 'check', 'finish'];
+const LIVE_WAKE = /^(\[unk\] )?(oculus|hey vault)\b/;      // not the bare "vault": people building one say it all the time
+const GRAMMAR = [...new Set([...WAKE, ...Object.keys(COMMANDS), ...HUSH, ...QUIET, 'oculus quiet', '[unk]'])];
+const RATE = 16000;
+// hands the microphone over in 40 ms pieces from the audio thread, so drawing the vault cannot make it stutter
+const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(640); this.n = 0; }
+  process([i]) { for (const v of i[0] || []) { this.b[this.n++] = v; if (this.n === 640) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(640); this.n = 0; } } return true; } });`;
 const AWAKE_MS = 8000;
 const SAYS_MARK = new Set(['checking', 'aligning', 'hold_still', 'voice_ready', 'mark_b', 'mark_c', 'mark_d']);   // reply clips that contain a command word
 
@@ -60,10 +71,10 @@ export function resultKeys(r) {
   return k;
 }
 
-export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListening, onInterrupt }) {
+export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListening, onInterrupt, live }) {
   let ctx = null, sprite = null, clips = null, queue = Promise.resolve(), speakingUntil = 0, markBlockedUntil = 0;
   let clipSrcs = [], clipsUntil = 0, sayGen = 0, bargeAt = -1e9;
-  let model = null, rec = null, free = null, stream = null, node = null, awakeUntil = 0, status = 'off';
+  let model = null, rec = null, free = null, stream = null, node = null, micCtx = null, awakeUntil = 0, status = 'off';
   let extSpeaking = false, asking = false;
   // "stop" / "Oculus stop": she goes quiet and ignores everything (no answers, no follow-ups) until she hears "Oculus" again
   let quiet = false;
@@ -168,8 +179,26 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
       onQuestion ? onQuestion(text) : say(['sorry']);
     } finally { asking = false; onListening?.(false); }
   }
+  // ---------- live conversation: only the few words that must not depend on the internet ----------
+  function livePartial(p) {
+    if (!live?.usable || !p) return;
+    if (!live.awake) { if (LIVE_WAKE.test(p)) { onHeard?.('oculus'); live.wake(); } }
+    else if (live.talking && (p === 'stop' || HUSH.includes(p) || QUIET.includes(p))) live.hush();
+  }
+  function handleLive(text) {
+    const t = text.replace(LIVE_WAKE, '').trim();
+    if (!live.awake) {
+      if (LIVE_WAKE.test(text)) { live.wake(); return; }
+      if (t === 'mark' || t === 'finish') { onHeard?.(t); onCommand(t); }      // only takes a measurement
+      return;
+    }
+    if (QUIET.includes(t)) { onHeard?.(t); live.sleep(); onCommand('liveQuiet'); }
+    else if (t === 'stop') { onHeard?.(t); if (live.talkedJustNow) live.hush(); else { live.sleep(); onCommand('liveQuiet'); onCommand('stopQuiet'); } }
+    else if (TOUCH.includes(t)) { onHeard?.(t); onCommand(t); }
+  }
   function handle(text) {
     if (!text) return;
+    if (live?.usable) return handleLive(text);
     const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!clean && !hasUnk) return;
@@ -207,7 +236,15 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     }
     // words outside the command list -> a question for Claude (only after "Oculus" or during a conversation)
     if (woke || awake) question();
-  }  async function start() {
+  }
+  function hear(d) {
+    try {
+      const pieces = live?.usable ? live.mic(d) : [d];
+      if (!live?.usable) free?.acceptWaveformFloat(d.slice(), RATE);      // the big vocabulary is only needed without the live model
+      for (const p of pieces) rec?.acceptWaveformFloat(p.slice(), RATE);
+    } catch (err) { }
+  }
+  async function start() {
     if (rec) return;
     setStatus('starting…');
     ctx = ctx || new AudioContext();
@@ -216,20 +253,26 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     await loadSprite();
     if (!window.Vosk) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = VOSK_URL; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     if (!model) { const url = await cachedModelUrl(); setStatus('loading voice model…'); model = await window.Vosk.createModel(url); }
-    rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(GRAMMAR));
+    rec = new model.KaldiRecognizer(RATE, JSON.stringify(GRAMMAR));
     rec.on('result', m => handle(m.result.text));
-    free = new model.KaldiRecognizer(ctx.sampleRate);                  // full vocabulary, for questions
+    rec.on('partialresult', m => livePartial(m.result.partial));
+    free = new model.KaldiRecognizer(RATE);                  // full vocabulary, for questions
     free.on('result', m => onFree(m.result.text));
     free.on('partialresult', m => onFreePartial(m.result.partial));
-    const srcNode = ctx.createMediaStreamSource(stream);
-    node = ctx.createScriptProcessor(4096, 1, 1);
-    node.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); try { rec.acceptWaveformFloat(d, ctx.sampleRate); free.acceptWaveformFloat(d, ctx.sampleRate); } catch (err) { } };
-    srcNode.connect(node); node.connect(ctx.destination);
+    live?.start(ctx);
+    micCtx = new AudioContext({ sampleRate: RATE });            // the browser converts the microphone to 16 kHz
+    const tap = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }));
+    await micCtx.audioWorklet.addModule(tap); URL.revokeObjectURL(tap);
+    node = new AudioWorkletNode(micCtx, 'tap');
+    node.port.onmessage = e => hear(e.data);
+    micCtx.createMediaStreamSource(stream).connect(node); node.connect(micCtx.destination);
+    await micCtx.resume();
     setStatus('listening – say "Oculus"');
     say(['voice_ready']);
   }
   function stop() {
-    node?.disconnect(); node = null;
+    live?.stop();
+    node?.disconnect(); node = null; micCtx?.close(); micCtx = null;
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     rec?.remove?.(); rec = null; free?.remove?.(); free = null;
     setStatus('off');
@@ -242,7 +285,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     interrupt,
     said,
     keepAwake(ms = AWAKE_MS) { if (!quiet) awakeUntil = performance.now() + ms; },
-    get quiet() { return quiet; }, goQuiet, wake,
+    get quiet() { return live?.usable ? !live.awake : quiet; }, goQuiet, wake() { live?.usable ? live.wake(false) : wake(); }, hear,
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
     feed: (f32, rate) => { rec?.acceptWaveformFloat(f32, rate); free?.acceptWaveformFloat(f32, rate); },

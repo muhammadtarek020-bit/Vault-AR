@@ -44,7 +44,7 @@ export function createMedia({ box, onChange }) {
     const result = new Promise(resolve => { waiter = { resolve }; setTimeout(() => { if (waiter) { waiter = null; resolve('timeout'); } }, 6000); });
     p.loadVideoById(id); apply();
     const r = await result;
-    if (r === 'playing') return `Playing ${title || id} now.`;
+    if (r === 'playing') { const real = p.getVideoData?.().title; return `Playing now. The video is called "${real || title || id}". If that is not what the user asked for, find another id and play that.`; }
     if (r === 'timeout') return `Loading ${title || id}… (not confirmed as playing yet; the headset may need a tap on the page to allow sound).`;
     return `Could not play this one (${r.slice(7)}). Try another video id for the same song.`;
   }

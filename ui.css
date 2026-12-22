@@ -179,3 +179,4 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
   .dock { bottom: 96px; max-width: calc(100% - 24px); overflow-x: auto; justify-content: flex-start; } .caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+#toast .note { margin-top: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

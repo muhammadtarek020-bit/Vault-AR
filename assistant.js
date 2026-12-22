@@ -21,7 +21,7 @@ let fast = true;                     // fast output mode (about 2.5× quicker sp
 export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_to_row', 'lock', 'unlock',
   'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result'];
 
-const TOOLS = [
+export const TOOLS = [
   {
     name: 'app_action',
     description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). ' +
@@ -98,13 +98,25 @@ const TOOLS = [
   },
   {
     name: 'open_website',
-    description: 'Open a web page in a new browser tab on the headset (for example a YouTube page, a map, a document). Opening a tab leaves AR, so only do it when the user asks to open a website, not for music.',
+    description: 'Open a web page: a site, a search (https://www.google.com/search?q=… , https://www.youtube.com/results?search_query=…), a map, a prepared message (https://wa.me/?text=… or mailto:) the user then sends. where "laptop" opens it on the laptop screen and the user stays in AR: use this unless they ask for the headset. where "headset" opens a tab and leaves AR. Not for music.',
     eager_input_streaming: true,
     strict: true,
     input_schema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'Full https:// address.' } },
-      required: ['url'],
+      properties: { url: { type: 'string', description: 'Full https:// address (or mailto:).' }, where: { type: 'string', enum: ['laptop', 'headset'] } },
+      required: ['url', 'where'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'show_text',
+    description: 'Write something for the user: a message, an e-mail, a list, notes, a translation. It appears on the laptop with a Copy button and in the headset. Use it whenever they ask you to write, draft or note something; then say in a few words that it is on the laptop, do not read it all out.',
+    eager_input_streaming: true,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { title: { type: 'string', description: 'A few words' }, text: { type: 'string', description: 'The full text' } },
+      required: ['title', 'text'],
       additionalProperties: false,
     },
   },
@@ -125,7 +137,9 @@ function validate(name, input) {
   if (name === 'tile_info') return typeof input.tile === 'string' && input.tile ? null : 'tile must be a name like C04-R03';
   if (name === 'get_weather') return typeof input.place === 'string' ? null : 'place must be a string';
   if (name === 'media') return ['play', 'pause', 'resume', 'stop', 'set_volume'].includes(input.action) ? null : 'unknown media action';
-  if (name === 'open_website') return /^https?:\/\//i.test(input.url || '') ? null : 'url must start with https://';
+  if (name === 'spotify') return ['play', 'pause', 'resume', 'next', 'previous', 'set_volume'].includes(input.action) ? null : 'unknown spotify action';
+  if (name === 'show_text') return typeof input.text === 'string' && input.text ? null : 'text is empty';
+  if (name === 'open_website') return /^(https?:\/\/|mailto:)/i.test(input.url || '') ? null : 'url must start with https://';
   return 'unknown tool';
 }
 

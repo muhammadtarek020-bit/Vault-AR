@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=4">
 <meta name="theme-color" content="#2b2019">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="ui.css?v=9">
+<link rel="stylesheet" href="ui.css?v=10">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -135,8 +135,15 @@
     </section>
 
     <section class="sec" data-sec="claude">
-      <h2>Voice and Claude</h2>
+      <h2>Voice</h2>
       <div class="body">
+        <label class="f">Google key for the live voice (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:inherit">get a free key</a>)</label>
+        <input type="password" id="liveKey" placeholder="API key" autocomplete="off">
+        <div class="btns"><button class="primary" id="sendLive">Send to headset</button><button id="forgetLive">Remove</button></div>
+        <label class="f" style="margin-top:8px">Voice<select id="livePick"></select></label>
+        <div class="hint" id="liveInfo">Headset: –</div>
+        <div class="hint">Say "Oculus" and talk. Say "quiet" to pause it. On the free plan Google may use what is said to improve its products.</div>
+        <h3>Older voice (used without a Google key)</h3>
         <label class="f">Claude API key (stays on this laptop and the headset)</label>
         <input type="password" id="claudeKey" placeholder="sk-ant-…">
         <div class="btns"><button class="primary" id="sendKey">Send to headset</button><button id="forgetKey">Remove from headset</button></div>
@@ -270,6 +277,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=41"></script>
+<script type="module" src="control.js?v=42"></script>
 </body>
 </html>

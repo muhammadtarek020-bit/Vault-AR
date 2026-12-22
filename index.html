@@ -41,10 +41,24 @@
     <div class="btns" style="margin-top:0"><button id="scaleBtn">Scale 1:1</button></div>
   </section>
   <section class="sec" data-sec="voice">
-    <h2>Voice and Claude</h2>
+    <h2>Voice</h2>
+    <label class="f" for="liveKey">Google key for the live voice · <span id="liveStatus">no key</span></label>
+    <div class="btns" style="margin-top:0"><input id="liveKey" type="password" placeholder="API key" autocomplete="off"><button class="primary" id="liveKeyBtn">Save key</button></div>
+    <label class="f" for="liveVoice" style="margin-top:8px">Voice</label>
+    <select id="liveVoice"></select>
+    <h3>Talk like you talk to a person</h3>
+    <ol>
+    <li>Get a free key at <b>aistudio.google.com/apikey</b> and send it from the laptop app, or paste it above. Then press <b>Enable voice</b> on the Start page once.</li>
+    <li>Say <b>"Oculus"</b> and keep talking: no pause needed, and no "Oculus" again while the conversation runs. Cut in whenever you like.</li>
+    <li><b>"Quiet"</b> pauses it, so you can talk to people in the room. Nothing you say leaves the headset until you say <b>"Oculus"</b>. It also goes quiet by itself after 3 minutes of silence.</li>
+    <li>Ask anything: the vault, the news, the weather. <i>"Open YouTube and search for Guastavino vaults"</i>, <i>"write a message to my professor"</i> and <i>"open Google"</i> appear on the laptop, so you stay in AR.</li>
+    <li>While you touch a tile or a mark, <b>"check"</b> and <b>"mark"</b> work at once, also when it is quiet ("mark").</li>
+    <li>Without a key or internet the older voice below takes over.</li>
+    </ol>
+    <h2 style="margin-top:24px">Older voice (Claude)</h2>
     <label class="f" for="claudeKey">Claude API key · <span id="claudeStatus">no API key</span></label>
     <div class="btns" style="margin-top:0"><input id="claudeKey" type="password" placeholder="API key"><button id="claudeKeyBtn">Save key</button></div>
-    <h3>Ask Claude</h3>
+    <h3>Type a question</h3>
     <div class="btns" style="margin-top:0"><input id="askText" placeholder="Type a question" aria-label="Question"><button class="primary" id="askBtn">Ask</button></div>
     <div id="chatLog" class="hint"></div>
     <h3>Voice control</h3>
@@ -120,6 +134,6 @@
   <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>
