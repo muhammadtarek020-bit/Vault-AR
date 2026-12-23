@@ -109,8 +109,7 @@
     <h3>Place and lock the vault</h3>
     <ol>
     <li>Press <b>Enter AR</b>. Menu on the left controller: point with the right controller, trigger. Its tabs –
-      <b>Build · Place · Material · Analysis</b> – have the same controls as the laptop app (material, layers, joints,
-      tolerances, safety factor, test load, and the line of thrust drawn on the vault).</li>
+      <b>Build · Place · Move · Material</b> – have the same controls as the laptop app.</li>
     <li><b>Hold the right grip</b>: the vault comes to your hand and follows it on the floor – move your hand or walk.
       While holding, push the <b>right thumbstick</b> left/right to turn it. Let go to drop it.</li>
     <li>For the exact floor height, touch the floor once with the yellow tip (laptop: <b>Touch the floor to set the level</b>).</li>
@@ -126,6 +125,15 @@
     <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
       X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
   </ol>
+    <h3>Without controllers</h3>
+    <ol>
+    <li>Put both controllers down. The Quest switches to your hands by itself. It does this only when hand tracking is on in the Quest settings.</li>
+    <li><b>Menu</b>: hold your open left palm up to your face, fingers up. Press the buttons with your right index finger.</li>
+    <li><b>Check a tile</b>: say <i>"Oculus, check the tile"</i> or press Check tile. Let go of the tile, then rest your index fingertip on the lower corner until the ring closes, about one second. Then the upper corner on the same side.</li>
+    <li><b>Move the vault</b>: menu → Move → <b>Move with my hands</b>. Pinch and hold: it follows your hand. Pinch with both hands to turn it.</li>
+    <li><b>Both hands full?</b> Say it: <i>"Oculus, next row"</i>.</li>
+    <li>A fingertip is only good to about <b>1 cm</b>. Use it for a quick look while you build. Place the vault and measure the finished tiles with the controller. Finger checks are not counted in the comparison on the laptop.</li>
+  </ol>
     <h3>Controller buttons</h3>
     <div class="hint">Right stick rows · Left stick nudge (<kbd>X</kbd> 1/5/10 mm) · Left grip + stick rotate 0.1° · <kbd>Y</kbd> labels · left stick click lock.</div>
   </section>
@@ -136,6 +144,6 @@
   <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=39"></script>
+<script type="module" src="app.js?v=40"></script>
 </body>
 </html>

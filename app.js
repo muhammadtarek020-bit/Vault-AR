@@ -12,7 +12,7 @@ import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadDat
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=3';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=17';
 import { createMedia } from './media.js?v=12';
@@ -22,6 +22,7 @@ import { createSpotify, redirectUri } from './spotify.js?v=3';
 import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=2';
 import { calm } from './fx.js?v=3';
+import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -203,17 +204,17 @@ function nextUnchecked() {
   return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
 }
 function voiceMark() {
-  const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
+  const c = toucher();
   if (S.mode === 'tip' && c && !S.pivot) { startPivot(c); return; }                          // "mark" starts the tip calibration too
-  if (!['align', 'check', 'place', 'floor', 'drift'].includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
+  if (!TOUCH.includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   if (!c) return;
   S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
 }
-// is the tip of the right controller at a top corner of the design (within 6 cm)? Then "check" itself is the touch
+// is a tip at a top corner of the design (within 6 cm)? Then "check" itself is the touch
+const nearCorner = w => { const p = toR(w.clone().applyMatrix4(model.matrix.clone().invert())); return data.tiles.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06)); };
 function tipAtTile() {
-  const c = controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand); if (!c || !S.inXR) return false;
-  const p = toR(tipWorld(c).applyMatrix4(model.matrix.clone().invert()));
-  return data.tiles.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06));
+  if (!S.inXR) return false; const hs = seenHands(); if (hs.length) return hs.some(c => nearCorner(tipWorld(c)));
+  const c = toucher(); return !!c && nearCorner(tipWorld(c));
 }
 function voiceCommand(id) {
   switch (id) {
@@ -332,6 +333,7 @@ How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
 - Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
 - Tile check: after laying a tile, "check the tile", let go of the tile, then touch two top corners on the same side of it, the lower one and the upper one. With the tip already on a corner, saying "check" (or pressing B) takes that touch, so it is: tip on the lower corner, "check", tip on the upper corner, "check". Two are enough because the size of every tile is known. They give position and angle, not a tilt to the side. Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
+- Without controllers: everything also works with bare hands, the headset switches by itself. The menu opens beside the open left palm when it is held up to the face; press it with the right index finger. A touch is an index fingertip resting on the point for one second (no trigger, no pinch). To move the vault: menu, Move, Move with my hands, then pinch and hold. While both hands hold a tile, use your voice. A fingertip is only good to about one centimetre, so finger checks are a quick look: alignment and the final check of each tile need the controller.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
 - Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you. While you are talking, the user can cut you off with "Oculus …", "stop", "wait", "hold on" or "enough".
 
@@ -454,7 +456,7 @@ function runTool(name, input) {
   }
   if (name === 'go_quiet') return 'Quiet now.';
   if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent]) return 'No such voice or accent.'; setTimeout(() => changeLive(null, input.voice, input.accent)); return 'Changing now.'; }
-  if (name === 'get_app_state') return stateText() + '\n' + strengthText();
+  if (name === 'get_app_state') return stateText();
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
     const id = input.tile.toUpperCase().replace(/\s+/g, '').replace(/^C(\d)-/, 'C0$1-').replace(/-R(\d)$/, '-R0$1');
@@ -488,12 +490,6 @@ function runTool(name, input) {
     case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
   }
   return `Done. Row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
-}
-function strengthText() {                          // what each row can carry, same calculation as the laptop's Strength tab
-  if (!AR) runAnalysis();
-  const { A, caps, self } = AR, kg = N => N * geoA.width / 9.81, one = v => v.toFixed(1);
-  return `material: ${AN.MATERIALS[ST.material].label}, ${ST.thick} mm thick; stands under its own weight: ${self.safe}\nlargest load on one row in kg (first joint cracks / collapse; the first crack is the safe limit): ` +
-    caps.filter(c => !c.foot).map(c => { const k = AN.jointOfRow(A, data, c.row), crack = ST.ft ? Math.min(c.kg, kg(AN.firstCrack(A, { k, W: 1 }))) : null; return `row ${c.row}: ${crack == null ? 'dry joints' : one(crack)} / ${one(c.kg)}`; }).join('; ');
 }
 const chatLog = [];
 function showChat() {
@@ -609,19 +605,20 @@ function act(id) {
   switch (id) {
     case 'align':
       if (blockedIfLocked()) break;
-      S.mode = 'align'; S.tmp = []; msg('ALIGN (1/4): ' + PROMPT.A + ' Hold the tip still and pull the trigger.'); break;
+      S.mode = 'align'; S.tmp = []; S.finger = false; dwell.reset(); msg('ALIGN (1/4): ' + PROMPT.A + (bare() ? ' Rest your right index fingertip on it for a second.' : ' Hold the tip still and pull the trigger.')); break;
     case 'measure':
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
       if (S.cap) break;
-      if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; checkFrom = recorder.now(); S.tmp = []; S.tmpSpread = []; clearFix(); }
+      if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; checkFrom = recorder.now(); S.tmp = []; S.tmpSpread = []; S.finger = false; dwell.reset(); clearFix(); }
       if (tipAtTile()) { voiceMark(); break; }                                        // the tip is on a corner: this is the touch
-      msg('CHECK TILE (1/2): touch the LOWER top corner of the tile and say "check" (or press B, or pull the trigger).'); break;
+      msg(bare() ? 'CHECK TILE (1/2): let go of the tile, then rest an index fingertip on its LOWER top corner for a second.' : 'CHECK TILE (1/2): touch the LOWER top corner of the tile and say "check" (or press B, or pull the trigger).'); break;
     case 'drift':
       if (!S.fit) { msg('Place or align the vault first.'); break; }
-      S.mode = 'drift'; S.tmp = [];
-      msg('DRIFT CHECK: touch the tape you put under a corner pole (A, B, C or D) – pull the trigger or say "mark".'); break;
+      S.mode = 'drift'; S.tmp = []; S.finger = false; dwell.reset();
+      msg('DRIFT CHECK: ' + (bare() ? 'rest an index fingertip on the tape under a corner pole (A, B, C or D) for a second.' : 'touch the tape you put under a corner pole (A, B, C or D) – pull the trigger or say "mark".')); break;
     case 'tip':
+      if (bare()) { msg('The real tip is a pencil taped to the right controller. Pick up the controller, then press this again.'); break; }
       S.mode = 'tip';
       msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller so its point sticks out 5–10 cm in front. ' +
         'Press the point into a fixed spot (a tile corner, a dent, a tape cross), pull the trigger or say "mark", then slowly tilt the controller in a circle around the point for 6 s – the point must not slide.');
@@ -630,19 +627,26 @@ function act(id) {
     case 'lock':
       if (S.locked && recorder.on) { msg('Stop the recording first, then unlock.'); break; }
       if (!S.locked && !S.fit) { msg('Align first, then lock.'); break; }
+      if (grab) grabEnd(); if (S.mode === 'move') S.mode = 'idle';
       S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
       msg(S.locked ? 'LOCKED. The vault stays exactly here, also when you look away; moving is disabled. Tip: stick a small piece of tape under one corner pole – touching it later (Drift check) shows if anything moved.' : 'Unlocked – you can align and nudge again.');
       break;
-    case 'cancel': S.mode = 'idle'; S.tmp = []; S.tmpSpread = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
+    case 'move':
+      if (S.mode === 'move') { act('cancel'); break; }
+      if (blockedIfLocked()) break;
+      if (!S.inXR) { msg('Enter AR first.'); break; }
+      if (!bare()) { msg('Put the controllers down to move the vault with your hands. With a controller, hold the right grip.'); break; }
+      S.mode = 'move'; S.tmp = []; msg('MOVE: pinch thumb and index finger and hold: the vault follows your hand on the floor. Pinch with the other hand too and turn both hands to turn it. Open your fingers to drop it.'); break;
+    case 'cancel': if (grab) grabEnd(); S.mode = 'idle'; S.tmp = []; S.tmpSpread = []; S.cap = S.pivot = null; msg('Cancelled.'); break;
     case 'auto': autoPlace(); break;
     case 'place':
       if (blockedIfLocked()) break;
       if (!S.inXR) { msg('Enter AR first.'); break; }
-      S.mode = 'place'; S.tmp = []; msg('PLACE: touch the floor where the middle of the vault should go and pull the trigger. It will face you.'); break;
+      S.mode = 'place'; S.tmp = []; dwell.reset(); msg(`PLACE: ${bare() ? 'rest your right index fingertip on the floor where the middle of the vault should go, for a second' : 'touch the floor where the middle of the vault should go and pull the trigger'}. It will face you.`); break;
     case 'floor':
       if (!S.inXR) { msg('Enter AR first.'); break; }
       if (S.locked) { blockedIfLocked(); break; }
-      S.mode = 'floor'; S.tmp = []; msg('FLOOR LEVEL: touch the real floor with the controller tip and pull the trigger.'); break;
+      S.mode = 'floor'; S.tmp = []; dwell.reset(); msg(bare() ? 'FLOOR LEVEL: rest your right index fingertip on the real floor for a second.' : 'FLOOR LEVEL: touch the real floor with the controller tip and pull the trigger.'); break;
     case 'scale':
       S.scaleIdx = (S.scaleIdx + 1) % SCALES.length; localStorage.setItem(K.scale, SCALES[S.scaleIdx]);
       msg(SCALES[S.scaleIdx] === 1 ? 'Scale 1:1 – real size, for building.' : `PREVIEW 1:${SCALES[S.scaleIdx]} – not for building or checking.`);
@@ -664,7 +668,7 @@ function toggleRecord() {
   if (recorder.on) { recorder.stop().then(r => { if (r) msg(`Recording saved: ${Math.floor(r.secs / 60)} min ${Math.round(r.secs % 60)} s, ${new Set(r.events.map(e => e.tile)).size} tiles checked. Open Movement on the laptop to see it.`); }); return; }
   if (!S.inXR || !S.fit) { msg(S.inXR ? 'Place the vault first, then record.' : 'Enter AR first.'); return; }
   if (!S.locked) { msg('Lock the placement first, then record: the movement is measured from the vault.'); return; }
-  checkFrom = null; recorder.start(); msg('RECORDING your hands. Put the controllers down to lay a tile, and keep your hands in view. Check each tile after you lay it.');
+  checkFrom = null; recorder.start(); msg(`RECORDING your hands. ${bare() ? 'Keep' : 'Put the controllers down to lay a tile, and keep'} them in view. Check each tile after you lay it.`);
 }
 function nudge(dx, dz, rotDeg = 0, dy = 0) {
   if (!S.fit || blockedIfLocked()) return;
@@ -722,8 +726,9 @@ function capture(p, spread = 0) {
     const res = fit.residuals.map((r, i) => `${SETOUT_KEYS[i]} ${r.xy.toFixed(0)}`).join(', ');
     const worst = Math.max(...fit.residuals.map(r => r.xy)), level = Math.max(...fit.residuals.map(r => Math.abs(r.dz)));
     S.alignErr = +Math.sqrt(fit.residuals.reduce((a, r) => a + r.xy * r.xy + r.dz * r.dz, 0) / fit.residuals.length).toFixed(1); S.placedBy = 'marks'; S.drift = null;
+    if (S.finger) S.alignErr = Math.max(S.alignErr, FINGER_MM);
     msg(`Aligned on 4 marks. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
-      (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : ' Saving 4 anchors…'));
+      (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : (S.finger ? ' A fingertip is only good to about 1 cm: before real building, align once with the controller.' : '') + ' Saving 4 anchors…'));
     speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
     return;
   }
@@ -731,28 +736,28 @@ function capture(p, spread = 0) {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
     const k = SETOUT_KEYS.reduce((a, k) => (Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) < Math.hypot(local.x - data.setout[a][0], local.y - data.setout[a][1]) ? k : a));
     const sideMM = Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) * 1000, upMM = (local.z - data.setout[k][2]) * 1000;
-    S.drift = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now() };
+    const d = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now() }; if (!S.finger) S.drift = d;      // a finger is too rough to be counted
     S.mode = 'idle'; S.tmp = [];
-    const big = S.drift.mm > 5;
+    const big = d.mm > (S.finger ? 5 + FINGER_MM : 5);
     msg(`DRIFT at mark ${k}: ${sideMM.toFixed(0)} mm sideways, ${upMM >= 0 ? '+' : ''}${upMM.toFixed(0)} mm up/down.` +
-      (big ? ' TOO MUCH – the vault has moved: unlock, put it back with the grip, and lock again.' : ' Good – it is holding still.'));
-    speak(big ? ['check_marks'] : ['ok']); link?.send({ type: 'drift', drift: S.drift }); dirty = true;
+      (big ? ' TOO MUCH – the vault has moved: unlock, put it back, and lock again.' : S.finger ? ' Nothing big. A fingertip is only good to about 1 cm; the controller shows small movements.' : ' Good – it is holding still.'));
+    speak(big ? ['check_marks'] : ['ok']); if (!S.finger) link?.send({ type: 'drift', drift: d }); dirty = true;
     return;
   }
   if (S.mode === 'check') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
-    if (S.tmp[0]?.distanceTo(local) < 0.04) { msg('That is the same corner. Touch the UPPER corner on the same side, and say "check".'); speak(['corner2']); return; }
+    if (S.tmp[0]?.distanceTo(local) < 0.04) { msg('That is the same corner. Touch the UPPER corner on the same side' + (bare() ? '.' : ', and say "check".')); speak(['corner2']); return; }
     S.tmp.push(local); (S.tmpSpread ||= []).push(+spread.toFixed(2));
     fixGroup.add(dot(local, 0x2ee6d6, 0.0035)); dirty = true;                 // shows where this touch landed
     const n = S.tmp.length;
-    if (n < 2) { msg('CHECK TILE (2/2): now the UPPER corner on the SAME side, and say "check".'); speak(['corner2']); return; }
+    if (n < 2) { msg('CHECK TILE (2/2): now the UPPER corner on the SAME side' + (bare() ? ', for a second.' : ', and say "check".')); speak(['corner2']); return; }
     finishCheck();
   }
 }
 const DRIFT_MAX_AGE = 30 * 60 * 1000;
 function quality() {
   return {
-    touchMM: S.tmpSpread || [], tipMM: settings.tipRMS ?? null, placed: S.placedBy || 'free',
+    touchMM: S.tmpSpread || [], tipMM: S.finger ? FINGER_MM : settings.tipRMS ?? null, placed: S.placedBy || 'free',
     alignMM: S.placedBy === 'marks' ? (S.alignErr ?? null) : 0,
     driftMM: S.drift && Date.now() - S.drift.t < DRIFT_MAX_AGE ? S.drift.mm : null,
   };
@@ -761,15 +766,18 @@ function finishCheck() {
   const r = evaluateCheck(data, S.tmp, settings, results, quality());
   S.mode = 'idle'; S.tmp = []; S.tmpSpread = [];
   if (r.error) { msg(r.error); speak(['no_tile']); return; }
+  if (S.finger) { r.by = 'finger'; r.uncNotes.push(`touched with a finger (about ±${FINGER_MM} mm): use the controller for a real measurement`); }
   speak(resultKeys(r));
-  results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults();
+  const kept = r.by && results.some(x => x.tile === r.tile && !x.by);                      // a quick look never replaces a real measurement
+  if (!kept) { results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); }
   drawFix(r);
   let t = r.status === 'OK' ? r.summary + ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}`
     : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
-  if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
-  if (results.length > 1) t += ` So far: ${results.length} tiles, ${(results.reduce((a, x) => a + x.rmsMM, 0) / results.length).toFixed(1)} mm off on average.`;
+  if (r.by) t += ` Finger check: good to about ±${r.uncMM} mm. ${kept ? 'The controller result of this tile is kept.' : 'For the real measurement, check it with the controller.'}`;
+  else if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
+  const real = results.filter(x => !x.by); if (!r.by && real.length > 1) t += ` So far: ${real.length} tiles, ${(real.reduce((a, x) => a + x.rmsMM, 0) / real.length).toFixed(1)} mm off on average.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
-  msg(t); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
+  msg(t); if (!kept) link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
 }
 function saveResults() {
   localStorage.setItem(K.results, JSON.stringify(results));
@@ -859,15 +867,16 @@ document.getElementById('all').onclick = () => act('all');
 document.getElementById('scaleBtn').onclick = () => act('scale');
 
 // ---------- in-headset menu ----------
-// Tabs: Build · Place · Material · Analysis – the same controls as the laptop app, pointed at with the right controller.
+// Tabs: Build · Place · Move · Material – the same controls as the laptop app. Controllers: on the left one, pointed at with the right one.
+// Bare hands: beside the left palm, pressed with the right index finger.
 const MW = 512, MH = 940, SH = 238, TH = 60;
-const TABS = [['build', 'Build'], ['place', 'Place'], ['material', 'Material'], ['analysis', 'Analysis']];
+const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['material', 'Material']];
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
 const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
-  auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus',
-  jointPrev: 'left', jointNext: 'right', tolDown: 'minus', tolUp: 'plus', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus' };
+  auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', tolDown: 'minus', tolUp: 'plus',
+  move: 'move', toAB: 'left', toCD: 'right', toBD: 'up', toAC: 'down', turnL: 'ccw', turnR: 'cw' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
 const info = (h, lines) => ({ info: true, h, lines });            // lines: [[text, colour?, bold?], …]
 const stepMM = () => STEPS_MM[S.stepIdx];
@@ -883,7 +892,7 @@ const PAGES = {
     [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
   place: () => [
-    info(74, [['Hold the right grip to move the vault', '#ffffff', true], ['The right thumbstick turns it while you hold', '#d6cfc8']]),
+    info(74, bare() ? [['To carry the vault with your hands,', '#ffffff', true], ['open the Move tab', '#d6cfc8']] : [['Hold the right grip to move the vault', '#ffffff', true], ['The right thumbstick turns it while you hold', '#d6cfc8']]),
     [btn('auto', 'In front of me'), btn('place', 'Touch the floor')],
     [btn('up', `Raise ${stepMM()} mm`), btn('down', `Lower ${stepMM()} mm`)],
     [btn('floor', 'Set floor level'), btn('height0', `Reset height (${heightMM() > 0 ? '+' : ''}${heightMM()})`)],
@@ -891,24 +900,19 @@ const PAGES = {
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('align', 'Align to marks')],
     [btn('tip', 'Real tip setup'), btn(S.mode !== 'idle' ? 'cancel' : 'resetNudge', S.mode !== 'idle' ? 'Cancel' : 'Undo nudges')],
   ],
-  material: () => {
-    const m = AN.MATERIALS[ST.material], j = AN.JOINTS[ST.joint];
-    return [
-      info(236, [[m.label, '#ffffff', true], ...wrapText(m.note, 2, '#d6cfc8'),
-        [`${ST.layers ? `${ST.layers} × ${ST.layerMM} mm = ` : ''}${ST.thick} mm · ${ST.density} kg/m³ · ${ST.fc} MPa`, '#f7f4f0'],
-        [`Joints: ${j.label}`, '#f7f4f0'],
-        [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffc15e']]),
-      [btn('matPrev', 'Previous'), btn('matNext', 'Next material')],
-      [btn('layersDown', 'Fewer layers'), btn('layersUp', 'More layers')],
-      [btn('jointPrev', 'Previous'), btn('jointNext', 'Next joints')],
-      [btn('tolDown', 'Tighter'), btn('tolUp', 'Looser')],
-    ];
-  },
-  analysis: () => [
-    info(318, analysisLines()),
-    [btn('thrust', S.thrust ? 'Thrust line: on' : 'Thrust line: off', true)],
-    [btn('loadRowPrev', 'Previous row'), btn('loadRowNext', 'Next row')],
-    [btn('loadDown', 'Less load'), btn('loadUp', 'More load')],
+  move: () => [
+    info(74, S.mode === 'move' ? [['Pinch and hold: the vault follows your hand', '#ffffff', true], ['Pinch with both hands to turn it', '#d6cfc8']] : [['Fine steps, or carry it with your hands', '#ffffff', true], ['Only while the vault is unlocked', '#d6cfc8']]),
+    [btn('move', S.mode === 'move' ? 'Done moving' : 'Move with my hands', true)],
+    [btn('toAB', `To A–B, ${stepMM()} mm`), btn('toCD', `To C–D, ${stepMM()} mm`)],
+    [btn('toAC', `To A–C, ${stepMM()} mm`), btn('toBD', `To B–D, ${stepMM()} mm`)],
+    [btn('turnL', `Turn left ${stepMM() / 10}°`), btn('turnR', `Turn right ${stepMM() / 10}°`)],
+    [btn('step', `Step: ${stepMM()} mm`), btn('lock', S.locked ? 'Unlock' : 'Lock placement')],
+  ],
+  material: () => [
+    info(186, [[AN.MATERIALS[ST.material].label, '#ffffff', true], ...wrapText(AN.MATERIALS[ST.material].note, 4, '#d6cfc8'),
+      [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffc15e']]),
+    [btn('matPrev', 'Previous'), btn('matNext', 'Next material')],
+    [btn('tolDown', 'Tighter'), btn('tolUp', 'Looser')],
   ],
 };
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW * 2; menuCanvas.height = MH * 2;       // drawn at double size: sharp text in the headset
@@ -975,7 +979,7 @@ function drawMenu() {
       const r = { x, y: y + 4, w, h: bh - 8, id: b.id };
       const n = menuRects.push(r) - 1;
       const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor' }[b.id] === S.mode;
-      const on = active || (b.id === 'thrust' && S.thrust) || (b.id === 'record' && recorder.on), ink = on ? INK : WHITE;
+      const on = active || (b.id === 'move' && S.mode === 'move') || (b.id === 'record' && recorder.on), ink = on ? INK : WHITE;
       box(g, r.x, r.y, r.w, r.h, 24, on ? WHITE : n === hover ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)', n === hover ? '#ffffff' : null);
       const ic = menuIcon(b.id), room = r.w - (ic ? 62 : 24);
       fitFont(g, b.label, room, 20); const lw = g.measureText(b.label).width, x0 = r.x + (ic ? 18 : (r.w - lw) / 2);
@@ -988,11 +992,13 @@ function drawMenu() {
 }
 // what a menu button does (most are the same actions as the laptop's buttons)
 function menuAction(id) {
-  if (id.startsWith('tab:')) { tab = id.slice(4); localStorage.setItem('vaultAR.menuTab', tab); if (tab === 'analysis' && !AR) scheduleAnalysis(); drawMenu(); return; }
-  const keys = Object.keys(AN.MATERIALS), jk = Object.keys(AN.JOINTS);
+  if (id.startsWith('tab:')) { tab = id.slice(4); localStorage.setItem('vaultAR.menuTab', tab); drawMenu(); return; }
+  const keys = Object.keys(AN.MATERIALS), st = stepMM() / 1000;
   const cyc = (list, cur, d) => list[(list.indexOf(cur) + d + list.length) % list.length];
   switch (id) {
     case 'up': case 'down': nudge(0, 0, 0, (id === 'up' ? 1 : -1) * stepMM() / 1000); break;
+    case 'toAB': nudge(-st, 0); break; case 'toCD': nudge(st, 0); break; case 'toBD': nudge(0, -st); break; case 'toAC': nudge(0, st); break;
+    case 'turnL': case 'turnR': nudge(0, 0, (id === 'turnL' ? 1 : -1) * stepMM() / 10); break;
     case 'height0': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;
     case 'resetNudge': if (!blockedIfLocked()) { adjust.identity(); saveAdjust(); msg('Nudges and height reset.'); dirty = true; } break;
     case 'heat': heatGroup.visible = !heatGroup.visible; localStorage.setItem('vaultAR.heat', heatGroup.visible ? '1' : '0'); break;
@@ -1003,46 +1009,31 @@ function menuAction(id) {
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
       break;
     case 'voice': if (voice.on && voice.quiet) { voice.wake(); if (live.usable) live.tell('Oculus'); else speak(['yes_sir']); } else toggleVoice(); break;
-    case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
     case 'matPrev': case 'matNext': {
       const k = cyc(keys, ST.material, id === 'matNext' ? 1 : -1);
-      Object.assign(ST, materialPreset(k)); if (!ST.layers) ST.layers = 1; ST.thick = +(ST.layers * ST.layerMM).toFixed(1);
+      Object.assign(ST, materialPreset(k));
       applyTolerances(); saveST(); msg(`Material: ${AN.MATERIALS[k].label}. Tolerances OK ≤ ${ST.tol[0]} mm, CHECK ≤ ${ST.tol[1]} mm.`); break;
     }
-    case 'layersDown': case 'layersUp':
-      ST.layers = Math.max(1, Math.min(8, (ST.layers || 1) + (id === 'layersUp' ? 1 : -1))); ST.thick = +(ST.layers * ST.layerMM).toFixed(1); saveST(); break;
-    case 'jointPrev': case 'jointNext': ST.joint = cyc(jk, ST.joint, id === 'jointNext' ? 1 : -1); ST.ft = AN.JOINTS[ST.joint].ft; saveST(); break;
     case 'tolDown': case 'tolUp': {
       const d = id === 'tolUp' ? 1 : -1;
       ST.tol[0] = Math.max(0.5, +(ST.tol[0] + d * 0.5).toFixed(1)); ST.tol[1] = Math.max(ST.tol[0], +(ST.tol[1] + d).toFixed(1));
       applyTolerances(); saveST(); break;
-    }
-    case 'loadRowPrev': case 'loadRowNext': ST.loadRow = Math.max(1, Math.min(NROWS, ST.loadRow + (id === 'loadRowNext' ? 1 : -1))); saveST(); break;
-    case 'loadDown': case 'loadUp': {
-      const v = ST.loadKg, d = v < 2 ? 0.5 : v < 10 ? 1 : 5;
-      ST.loadKg = Math.max(0, +(v + (id === 'loadUp' ? d : -d)).toFixed(1)); saveST(); break;
     }
     default: act(id); return;
   }
   drawMenu(); dirty = true;
 }
 
-// ---------- material + structural analysis in the headset (same maths and values as the laptop app) ----------
-const geoA = AN.geometry(data), tileLayer = +(geoA.thick * 1000).toFixed(1);
+// ---------- material in the headset (same values as the laptop app) ----------
 function materialPreset(key) {
-  const m = AN.MATERIALS[key] || AN.MATERIALS.tile;
-  return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() };
+  return { material: key, tol: (AN.MATERIALS[key] || AN.MATERIALS.tile).tol.slice() };
 }
-let ST = { ...materialPreset('tile'), layers: 1, loadRow: 3, loadKg: 5, ...JSON.parse(localStorage.getItem('vaultAR.struct') || '{}') };
+let ST = { ...materialPreset('tile'), ...JSON.parse(localStorage.getItem('vaultAR.struct') || '{}') };
 if (!AN.MATERIALS[ST.material]) Object.assign(ST, materialPreset('tile'));
-if (ST.thick == null || ST.layers) ST.thick = +((ST.layers || 1) * ST.layerMM).toFixed(1);
-let AR = null, arTimer = 0;
-S.thrust = localStorage.getItem('vaultAR.thrust') === '1';
 heatGroup.visible = localStorage.getItem('vaultAR.heat') !== '0';
 function saveST(push = true) {
-  localStorage.setItem('vaultAR.struct', JSON.stringify(ST)); AR = null;
+  localStorage.setItem('vaultAR.struct', JSON.stringify(ST));
   studio.material(ST.material);
-  if (S.thrust || tab === 'analysis') scheduleAnalysis(); else drawThrust();
   if (push) link?.send({ type: 'struct', struct: ST });
 }
 function applyTolerances() {                       // the material's tolerances are the ones used for tile checks
@@ -1050,78 +1041,50 @@ function applyTolerances() {                       // the material's tolerances 
   settings = { ...settings, okMM, warnMM: Math.max(okMM, warnMM), okDeg, warnDeg: Math.max(okDeg, warnDeg) };
   saveSettings(settings); drawHeat();
 }
-function scheduleAnalysis() { clearTimeout(arTimer); arTimer = setTimeout(runAnalysis, 40); }
-function runAnalysis() {
-  const A = AN.archSetup(geoA, { thickMM: ST.thick, density: ST.density, fc: ST.fc, ft: ST.ft });
-  const self = AN.analyse(A), kg = N => N * geoA.width / 9.81;
-  const caps = [];
-  for (let r = 1; r <= NROWS; r++) {
-    const k = AN.jointOfRow(A, data, r); if (k == null) continue;
-    const foot = k <= 2 || k >= A.N - 2;
-    caps.push({ row: r, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) });
-  }
-  const weakest = caps.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null);
-  const on = AN.loadsOf(A, data, ST).filter(l => !l.foot), load = on.length ? AN.analyse(A, on) : null;      // the laptop can add more loads
-  AR = { A, self, caps, weakest, load, cap: caps.find(c => c.row === ST.loadRow), selfKg: kg(A.Wself) };
-  drawThrust(); drawMenu(); dirty = true;
-}
-function analysisLines() {
-  if (!AR) return [['Calculating…', '#d6cfc8']];
-  const { self, weakest, load, cap, selfKg } = AR, m = AN.MATERIALS[ST.material].label.split(' (')[0];
-  const verdict = self.safe && self.geomSafe && self.gsf >= 2 ? ['Safe under its own weight', '#6fdc97']
-    : self.safe && self.geomSafe ? ['Stands, little margin (aim for 2+)', '#ffc15e']
-    : self.safe ? ['Stands only because the joints hold', '#ffc15e']
-    : self.crushLimited ? ['The material would crush', '#ff8a7a'] : ['No line of thrust fits – too thin', '#ff8a7a'];
-  const L = [[`${m} · ${ST.thick} mm · ${selfKg < 10 ? selfKg.toFixed(2) : selfKg.toFixed(0)} kg`, '#ffffff', true], [verdict[0], verdict[1], true],
-    [`Safety factor (shape): ${self.gsf.toFixed(2)}`, '#f7f4f0'],
-    [`Needs ${isFinite(self.tMinMM) ? self.tMinMM.toFixed(1) : '–'} mm with dry joints`, '#d6cfc8'],
-    [`Strength used: ${((self.crushUse || 0) * 100).toFixed(self.crushUse < 0.01 ? 2 : 0)} %`, '#d6cfc8'],
-    [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#f7f4f0']];
-  if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#d6cfc8']);
-  else if (load) {
-    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow}${ST.more?.length ? ` + ${ST.more.length} more` : ''} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#6fdc97' : '#ff8a7a', true]);
-    if (cap) L.push([`Row ${ST.loadRow} alone can carry ${cap.kg.toFixed(1)} kg`, '#d6cfc8']);
-  }
-  L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#d6cfc8']);
-  return L;
-}
-// the line of thrust drawn on the vault in AR (8 strips across the width, like the laptop's 3D view)
-const thrustGroup = new THREE.Group(); model.add(thrustGroup);
-function drawThrust() {
-  thrustGroup.children.forEach(o => o.geometry?.dispose()); thrustGroup.clear();
-  if (!S.thrust || !AR) return;
-  const line = AR.self.best || AR.self.crit; if (!line) return;
-  const ys = Array.from({ length: 8 }, (_, i) => geoA.yMin + geoA.width * i / 7), segs = [], ties = [];
-  for (const y of ys) for (let k = 1; k < line.pts.length; k++) segs.push([toV([line.pts[k - 1][0], y, line.pts[k - 1][1]]), toV([line.pts[k][0], y, line.pts[k][1]])]);
-  for (let k = 0; k < line.pts.length; k += 5) for (let i = 1; i < ys.length; i++) ties.push([toV([line.pts[k][0], ys[i - 1], line.pts[k][1]]), toV([line.pts[k][0], ys[i], line.pts[k][1]])]);
-  const col = AR.self.safe ? 0xffd60a : 0xff4b3e;
-  thrustGroup.add(rods(segs, 0.0022, col), rods(ties, 0.0011, col, 0.45));
-  dirty = true;
-}
 
 // ---------- controllers ----------
 const raycaster = new THREE.Raycaster();
 const buzz = (c, strength, ms) => c.userData.src?.gamepad?.hapticActuators?.[0]?.pulse?.(strength, ms);
+const TOUCH = ['align', 'check', 'place', 'floor', 'drift'];           // modes that wait for a touch
+const isHand = c => !!c.userData.src?.hand, bare = () => controllers.some(isHand);
+const seen = c => !!c.userData.joints['index-finger-tip']?.visible, seenHands = () => controllers.filter(c => isHand(c) && seen(c));
+const jointAt = j => new THREE.Vector3().setFromMatrixPosition(j.matrix), jointAxis = (j, i) => new THREE.Vector3().setFromMatrixColumn(j.matrix, i).normalize();
+const headAt = () => renderer.xr.getCamera().getWorldPosition(new THREE.Vector3());
+const dwell = createDwell(), press = createPress(); let poking = false, handsTold = false;
 const controllers = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
-  const ballMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
+  const ballMat = new THREE.MeshBasicMaterial({ color: 0xffe600, transparent: true });       // transparent: drawn after the menu, so the fingertip dot stays visible on it
   const tipGeo = new THREE.ConeGeometry(0.0045, 0.03, 20); tipGeo.rotateX(-Math.PI / 2); tipGeo.translate(0, 0, 0.015);   // apex at the origin, pointing forward
   const tip = new THREE.Mesh(tipGeo, ballMat);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 1, 8), ballMat);   // thin yellow stick from the controller to the cone
   const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   ray.rotation.x = Math.PI / 2; ray.visible = false;
   c.add(tip, stem, ray);
-  c.userData = { tip, stem, ray, ballMat, hand: null };
+  c.userData = { tip, stem, ray, ballMat, hand: null, joints: renderer.xr.getHand(i).joints };
+  const over = { color: 0xffffff, depthTest: false, transparent: true };                    // on a bare hand: a dot on the fingertip, and a ring that closes while it counts
+  const finger = new THREE.Mesh(new THREE.SphereGeometry(0.003, 14, 10), ballMat), ring = new THREE.Mesh(new THREE.RingGeometry(0.009, 0.0105, 32), new THREE.MeshBasicMaterial(over));
+  finger.add(ring); finger.renderOrder = ring.renderOrder = 31; finger.visible = false; scene.add(finger); Object.assign(c.userData, { finger, ring });
   c.addEventListener('connected', e => {
-    c.userData.hand = e.data.handedness; c.userData.src = e.data; setTip(c);
-    if (e.data.handedness === 'left') { menu.position.set(0, 0.115, -0.07); menu.rotation.x = -0.7; c.add(menu); drawMenu(); }
+    const bareHand = !!e.data.hand; c.userData.hand = e.data.handedness; c.userData.src = e.data; setTip(c); tip.visible = stem.visible = !bareHand;
+    if (e.data.handedness === 'left' && bareHand) { menu.visible = false; menu.scale.setScalar(1.4); scene.add(menu); }
+    else if (e.data.handedness === 'left') { menu.visible = true; menu.scale.setScalar(1); menu.position.set(0, 0.115, -0.07); menu.rotation.set(-0.7, 0, 0); c.add(menu); }
+    if (bareHand && !handsTold) { handsTold = true; if (S.mode === 'idle') msg('HANDS: hold your open left palm up to your face to see this menu, and press it with your right index finger. Or just say it: "Oculus, check the tile".'); }
+    drawMenu();
   });
-  c.addEventListener('disconnected', () => { if (menu.parent === c) c.remove(menu); });
+  c.addEventListener('disconnected', () => {
+    if (c.userData.hand === 'left') menu.removeFromParent();
+    if (grab && (grab.c === c || grab.c2 === c)) handDrop(c); if (S.cap?.c === c) { S.cap = null; ballMat.color.set(0xffe600); } if (S.pivot?.c === c) { S.pivot = null; S.mode = 'idle'; }
+    ray.visible = finger.visible = false; prevBtn.clear(); c.userData.hand = c.userData.src = null;
+  });
+  c.addEventListener('selectstart', () => { if (isHand(c) && S.mode === 'move' && !(c.userData.hand === 'right' && hover >= 0)) handGrab(c); });
+  c.addEventListener('selectend', () => { if (grab && isHand(c)) handDrop(c); });
   c.addEventListener('select', () => {
+    if (isHand(c) && poking) return;                                                         // the finger is already pressing the menu
     if (c.userData.hand === 'right' && hover >= 0 && menuRects[hover]) { buzz(c, 0.6, 28); menuAction(menuRects[hover].id); return; }
     if (S.mode === 'idle' && c.userData.hand === 'right' && people.hover) { if (people.play(people.hover)) buzz(c, 0.35, 40); return; }
+    if (isHand(c)) return;                                                                    // a pinch moves the fingertip: hands touch by holding still (updateTouch)
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
-    if (S.mode !== 'idle' && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
+    if (TOUCH.includes(S.mode) && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
   scene.add(c);
   return c;
@@ -1132,7 +1095,55 @@ function setTip(c) {
   const v = new THREE.Vector3().fromArray(o), len = Math.max(0.001, v.length() - 0.03), st = c.userData.stem;   // stick ends at the cone's base
   st.scale.set(1, len, 1); st.position.copy(v).setLength(len / 2); st.quaternion.setFromUnitVectors(UP, v.clone().normalize());
 }
-const tipWorld = c => c.userData.tip.getWorldPosition(new THREE.Vector3());
+const tipWorld = c => {
+  if (!isHand(c)) return c.userData.tip.getWorldPosition(new THREE.Vector3());
+  const j = c.userData.joints['index-finger-tip']; if (!j) return new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+  return jointAt(j).addScaledVector(jointAxis(j, 2), -(j.jointRadius || 0.008));            // the joint is inside the finger: go to the skin at its end
+};
+
+// ---------- bare hands: the headset swaps by itself between controllers and hands, whichever it sees ----------
+function toucher() {                                                    // what is touching: the hand that is at the place asked for, else the right one
+  return seenHands().find(atTarget) || controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
+}
+function atTarget(c) {                                                  // could this fingertip be on what is asked for? Keeps a resting hand from counting as a touch
+  const p = tipWorld(c);
+  if (S.mode === 'check') return nearCorner(p);
+  if (S.mode === 'drift') return SETOUT_KEYS.some(k => p.distanceTo(mS[k].clone().applyMatrix4(model.matrix)) < 0.15);
+  if (c.userData.hand !== 'right' || Math.abs(p.y - (S.floorY ?? 0)) > 0.1) return false;   // on the floor only the right hand counts: you may lean on the left one
+  return S.mode !== 'align' || S.tmp.every((q, i) => Math.abs(p.distanceTo(q) - mS[SETOUT_KEYS[S.tmp.length]].distanceTo(mS[SETOUT_KEYS[i]])) < 0.1);
+}
+function updateTouch(now) {
+  const on = TOUCH.includes(S.mode), c = on && !S.cap && seenHands().find(atTarget) || null, f = dwell.step(c, c && tipWorld(c), now);
+  for (const h of controllers) {
+    const { finger, ring } = h.userData; finger.visible = isHand(h) && seen(h) && (on || S.mode === 'move' || (poking && h.userData.hand === 'right')); if (!finger.visible) continue;
+    finger.position.copy(tipWorld(h)); ring.visible = h === c && f > 0; if (ring.visible) { ring.scale.setScalar(2.2 - 1.6 * f); ring.lookAt(headAt()); }
+  }
+  if (f >= 1) { dwell.took(c, tipWorld(c)); S.cap = { c, samples: [], skip: 0 }; c.userData.ballMat.color.set(0xff3b30); }
+}
+// the menu beside the left palm. It waits while a finger is near it, so it does not run away from the press
+let menuFrom = 0, menuLast = 0;
+function updateHandMenu(now) {
+  const left = controllers.find(c => c.userData.hand === 'left'); if (!left || !isHand(left)) return;
+  const j = left.userData.joints['middle-finger-metacarpal'], head = headAt(); let shown = false;
+  if (seen(left) && j) {
+    const p = jointAt(j), toHead = head.clone().sub(p).normalize(); shown = palmShown(menu.visible, jointAxis(j, 1), jointAxis(j, 2).negate(), toHead);
+    if (shown) {
+      menuFrom ||= now; menuLast = now;
+      const at = p.addScaledVector(new THREE.Vector3().crossVectors(UP, toHead).normalize(), 0.17); at.y += 0.05;
+      if (!menu.visible) menu.position.copy(at); else if (!poking) menu.position.lerp(at, 0.2);
+      if (!poking) menu.lookAt(head);
+    }
+  }
+  if (!shown) menuFrom = 0;
+  menu.visible = menu.visible ? poking || now - menuLast < 500 : shown && now - menuFrom > 250;      // the right hand can hide the left one for a moment
+}
+function handGrab(c) {
+  if (!grab) { grabStart(c); return; }
+  if (grab.c !== c && !grab.c2) { grab.c2 = c; grab.a0 = handsAngle(); grab.turn0 = grab.turn; }
+}
+const holdAt = c => isHand(c) && c.userData.joints.wrist ? jointAt(c.userData.joints.wrist) : tipWorld(c);      // the wrist: opening the fingers must not move the vault
+const handsAngle = () => { const d = holdAt(grab.c2).sub(holdAt(grab.c)); return Math.atan2(-d.z, d.x); };
+function handDrop(c) { if (c === grab.c) grabEnd(); else if (c === grab.c2) grab.c2 = null; }
 
 function startPivot(c) {
   c.updateMatrixWorld();
@@ -1147,8 +1158,9 @@ function updateCapture() {
       S.cap = null; cap.c.userData.ballMat.color.set(0xffe600);
       const mean = cap.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / cap.samples.length);
       const spread = Math.sqrt(cap.samples.reduce((s, p) => s + p.distanceToSquared(mean), 0) / cap.samples.length) * 1000;
-      if (spread > settings.holdMM) { msg(`Hand moved (±${spread.toFixed(1)} mm). Hold the tip still and pull the trigger again (or say "mark").`); speak(['hold_still']); }
-      else capture(mean, spread);
+      const hand = isHand(cap.c); if (hand) dwell.took(cap.c, mean);
+      if (spread > (hand ? Math.max(6, settings.holdMM) : settings.holdMM)) { dwell.reset(); msg(`Hand moved (±${spread.toFixed(1)} mm). ` + (hand ? 'Rest your fingertip on it again.' : 'Hold the tip still and pull the trigger again (or say "mark").')); speak(['hold_still']); }
+      else { S.finger ||= hand; capture(mean, spread); }
     }
   }
   if (S.pivot) {
@@ -1176,9 +1188,14 @@ function updateCapture() {
 }
 function updatePointer() {
   const right = controllers.find(c => c.userData.hand === 'right');
-  let h = -1;
-  if (right) raycaster.setFromXRController(right);
-  if (right && menu.parent) {
+  let h = -1, pushed = false; poking = false;
+  if (right) { raycaster.setFromXRController(right); right.userData.ray.visible = false; }
+  if (right && isHand(right) && seen(right) && menu.parent && menu.visible) {                // the fingertip at the menu
+    menu.updateMatrixWorld(); const l = menu.worldToLocal(tipWorld(right)), u = l.x / 0.15 + 0.5, v = 0.5 - l.y / (0.15 * MH / MW), z = l.z * menu.scale.z;
+    if (poking = z < 0.1 && z > -0.05 && u > -0.1 && u < 1.1 && v > -0.1 && v < 1.1) h = menuRects.findIndex(r => u * MW >= r.x && u * MW <= r.x + r.w && v * MH >= r.y && v * MH <= r.y + r.h);
+    pushed = press(poking ? z : 1, h >= 0);
+  }
+  if (right && !poking && menu.parent && menu.visible) {
     const hit = raycaster.intersectObject(menu, false)[0];
     right.userData.ray.visible = !!hit;
     if (hit) {
@@ -1188,28 +1205,30 @@ function updatePointer() {
     }
   }
   if (h !== hover) { hover = h; if (h >= 0) buzz(right, 0.2, 12); drawMenu(); }
+  if (pushed) menuAction(menuRects[h].id);
 }
 const prevBtn = new Map();
 const pressed = (key, now) => { const was = prevBtn.get(key); prevBtn.set(key, now); return now && !was; };
 // ---------- grab the vault: hold the right grip, the vault follows your hand on the floor; thumbstick turns it ----------
 let grab = null;
-function grabStart() {
-  const c = controllers.find(c => c.userData.hand === 'right'); if (!c || S.cap || S.mode !== 'idle') return;
+function grabStart(c = controllers.find(c => c.userData.hand === 'right')) {
+  if (!c || S.cap || (S.mode !== 'move' && (isHand(c) || S.mode !== 'idle'))) return;
   if (S.locked) { msg('Placement is LOCKED. Unlock it first to move the vault.'); return; }
   c.updateMatrixWorld();
-  if (!S.fit) { const p = tipWorld(c); placeAt(new THREE.Vector3(p.x, S.floorY ?? 0, p.z), 'at your hand'); }
+  if (!S.fit) { const p = tipWorld(c); const mode = S.mode; placeAt(new THREE.Vector3(p.x, S.floorY ?? 0, p.z), 'at your hand'); S.mode = mode; }
   for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
   anchors = {}; pendingAnchors = null;                              // anchors would pull it back while moving
   const W0 = Object.fromEntries(SETOUT_KEYS.map(k => [k, S.world[k].clone()]));
   const c0 = SETOUT_KEYS.reduce((a, k) => a.add(W0[k]), new THREE.Vector3()).multiplyScalar(0.25);
-  grab = { c, p0: tipWorld(c), W0, c0, turn: 0 };
+  grab = { c, p0: holdAt(c), W0, c0, turn: 0 };
   c.userData.ballMat.color.set(0x2ee6d6);
-  msg('MOVING: keep holding the grip and move your hand or walk – the vault follows on the floor. Right thumbstick left/right turns it. Let go to drop it.');
+  msg(isHand(c) ? 'MOVING: keep pinching and move your hand or walk – the vault follows on the floor. Pinch with the other hand too to turn it. Open your fingers to drop it.' : 'MOVING: keep holding the grip and move your hand or walk – the vault follows on the floor. Right thumbstick left/right turns it. Let go to drop it.');
 }
 function grabUpdate(dt, sx) {
   if (!grab) return;
   if (Math.abs(sx) > 0.2) grab.turn += -Math.sign(sx) * (Math.abs(sx) - 0.2) / 0.8 * dt * THREE.MathUtils.degToRad(40);   // up to 40°/s
-  const d = tipWorld(grab.c).sub(grab.p0); d.y = 0;
+  if (grab.c2) grab.turn = grab.turn0 + handsAngle() - grab.a0;
+  const d = holdAt(grab.c).sub(grab.p0); d.y = 0;
   const R = new THREE.Matrix4().makeRotationY(grab.turn);
   S.world = {};
   for (const k of SETOUT_KEYS) S.world[k] = grab.W0[k].clone().sub(grab.c0).applyMatrix4(R).add(grab.c0).add(d);
@@ -1217,16 +1236,16 @@ function grabUpdate(dt, sx) {
 }
 function grabEnd() {
   if (!grab) return;
-  grab.c.userData.ballMat.color.set(0xffe600); grab = null;
+  const hand = isHand(grab.c); grab.c.userData.ballMat.color.set(0xffe600); grab = null;
   S.alignErr = null; S.placedBy = 'free'; S.drift = null; pendingAnchors = { ...S.world };
-  msg('Dropped. Move it again with the grip, raise/lower it from the laptop, then press LOCK – it then stays exactly there. Saving anchors…');
+  msg(`Dropped. ${hand ? 'Pinch again to move it more' : 'Move it again with the grip'}, raise or lower it from the menu, then press LOCK – it then stays exactly there. Saving anchors…`);
   speak(['ok']);
 }
 let lastPoll = performance.now();
 function pollInput() {
   const nowT = performance.now(), dt = Math.min(0.1, (nowT - lastPoll) / 1000); lastPoll = nowT;
   for (const src of session.inputSources) {
-    const gp = src.gamepad; if (!gp) continue;
+    const gp = src.gamepad; if (!gp || src.hand) continue;
     const b = gp.buttons, sx = gp.axes[2] || 0, sy = gp.axes[3] || 0;
     if (src.handedness === 'right') {
       const g = !!b[1]?.pressed, wasG = prevBtn.get('rGrip'); prevBtn.set('rGrip', g);
@@ -1253,6 +1272,7 @@ function pollInput() {
       }
     }
   }
+  if (grab && isHand(grab.c)) grabUpdate(dt, 0);
 }
 
 // ---------- anchors ----------
@@ -1330,7 +1350,7 @@ function onLinkMessage(m) {
       if (changed) msg('Settings updated from the laptop.');
       break;
     }
-    case 'struct':                                 // material / layers / test load chosen on the laptop
+    case 'struct':                                 // material chosen on the laptop
       if (m.struct && AN.MATERIALS[m.struct.material]) { ST = { ...ST, ...m.struct, tol: (m.struct.tol || ST.tol).slice() }; saveST(false); drawMenu(); }
       break;
     case 'delete': results = results.filter(r => r.id !== m.id); saveResults(); break;
@@ -1379,9 +1399,9 @@ const sessionInit = { requiredFeatures: ['local-floor'], optionalFeatures: ['anc
 }
 renderer.xr.addEventListener('sessionstart', async () => {
   session = renderer.xr.getSession(); refSpace = renderer.xr.getReferenceSpace();
-  S.inXR = true; applyRows(); S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; boundedSpace = null;
+  S.inXR = true; applyRows(); S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; pendingAnchors = grab = null; boundedSpace = null;
   session.requestReferenceSpace('bounded-floor').then(s => { boundedSpace = s; }).catch(() => { });
-  msg('Press A (or "Align A·B·C·D") and touch the 4 floor marks.');
+  msg('To set it on the 4 floor marks, press A on the controller, or Align to marks in the menu (Place).');
   if (localStorage.getItem('vaultAR.voice') === '1' && !voice.on) voice.start().catch(() => { });
   await restoreAnchors();
 });
@@ -1395,7 +1415,7 @@ let frameNo = 0;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && session) {
     frameNo++;
-    pollInput(); updatePointer(); updateCapture();
+    pollInput(); updateHandMenu(t); updatePointer(); updateTouch(t); updateCapture();
     let tracked = 0;
     for (const k of SETOUT_KEYS) {
       const a = anchors[k]; if (!a) continue;
@@ -1421,5 +1441,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vaul
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

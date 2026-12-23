@@ -7,13 +7,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
 import { host } from './sync.js?v=6';
-import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=2';
+import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=3';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=7';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
-import { createWhy, explain, handValues, arValues, drawWaves, MIN } from './why.js?v=1';
-import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
 import { createPeople } from './people.js?v=2';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
@@ -30,7 +28,7 @@ const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
 let bodyRec = null;                                              // the camera's side of a recording (body.js)
 let replay = null;                                               // the movement recording being shown (motion.js)
-let shown = 'accuracy';                                          // what the right strip shows: accuracy | compare | why | strength
+let shown = 'accuracy';                                          // what the right strip shows: accuracy | compare
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -164,84 +162,43 @@ for (const [a, b] of [['A', 'B'], ['C', 'D']]) marks.add(new THREE.Line(new THRE
 
 const tileMeshes = clayTiles(data);
 for (const mesh of tileMeshes.values()) {
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }));
-  mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
+  scene.add(mesh);
 }
 studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
-studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; if (shown !== 'strength') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
+studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; select(name); };   // Strength: a click puts the load there
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
-const networkGroup = new THREE.Group(); scene.add(networkGroup);
 const scaleKey = () => `<i class="ramp" style="background:linear-gradient(90deg,${[0, settings.okMM, settings.warnMM, settings.warnMM * 2].map(v => `${AN.rgb(heatRGB(v, settings))} ${v / settings.warnMM * 50}%`).join()})"></i>0 to ${settings.warnMM * 2} mm off`;
-let vaults = null, hand = null, why = null;                                  // the three vaults side by side (compare.js)
+const exact = () => results.filter(r => r.by !== 'finger');          // finger checks are about 11 mm rough: they would make the AR vault look worse than it is
+let vaults = null, hand = null;                                  // the three vaults side by side (compare.js)
 let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
-  const structural = shown === 'strength', see = film ? 1 : 0.2, asking = shown === 'why' && !!why, comparing = shown === 'compare' && !!vaults || asking; if (vaults) vaults.group.visible = shown === 'compare'; if (why) why.group.visible = asking;
-  studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing; studio.selected = structural ? null : selected; studio.paint(row);
+  const comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
+  studio.solid = !replay; studio.dims.visible = studio.solid && !comparing; studio.selected = selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
-    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing;
-    if (structural) mat.opacity = see;
-    else if (mapMode && r) {
+    const r = byTile[name], mat = mesh.material; mesh.visible = !comparing;
+    if (mapMode && r) {
       mesh.userData.to.copy(heatColor(r.maxMM, settings)); mat.opacity = 1;
     }
     else if (mapMode) mesh.userData.to.set(CLAY.plain);
-    if (mapMode || structural) mesh.userData.uHot.value = 0;
-    mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = !structural || !!film;
-    if (replay && !structural) { const there = replay.placed.has(name); mat.opacity = there ? 1 : 0.1; mat.depthWrite = there; mesh.userData.uHot.value = 0; }      // the vault grows as it did on the day
-    const sel = name === selected;
-    em.opacity = sel ? 1 : 0.3; mesh.userData.edges.visible = structural && !film;
+    if (mapMode) mesh.userData.uHot.value = 0;
+    mesh.userData.uMap.value = mapMode ? 1 : 0; mat.depthWrite = true;
+    if (replay) { const there = replay.placed.has(name); mat.opacity = there ? 1 : 0.1; mat.depthWrite = there; mesh.userData.uHot.value = 0; }      // the vault grows as it did on the day
   }
   heatGroup.clear();
-  if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
-  heatGroup.visible = !structural && !comparing;
+  if (!mapMode) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
+  heatGroup.visible = !comparing;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
-  $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : forceKey()
-    : asking ? `${scaleKey()}${key('#8f8880', 'Not known')} · drawn ${why.times} times bigger`
-    : comparing ? `${scaleKey()}${vaults.t < 1 ? key(CLAY.plain, 'Hidden in the photos') : ''}${vaults.times > 1 ? ` · differences drawn ${vaults.times} times bigger` : ''}`
+  $('legend3d').innerHTML = comparing ? `${scaleKey()}${vaults.t < 1 ? key(CLAY.plain, 'Hidden in the photos') : ''}${vaults.times > 1 ? ` · differences drawn ${vaults.times} times bigger` : ''}`
     : mapMode ? scaleKey() + key(CLAY.plain, 'Not checked')
     : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
-// thrust network in 3D: the line of thrust repeated across the width + cross ties
-function drawNetwork(line, col = 0xffd60a) {
-  wipe(networkGroup);
-  if (!line) return;
-  const ys = Array.from({ length: 8 }, (_, i) => geo.yMin + geo.width * i / 7);
-  const mat = new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 });
-  const tie = new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.35 });
-  for (const y of ys) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(line.pts.map(p => toV([p[0], y, p[1]]))), mat));
-  for (let k = 0; k < line.pts.length; k += 5) networkGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ys.map(y => toV([line.pts[k][0], y, line.pts[k][1]]))), tie));
-  networkGroup.renderOrder = 5;
-}
-// compression or tension in 3D: both faces of the vault coloured by their stress. In compression, light runs down the way the force goes, from the top of the push to the feet
-const clock = { value: 0 }, holo = flow => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: clock, uFlow: { value: flow && !calm ? 1 : 0 } },
-  vertexShader: 'attribute vec4 tint; attribute vec2 way; varying vec4 vTint; varying vec2 vWay; void main() { vTint = tint; vWay = way; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uTime, uFlow; varying vec4 vTint; varying vec2 vWay;
-    void main() {
-      vec2 d = abs(fract(vWay / 0.07 + 0.5) - 0.5) / fwidth(vWay / 0.07); float grid = 1.0 - min(min(d.x, d.y), 1.0);
-      float run = uFlow * pow(0.5 + 0.5 * cos((vWay.x * 2.2 - uTime * 0.5) * 6.2832), 10.0);
-      gl_FragColor = vec4(mix(vTint.rgb, vec3(1.0), run * 0.55), clamp(vTint.a * (0.72 + 0.28 * grid) + vTint.a * run * 0.5, 0.0, 1.0)); }` });
-function drawFaces(A, st, mode) {
-  wipe(networkGroup); const N = A.N, sign = mode === 'press' ? 1 : -1, top = Math.max(st[mode].v, 1e-6), s = [0]; for (let i = 1; i <= N; i++) s.push(s[i - 1] + Math.hypot(A.c[i][0] - A.c[i - 1][0], A.c[i][1] - A.c[i - 1][1]));
-  const high = st.S.indexOf(Math.min(...st.S)), mat = holo(mode === 'press');                              // where the arch is pushed least, the force parts to both feet
-  for (const [f, side] of [[st.out, 1], [st.inn, -1]]) {
-    const pos = [], tint = [], way = [], idx = [];
-    A.c.forEach(([x, z], k) => { const [r, g, b, a] = AN.stressColor(mode, sign * f[k], top, STRUCT.ft * 1000), off = side * (geo.thick / 2 + 0.004);
-      for (const y of [geo.yMin, geo.yMax]) { pos.push(...toV([x + off * A.Nn[k][0], y, z + off * A.Nn[k][1]]).toArray()); tint.push(r / 255, g / 255, b / 255, a); way.push(Math.abs(s[k] - s[high]), y - geo.yMin); } if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k); });
-    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 4)); q.setAttribute('way', new THREE.Float32BufferAttribute(way, 2)); q.setIndex(idx);
-    const m = new THREE.Mesh(q, mat); m.renderOrder = side > 0 ? 4 : 3; networkGroup.add(m);
-  }
-  const p = st[mode]; if (p.v <= 0) return;                                                              // the hardest place, marked with its number
-  const off = p.side * (geo.thick / 2 + 0.006), [x, z] = A.c[p.k], at = y => toV([x + off * A.Nn[p.k][0], y, z + off * A.Nn[p.k][1]]);
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([at(geo.yMin), at(geo.yMax)]), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })), tag = weightLabel(stress(p.v)); line.renderOrder = 6;
-  tag.position.copy(at(geo.yMin - 0.13)); networkGroup.add(line, tag);
-}
 
 let replayT = 0;
-renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); if (shown === 'why' && why?.tick()) drawWhy(); drawPeople(t); renderer.render(scene, camera); });
+renderer.setAnimationLoop(t => { replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); drawPeople(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
@@ -321,8 +278,7 @@ function show(what) {
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === what));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
   $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what !== 'accuracy'); frameView(camera, renderer);
-  if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); wipe(probeGroup); }
-  if (what === 'compare') openCompare(); if (what === 'why') openWhy(); showReplay(); refreshAll();
+  if (what === 'compare') openCompare(); showReplay(); refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
 
@@ -338,13 +294,14 @@ function mapNote(n) {
 function renderMap() {
   if (shown !== 'accuracy') return;
   hits = AN.drawMap($('mapCanvas'), geo, results, selected, settings, heatRGB); mapNote(selected);
-  const st = AN.mapStats(results, data);
-  $('mapStats').innerHTML = [['Tiles checked', st.checked], ['Average', st.meanDev], ['Worst', st.worst ? `${st.worst.maxMM} mm` : '–']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  const st = AN.mapStats(results, data), sure = AN.mapStats(exact(), data), quick = results.length - exact().length;
+  $('mapStats').innerHTML = [['Tiles checked', st.checked], ['Average', sure.meanDev], ['Worst', sure.worst ? `${sure.worst.maxMM} mm` : '–']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   const v = $('mapVerdict'), n = (c, one, many) => `<b>${c} ${c > 1 ? many : one}</b>`;
   if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch the lower and the upper corner on one side of a laid tile. It then appears here in colour.'; }
   else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `${n(st.FIX, 'tile needs fixing.', 'tiles need fixing.')} ${st.FIX > 4 ? 'The list below shows which.' : 'Click ' + results.filter(r => r.status === 'FIX').map(r => r.tile).join(', ') + ' to see what to do.'}`; }
   else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `${n(st.CHECK, 'tile is close to the limit.', 'tiles are close to the limit.')} The rest are fine.`; }
   else { v.className = 'verdict good'; v.innerHTML = '<b>All checked tiles are within tolerance.</b>'; }
+  if (quick) v.innerHTML += ` ${quick} ${quick > 1 ? 'tiles were' : 'tile was'} only checked with a finger, good to about 1 cm. Check ${quick > 1 ? 'them' : 'it'} with the controller to count ${quick > 1 ? 'them' : 'it'} in the average.`;
 }
 const mapCv = $('mapCanvas'), mapTile = e => { const r = mapCv.getBoundingClientRect(); return AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top); };
 mapCv.onclick = e => { const n = mapTile(e); if (n) select(n === selected ? null : n); };
@@ -368,63 +325,30 @@ function markCompare(x) { const n = Math.round(x); $('cmpAt').setAttribute('aria
 $('cmpAt').oninput = e => { cancelAnimationFrame(glide); vaults?.set(+e.target.value, Math.round(vaults.times)); markCompare(+e.target.value); }; $('cmpAt').onchange = () => colorTiles();
 document.querySelectorAll('[data-vault]').forEach(b => b.onclick = () => slideTo(+b.dataset.vault));
 $('cmpBig').onclick = () => { const on = $('cmpBig').getAttribute('aria-pressed') !== 'true'; $('cmpBig').setAttribute('aria-pressed', on); $('cmpBig').classList.toggle('primary', on); slideTo(+$('cmpAt').value, on ? 5 : 1); };
-$('cmpCsv').onclick = () => hand && download('vault_comparison.csv', compareCSV(compareStats(hand, results), data), 'text/csv');
+$('cmpCsv').onclick = () => hand && download('vault_comparison.csv', compareCSV(compareStats(hand, exact()), data), 'text/csv');
 function renderCompare() {
-  if (shown !== 'compare' || !hand) return; const st = compareStats(hand, results), mm = v => v == null ? '–' : v.toFixed(1) + ' mm', n = st.sameAR.n, a = st.sameHand.avg, b = st.sameAR.avg;
+  if (shown !== 'compare' || !hand) return; const st = compareStats(hand, exact()), mm = v => v == null ? '–' : v.toFixed(1) + ' mm', n = st.sameAR.n, a = st.sameHand.avg, b = st.sameAR.avg;
   dots = drawDots($('cmpDots'), st, settings, heatRGB, selected); dotNote(selected);
-  $('cmpStats').innerHTML = statHTML([['Hand-built, average', mm(st.hand.avg)], ['AR-built, average', mm(st.ar.avg)], ['AR tiles checked', `${results.length} / ${data.tiles.length}`]]);
+  $('cmpStats').innerHTML = statHTML([['Hand-built, average', mm(st.hand.avg)], ['AR-built, average', mm(st.ar.avg)], ['AR tiles checked', `${exact().length} / ${data.tiles.length}`]]);
   const v = $('cmpVerdict'), early = n < 20 ? ` That is only ${n} tile${n > 1 ? 's' : ''} so far, so it is an early result.` : '';
-  if (!n) { v.className = 'verdict'; v.innerHTML = `The hand-built vault is <b>${mm(st.hand.avg)}</b> away from the perfect one on average. ${results.length ? 'The AR tiles checked so far are where the photos could not see the hand-built vault, so they cannot be compared yet.' : 'The AR-built vault appears here when you check its first tiles in the headset.'}`; return; }
+  if (!n) { v.className = 'verdict'; v.innerHTML = `The hand-built vault is <b>${mm(st.hand.avg)}</b> away from the perfect one on average. ${exact().length ? 'The AR tiles checked so far are where the photos could not see the hand-built vault, so they cannot be compared yet.' : 'The AR-built vault appears here when you check its first tiles in the headset.'}`; return; }
   const better = b < a; v.className = 'verdict ' + (better ? 'good' : 'warn');
   v.innerHTML = `<b>${better ? 'The AR-built vault is closer to the design.' : 'The AR-built vault is not closer yet.'}</b> At the same ${n} place${n > 1 ? 's' : ''} it is ${mm(b)} off, the hand-built one ${mm(a)}${better && b >= 0.5 ? `: ${(a / b).toFixed(1)} times closer` : ''}.${early}`;
 }
 const dotAt = e => { const r = $('cmpDots').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return dots.map(d => [Math.hypot(d.x - x, d.y - y), d]).filter(d => d[0] < 14).sort((p, q) => p[0] - q[0])[0]?.[1].n; };
 function dotNote(name) {
   if (!name || !hand) { $('cmpNote').textContent = 'Each dot is one tile, placed by its worst corner. The green band is within tolerance. Point at a dot, or click a tile.'; return; }
-  const { H, A } = compareStats(hand, results), say = (M, none) => M.has(name) ? `${M.get(name).worst.toFixed(1)} mm` : none; $('cmpNote').innerHTML = `<b>${name}</b> worst corner: hand-built ${say(H, 'hidden in the photos')}, AR-built ${say(A, 'not checked yet')}`;
+  const { H, A } = compareStats(hand, exact()), say = (M, none) => M.has(name) ? `${M.get(name).worst.toFixed(1)} mm` : none; $('cmpNote').innerHTML = `<b>${name}</b> worst corner: hand-built ${say(H, 'hidden in the photos')}, AR-built ${say(A, 'not checked yet')}`;
 }
-// ---------- why: the part of each mistake shared with the tiles around it, and the part of its own (why.js) ----------
-let whyPart = 'all', whyOf = 'hand', whyFor = null, whyHits = [], whyMax = 30, whyRaw = new Map();
-function openWhy() {
-  studio.fly([0.75, 1.15, 3.15], [0, 0.55, -0.6]); if (why) return;
-  loadHand().then(() => { if (!hand || why) return; why = createWhy(THREE, data, heatColor, { calm }); scene.add(why.group); refreshAll(); });
-}
-const drawWhy = () => { whyHits = drawWaves($('whyWaves'), data, why.value, whyMax, settings, heatRGB, selected); };
-function renderWhy() {
-  if (shown !== 'why' || !why) return; const mm = v => v == null ? '–' : v.toFixed(1) + ' mm';
-  if (whyFor?.results !== results) whyFor = { results, hand: whyFor?.hand ?? explain(why.near, handValues(hand)), ar: explain(why.near, arValues(results)) };
-  const raw = whyRaw = whyOf === 'hand' ? handValues(hand) : arValues(results), st = whyFor[whyOf], v = $('whyVerdict'), pct = st.n ? Math.round(100 * st.own / st.all) : 0;
-  whyMax = Math.max(10, Math.ceil(Math.max(0, ...[...raw.values()].map(Math.abs), ...[...st.tiles.values()].map(r => Math.abs(r.own))) / 10) * 10);
-  why.show(whyPart === 'all' ? raw : new Map([...st.tiles].map(([n, r]) => [n, r[whyPart]])), settings, selected, st.tiles.get(selected)?.by); drawWhy(); whyNote(selected);
-  $('whyStats').innerHTML = statHTML([['Whole mistake', mm(st.all)], ['Left as its own', mm(st.own)], ['Tiles used', st.n]]);
-  const sum = `On average a tile is ${mm(st.all)} off. Take away what it shares with the tiles touching it and ${mm(st.own)} is left.`;
-  v.className = 'verdict'; v.innerHTML = st.kind === 'few' || !st.n ? `<b>${results.length ? 'Not enough AR tiles yet.' : 'No AR tiles checked yet.'}</b> Check tiles that touch each other. This needs ${MIN} tiles with at least two checked neighbours, you have ${st.n}.`
-    : st.kind === 'groups' ? `<b>The mistakes come in groups.</b> ${sum}` : st.kind === 'together' ? `<b>The whole vault is off together.</b> ${sum}` : st.kind === 'single' ? `<b>The mistakes belong to single tiles.</b> ${sum} The tiles around a tile do not explain its mistake.` : `<b>A mix of both.</b> ${sum}`;
-  $('whyLuck').textContent = st.kind === 'few' || !st.n ? '' : `Could it be luck? The same mistakes were dealt out to the tiles at random ${st.deals.toLocaleString('en')} times. The least that was ever left was ${mm(st.low)}, here it is ${mm(st.own)}.${st.kind === 'together' ? ' Dealing them out changes little, because all tiles are off by a similar amount.' : ''} ${st.same} of ${st.n} tiles lean the same way as the tiles around them.`;
-}
-function whyNote(name) {
-  const r = name && whyFor?.[whyOf].tiles.get(name), say = v => Math.abs(v) < 0.05 ? 'level with the design' : `${Math.abs(v).toFixed(1)} mm ${v > 0 ? 'above' : 'below'}`;
-  $('whyNote').innerHTML = !name ? 'Each line is one strip of tiles, read from one foot of the vault to the other. When the lines move together, the mistakes are shared. Point at a dot, or click a tile.'
-    : r ? `<b>${name}</b> is ${say(r.all)}. The ${r.by.length} tiles touching it are ${say(r.shared)} on average, so ${Math.abs(r.own).toFixed(1)} mm is its own.` : whyRaw.has(name) ? `<b>${name}</b> is ${say(whyRaw.get(name))}. Too few tiles around it are measured to say what is shared.` : `<b>${name}</b> ${whyOf === 'hand' ? 'could not be seen well enough in the photos.' : 'is not checked yet.'}`;
-}
-for (const [box, key, set] of [['whyParts', 'part', v => { whyPart = v; }], ['whyVault', 'of', v => { whyOf = v; }]]) $(box).onclick = e => { const v = e.target.closest('button')?.dataset[key]; if (!v) return; set(v); for (const b of $(box).children) { const on = b.dataset[key] === v; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); } renderWhy(); colorTiles(); };
-const waveAt = e => { const r = $('whyWaves').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return whyHits.map(d => [Math.hypot(d.x - x, d.y - y), d.n]).filter(d => d[0] < 14).sort((p, q) => p[0] - q[0])[0]?.[1]; };
-$('whyWaves').onmousemove = e => whyNote(waveAt(e) || selected); $('whyWaves').onmouseleave = () => whyNote(selected); $('whyWaves').onclick = e => { const n = waveAt(e); if (n) select(n === selected ? null : n); };
-
 $('cmpDots').onmousemove = e => dotNote(dotAt(e) || selected); $('cmpDots').onmouseleave = () => dotNote(selected); $('cmpDots').onclick = e => { const n = dotAt(e); if (n) select(n === selected ? null : n); };
 
-// material: drives density, thickness, strength, joints and the deviation tolerances
-const tileLayer = +(geo.thick * 1000).toFixed(1);
-const presetOf = key => { const m = AN.MATERIALS[key] || AN.MATERIALS.tile; return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() }; };
-const STRUCT = { ...presetOf('tile'), layers: 1, loadRow: 3, loadKg: 5, ...JSON.parse(localStorage.getItem('vaultAR.desk.struct') || '{}') };
-if (STRUCT.thick == null || STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1);
+// material: drives the look of the tiles and the deviation tolerances
+const presetOf = key => ({ material: key, tol: (AN.MATERIALS[key] || AN.MATERIALS.tile).tol.slice() });
+const STRUCT = { ...presetOf('tile'), ...JSON.parse(localStorage.getItem('vaultAR.desk.struct') || '{}') };
 $('material').innerHTML = Object.entries(AN.MATERIALS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
-$('joint').innerHTML = Object.entries(AN.JOINTS).map(([k, j]) => `<option value="${k}">${j.label}</option>`).join('');
 const fillStruct = () => {
   const m = AN.MATERIALS[STRUCT.material];
   $('material').value = STRUCT.material; $('matNote').textContent = m.note; $('matTag').textContent = m.label.split(' (')[0].replace('…', '');
-  $('layers').value = String(STRUCT.layers); $('layerMM').value = STRUCT.layerMM; $('thick').value = STRUCT.thick; $('density').value = STRUCT.density;
-  $('fc').value = STRUCT.fc; $('ft').value = STRUCT.ft; $('joint').value = STRUCT.joint;
   [$('mOk').value, $('mWarn').value, $('mOkDeg').value, $('mWarnDeg').value] = STRUCT.tol;
 };
 // the tolerances belong to the material: copy them into the check settings and send them to the headset
@@ -437,10 +361,10 @@ function applyTolerances(announce) {
   refreshAll();
 }
 const saveStruct = (push = true) => {
-  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); stopFilm(); studio.material(STRUCT.material); fillStruct(); colorTiles(); if (shown === 'strength') { renderLoads(); structure(); }
+  localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); studio.material(STRUCT.material); fillStruct(); colorTiles();
   if (push) send({ type: 'struct', struct: STRUCT });             // keep the headset's menu in step
 };
-// the material / layers / test load were changed from the menu in the headset
+// the material was changed from the menu in the headset
 function receiveStruct(s) {
   if (!s || !AN.MATERIALS[s.material]) return;
   const matChanged = s.material !== STRUCT.material, tolChanged = String(s.tol) !== String(STRUCT.tol);
@@ -450,184 +374,13 @@ function receiveStruct(s) {
   if (matChanged) toast(`Headset changed the material to <b>${AN.MATERIALS[s.material].label}</b>.`);
 }
 const num = (id, min) => { const v = parseFloat($(id).value); return isFinite(v) && v >= min ? v : null; };
-$('material').onchange = () => { Object.assign(STRUCT, presetOf($('material').value)); if (!STRUCT.layers) STRUCT.layers = 1; STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); applyTolerances(true); };
-$('layers').onchange = () => { STRUCT.layers = +$('layers').value; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * STRUCT.layerMM).toFixed(1); saveStruct(); };
-$('layerMM').onchange = () => { const v = num('layerMM', 0.5); if (v) { STRUCT.layerMM = v; if (STRUCT.layers) STRUCT.thick = +(STRUCT.layers * v).toFixed(1); } saveStruct(); };
-$('thick').onchange = () => { const v = num('thick', 1); if (v) { STRUCT.thick = v; STRUCT.layers = 0; } saveStruct(); };
-$('density').onchange = () => { const v = num('density', 5); if (v) STRUCT.density = v; saveStruct(); };
-$('fc').onchange = () => { const v = num('fc', 0.01); if (v) STRUCT.fc = v; saveStruct(); };
-$('ft').onchange = () => { const v = num('ft', 0); if (v != null) STRUCT.ft = v; saveStruct(); };
-$('joint').onchange = () => { STRUCT.joint = $('joint').value; STRUCT.ft = AN.JOINTS[STRUCT.joint].ft; saveStruct(); };
+$('material').onchange = () => { Object.assign(STRUCT, presetOf($('material').value)); saveStruct(); applyTolerances(true); };
 ['mOk', 'mWarn', 'mOkDeg', 'mWarnDeg'].forEach((id, i) => { $(id).onchange = () => { const v = num(id, 0.1); if (v) STRUCT.tol[i] = v; saveStruct(); applyTolerances(true); }; });
 fillStruct();
-const kg = N => N * geo.width / 9.81;                            // N per m strip -> kg over the full width
-const force = N => N >= 1000 ? (N / 1000).toFixed(2) + ' kN' : N >= 10 ? N.toFixed(0) + ' N' : N.toFixed(1) + ' N';   // total over the width
-const stress = kPa => kPa >= 1000 ? (kPa / 1000).toFixed(2) + ' MPa' : kPa >= 1 ? kPa.toFixed(0) + ' kPa' : (kPa * 1000).toFixed(0) + ' Pa';
-const kgText = v => v >= 100 ? v.toFixed(0) + ' kg' : v.toFixed(1) + ' kg';
 const statHTML = cells => cells.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
 
-// ---------- strength: loads on the vault ----------
-const allLoads = () => [{ row: STRUCT.loadRow, kg: STRUCT.loadKg }, ...(STRUCT.more || [])], MAX_LOADS = 4;
-let touched = 0, base = null, ST = null, film = null;
-function setLoads(list, done = true) {
-  ({ row: STRUCT.loadRow, kg: STRUCT.loadKg } = list[0]); STRUCT.more = list.slice(1); touched = Math.min(touched, list.length - 1); stopFilm();
-  if (done) { localStorage.setItem('vaultAR.desk.struct', JSON.stringify(STRUCT)); send({ type: 'struct', struct: STRUCT }); renderLoads(); }
-  structure();
-}
-const changeLoad = (i, part, done) => { touched = i; setLoads(allLoads().map((l, n) => n === i ? { ...l, ...part } : l), done); };
-// what the vault can carry depends only on the material, so it is worked out once
-function strengthBase() {
-  const key = [STRUCT.thick, STRUCT.density, STRUCT.fc, STRUCT.ft].join(); if (base?.key === key) return base;
-  const A = AN.archSetup(geo, { thickMM: STRUCT.thick, density: STRUCT.density, fc: STRUCT.fc, ft: STRUCT.ft });
-  const caps = Array.from({ length: data.rows }, (_, i) => { const k = AN.jointOfRow(A, data, i + 1), foot = k <= 2 || k >= A.N - 2; const most = foot ? Infinity : kg(AN.capacityAt(A, k)); return { row: i + 1, foot, k, kg: most, crack: foot || !STRUCT.ft ? most : Math.min(most, kg(AN.firstCrack(A, { k, W: 1 }))) }; });
-  return base = { key, A, self: AN.analyse(A), caps, weakest: caps.reduce((a, c) => c.kg < a.kg ? c : a) };
-}
-function renderLoads() {
-  const { caps, weakest } = strengthBase();
-  $('loads').innerHTML = allLoads().map((l, i, all) => {
-    const cap = caps[l.row - 1], top = Math.max(l.kg, (cap.foot ? weakest.kg * 3 : cap.kg * 1.5), 1), step = top > 200 ? 5 : top > 40 ? 0.5 : 0.1, max = Math.ceil(top / step / 10) * step * 10;
-    return `<div class="load" data-i="${i}"><select aria-label="Row of load ${i + 1}">${caps.map(c => `<option value="${c.row}"${c.row === l.row ? ' selected' : ''}>Row ${c.row}</option>`).join('')}</select>` +
-      `<input type="range" min="0" max="${max}" step="${step}" value="${l.kg}" aria-label="Weight of load ${i + 1}"><label><input type="number" min="0" step="0.1" value="${l.kg}" aria-label="Weight of load ${i + 1} in kg">kg</label>` +
-      (all.length > 1 ? `<button class="x" title="Remove this load" aria-label="Remove load ${i + 1}">${icon('x')}</button>` : '') + '</div>';
-  }).join('');
-  $('addLoad').hidden = allLoads().length >= MAX_LOADS;
-}
-const loadIndex = e => +e.target.closest('.load').dataset.i;
-$('loads').oninput = e => { if (e.target.type !== 'range') return; e.target.parentElement.querySelector('[type=number]').value = e.target.value; changeLoad(loadIndex(e), { kg: +e.target.value }, false); };
-$('loads').onchange = e => { const v = parseFloat(e.target.value); changeLoad(loadIndex(e), e.target.tagName === 'SELECT' ? { row: v } : { kg: isFinite(v) && v >= 0 ? Math.min(v, 1e5) : 0 }); };
-$('loads').onclick = e => { if (e.target.closest('.x')) { const i = loadIndex(e); setLoads(allLoads().filter((_, n) => n !== i)); } };
-$('addLoad').onclick = () => { const used = allLoads().map(l => l.row), row = [7, 4, 10, 8, 6].find(r => !used.includes(r)) ?? 7; touched = used.length; setLoads([...allLoads(), { row, kg: Math.max(0.1, +(strengthBase().caps[row - 1].kg / 4).toFixed(1)) }]); };
-
-// the loads in 3D: an iron bar across the row with its weight written above it; thrust lines and hinges belong to the same drawing
-const loadGroup = new THREE.Group(), hingeGroup = new THREE.Group(); scene.add(loadGroup, hingeGroup);
-const iron = new THREE.MeshStandardMaterial({ color: 0x38322e, roughness: 0.45, metalness: 0.3 }), midY = geo.yMin + geo.width / 2;
-function weightLabel(text) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 80; const g = c.getContext('2d'); g.font = '500 50px Geist, Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 10; g.lineJoin = 'round'; g.strokeStyle = 'rgba(35,31,28,.85)'; g.strokeText(text, 128, 42); g.fillStyle = '#fff'; g.fillText(text, 128, 42);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.set(0.29, 0.09, 1); s.renderOrder = 6; return s;
-}
-const wipe = g => { g.traverse(o => { if (o !== g) { o.geometry?.dispose(); o.material?.map?.dispose(); if (o.material !== iron) o.material?.dispose(); } }); g.clear(); };
-function drawLoads(A, loads, hinges, color) {
-  wipe(loadGroup); wipe(hingeGroup);
-  for (const l of loads) if (l.kg > 0) {
-    const [x, z] = A.c[l.k], [tx, tz] = A.T[l.k], s = Math.min(0.15, 0.035 + 0.02 * Math.sqrt(l.kg)), lift = Math.min(0.1, Math.abs(tz / tx) * s / 2), top = geo.thick / 2 / Math.max(0.3, tx) + lift;
-    const c = toV([x, midY, z + top + s / 2]), bar = new THREE.Mesh(new THREE.BoxGeometry(s, s, geo.width).translate(c.x, c.y, c.z), iron), tag = weightLabel(`${+l.kg.toFixed(1)} kg`);
-    bar.castShadow = true; bar.userData = { c, k: l.k, s }; tag.position.copy(toV([x, midY, z + top + s + 0.07])); loadGroup.add(bar, tag);
-  }
-  for (const q of hinges) {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, geo.width, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true }));
-    rod.position.copy(toV([A.c[q.k][0] + q.side * A.h * A.Nn[q.k][0], midY, A.c[q.k][1] + q.side * A.h * A.Nn[q.k][1]])); rod.renderOrder = 6; hingeGroup.add(rod);
-  }
-}
-function structure() {
-  const { A, self, caps, weakest } = strengthBase(), loads = AN.loadsOf(A, data, STRUCT), on = loads.filter(l => !l.foot && l.kg > 0);
-  const lim = on.length && self.safe ? AN.limit(A, on) : null, f = lim ? lim.factor : Infinity, now = AN.analyse(A, on), fails = !self.safe || f < 1;
-  const hinges = fails && lim ? lim.hinges : [], L = fails && lim ? lim.line : now.best || now.crit;
-  const st = AN.stresses(A, on), glued = STRUCT.ft > 0, crack = on.length ? AN.firstCrack(A, on) : Infinity, cracked = st.pull.v > STRUCT.ft * 1000 + 1e-6, risky = !fails && glued && cracked && !now.geomSafe, total = on.reduce((a, l) => a + l.kg, 0);
-  const level = fails ? 'bad' : !risky && (lim ? f : self.gsf) >= 2 ? 'good' : 'warn', color = AN.rgb(AN.RESULT[level]);
-  ST = { A, on, lim, st, L, hinges, fails, loads: loads.filter(l => l.kg > 0), cracked, color };
-  const matName = AN.MATERIALS[STRUCT.material].label.split(' (')[0], one = on.length === 1 ? on[0] : null, cap = one && caps[one.row - 1].kg;
-  const limitText = one ? `Row ${one.row} can carry <b>${kgText(cap)}</b>` : `These loads together can be <b>${f >= 10 ? f.toFixed(0) : f.toFixed(1)} times</b> as heavy before it fails`;
-  const v = $('strVerdict'); v.className = 'verdict ' + level;
-  v.innerHTML = !self.safe ? (self.crushLimited ? `<b>The ${matName.toLowerCase()} would crush.</b> The force is more than ${STRUCT.fc} MPa can take at ${STRUCT.thick} mm. Choose a thicker or stronger material under Material.`
-      : `<b>It cannot stand.</b> At ${STRUCT.thick} mm with these joints it falls under its own weight. Add layers or choose stronger joints under Material.`)
-    : !on.length ? `<b>It stands under its own weight.</b> ${loads.some(l => l.foot && l.kg > 0) ? 'This load sits on the foot, so it goes straight into the floor. Move it to a higher row to test the vault.' : 'Give a load some weight to test it.'}`
-    : fails ? `<b>It fails.</b> ${one ? `${limitText}, so ${kgText(one.kg)} is too much.` : `These loads together are <b>${(1 / f).toFixed(1)} times</b> too heavy.`} ${lim.hinges.length ? mode === 'thrust' ? 'The dots show where it opens like a hinge.' : 'Thrust shows where it opens like a hinge.' : 'The material would crush there.'}`
-    : risky ? `<b>Stands, but joints crack.</b> ${crack > 0 ? `The first one cracks at <b>${kgText(total * crack)}</b>, so stay below that.` : 'They crack even without a load.'} Cracked mortar may not hold until ${kgText(total * f)}.`
-    : level === 'warn' ? `<b>Safe, but with little margin.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.` : `<b>Safe.</b> ${limitText}${one ? `, so ${kgText(cap - one.kg)} is left` : ''}.`;
-  if (self.safe && !self.geomSafe) v.innerHTML += ' It stands only because the joints hold: with dry joints it would fall.';
-  $('failBtn').hidden = !lim?.hinges.length;
-  const read = (id, big, small, tone = '') => { $(id).innerHTML = `${big}<small>${small}</small>`; $(id).className = tone; };
-  read('rCarry', !self.safe ? 'Nothing' : on.length ? kgText(total * f) : kgText(weakest.kg), !self.safe ? 'falls by itself' : on.length ? 'then it collapses' : `on row ${weakest.row}, the weakest`, fails ? 'bad' : '');
-  const lowest = caps.reduce((a, c) => c.crack < a.crack ? c : a);
-  read('rCrack', !glued ? 'No glue' : crack === 0 ? 'Already' : on.length ? kgText(total * crack) : kgText(lowest.crack), !glued ? 'joints just open' : on.length ? 'then a joint opens' : `on row ${lowest.row}, the weakest`, glued && cracked ? 'warn' : '');
-  read('rPress', stress(st.press.v), `${share(st.press.v / (STRUCT.fc * 1000))} of the strength`, st.press.v > STRUCT.fc * 1000 ? 'bad' : '');
-  read('rPull', st.pull.v > 0 ? stress(st.pull.v) : 'None', st.pull.v <= 0 ? 'pressed everywhere' : glued ? `${share(st.pull.v / (STRUCT.ft * 1000))} of the joints` : 'dry joints open here', st.pull.v > 0 && cracked ? 'warn' : '');
-  drawGraphs(); AN.drawCapacity($('capCanvas'), caps, loads, color); $('capNote').textContent = 'The most each row can carry on its own, in kg.' + (glued ? ' The brighter part ends where the first joint cracks.' : '') + ' The white line is the load on it now. Click a bar to move the load.';
-  if ($('strMore').open) {
-    const P = now.best || now.crit, weight = N => kg(N) < 10 ? kg(N).toFixed(2) + ' kg' : kg(N).toFixed(0) + ' kg'; AN.drawForce($('forceCanvas'), A, now);
-    $('strStats').innerHTML = statHTML([['Material', matName], ['Thickness', STRUCT.thick + ' mm'], ['Vault weight', weight(A.Wself)],
-      ['Weakest row', weakest.kg ? `${weakest.row}: ${kgText(weakest.kg)}` : '–'], ['Shape safety, dry', self.gsf.toFixed(1)], ['Thinnest that stands', self.tMinMM.toFixed(1) + ' mm'],
-      ['Push on each foot', P ? force(P.H * geo.width) : '–'], ['Lowest push', now.minH ? force(now.minH.H * geo.width) : '–'], ['Highest push', now.maxH ? force(now.maxH.H * geo.width) : '–'],
-      ['Highest press', force(Math.max(...st.S) * geo.width)], ['Lowest press', force(Math.min(...st.S) * geo.width)], ['Joints', AN.JOINTS[STRUCT.joint].label.split(' – ')[0].split(' (')[0]]]);
-  }
-  if (!film) { const c = new THREE.Color(`rgb(${AN.RESULT[level]})`); mode === 'thrust' ? drawNetwork(L, c) : drawFaces(A, st, mode); drawLoads(A, loads, mode === 'thrust' ? hinges : [], c); }
-  if (!film && shown === 'strength') $('legend3d').innerHTML = forceKey();
-}
-const share = f => (f * 100).toFixed(f < 0.1 ? 1 : 0) + ' %';
-// ---------- thrust | compression | tension: one drawing and one graph, pointing at them reads the value there ----------
-let mode = 'thrust', probe = null, grow = 1; const probeGroup = new THREE.Group(); scene.add(probeGroup);
-const HELP = { thrust: 'The arch straightened out. The line must stay between the two edges. When it touches them in four places, the vault folds.',
-  press: 'How hard the material is pressed together. The outer face is above the middle line, the inner face below it.',
-  pull: 'Where the arch is pulled apart. The outer face is above the middle line, the inner face below it. Past the dashed line, a joint cracks.' };
-function forceKey() {
-  if (mode === 'thrust' || !ST) return 'The lines show how the weight travels to the floor. Click the vault to move the load';
-  const v = ST.st[mode].v; if (v <= 0) return 'No tension: every joint is pressed together';
-  return `<i class="ramp ${mode}"></i>0 to ${stress(mode === 'pull' && STRUCT.ft ? Math.min(v, STRUCT.ft * 1000) : v)}` + (mode === 'pull' && ST.cracked ? `<i style="background:${AN.rgb(AN.RESULT.bad)}"></i>${STRUCT.ft ? 'A joint cracks here' : 'A dry joint opens here'}` : '');
-}
-function drawGraphs() {
-  if (!ST) return; const { A, L, hinges, loads, color, st, fails, cracked } = ST, stressed = mode !== 'thrust';
-  ST.spots = AN.drawSection($('secCanvas'), A, L, { loads, hinges: stressed ? [] : hinges, color, stress: stressed ? st : null, mode, probe });
-  if (stressed) AN.drawStress($('useCanvas'), st, mode, STRUCT.ft * 1000, { probe, grow }); else if (L) AN.drawUse($('useCanvas'), L, hinges, color, { probe, grow });
-  $('useNote').textContent = mode === 'thrust' && fails ? 'Drawn at the moment it fails. ' + HELP.thrust : mode === 'pull' && !STRUCT.ft ? 'Where the arch is pulled apart. Dry joints hold no tension, so they open wherever this is above zero.' : HELP[mode] + (!stressed || !cracked ? '' : mode === 'press' ? ' Joints are open here, so the real pressure near them is higher.' : ' After the first crack the numbers are only a guide.');
-  if (probe == null) { $('probeNote').innerHTML = 'Point at the drawing or the graph to read any place.'; return; }
-  const row = ST.rowOf ??= A.c.map((_, k) => strengthBase().caps.reduce((a, c) => Math.abs(c.k - k) < Math.abs(a.k - k) ? c : a).row), face = v => v >= 0 ? `${stress(v)} pressed` : `${stress(-v)} <b>pulled</b>`;
-  $('probeNote').innerHTML = `<b>Row ${row[probe]}</b> · outer face ${face(st.out[probe])} · inner face ${face(st.inn[probe])} · force ${force(st.S[probe] * geo.width)}`;
-}
-function setProbe(k) {
-  if (k === probe || film) return; probe = k; wipe(probeGroup); drawGraphs(); if (k == null) return;
-  const { A } = ST, ring = [[1, geo.yMin], [1, geo.yMax], [-1, geo.yMax], [-1, geo.yMin], [1, geo.yMin]].map(([s, y]) => toV([A.c[k][0] + s * (geo.thick / 2 + 0.012) * A.Nn[k][0], y, A.c[k][1] + s * (geo.thick / 2 + 0.012) * A.Nn[k][1]]));
-  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })); l.renderOrder = 7; probeGroup.add(l);
-}
-$('useCanvas').onpointermove = e => ST && setProbe(AN.graphJoint($('useCanvas'), e.clientX, ST.A.N));
-$('secCanvas').onpointermove = e => { if (!ST?.spots) return; const b = $('secCanvas').getBoundingClientRect(), d = ST.spots.map(p => Math.hypot(p[0] - e.clientX + b.left, p[1] - e.clientY + b.top)), m = Math.min(...d); setProbe(m < 40 ? d.indexOf(m) : null); };
-$('useCanvas').onpointerleave = $('secCanvas').onpointerleave = () => setProbe(null);
-let growing = 0;
-function setMode(m, redraw = true) {
-  mode = m; document.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('sel', b.dataset.mode === m); b.setAttribute('aria-pressed', b.dataset.mode === m); }); if (!redraw) return;
-  stopFilm(); const mine = ++growing, t0 = performance.now(); grow = calm ? 1 : 0; structure();
-  if (!calm) requestAnimationFrame(function step() { if (mine !== growing) return; const f = Math.min(1, (performance.now() - t0) / 600); grow = 1 - (1 - f) ** 3; drawGraphs(); if (f < 1) requestAnimationFrame(step); });      // the curve grows out of the middle line
-}
-document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-$('strMore').ontoggle = () => { if (shown === 'strength') structure(); };
-$('capCanvas').onclick = e => { const r = $('capCanvas').getBoundingClientRect(), row = Math.floor((e.clientX - r.left - 8) / ((r.width - 16) / data.rows)) + 1; if (row >= 1 && row <= data.rows) changeLoad(touched, { row }); };
-
-// ---------- the failure film: calculated first (collapse.js), then played ----------
-let engine = null, run = 0;
-const physics = () => engine ??= import('https://unpkg.com/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs').then(async m => { const R = m.World ? m : m.default; await R.init(); return R; }).catch(e => { engine = null; throw e; });
-function filmBar(f) {
-  $('filmTime').max = f.end; $('filmTime').value = f.t; $('filmTime').setAttribute('aria-valuetext', f.t.toFixed(2) + ' seconds'); $('filmNote').textContent = `${f.t.toFixed(2)} s · ${f.phase}`;
-  const word = f.playing ? 'Pause' : 'Play'; if ($('filmPlay').textContent !== word) $('filmPlay').textContent = word;
-  document.querySelectorAll('[data-speed]').forEach(b => { const now = +b.dataset.speed === f.speed; if (b.getAttribute('aria-pressed') !== String(now)) { b.classList.toggle('primary', now); b.setAttribute('aria-pressed', now); } });
-}
-async function playFilm() {
-  const { A, on, lim } = ST; if (!lim?.hinges.length) return; const mine = ++run, btn = $('failBtn'); btn.disabled = true; btn.textContent = 'Calculating…';
-  const over = ASSUMED.over, heavy = on.map(l => ({ ...l, kg: l.kg * lim.factor })), pls = on.map(l => ({ ...l, kg: l.kg * lim.factor * over, W: l.W * lim.factor * over })), mech = AN.mechanism(A, lim.hinges, pls);
-  growing++; grow = 1; setProbe(null); setMode('thrust', false);
-  wipe(networkGroup); drawLoads(A, heavy, lim.hinges, new THREE.Color(`rgb(${AN.RESULT.bad})`));
-  loadGroup.remove(...loadGroup.children.filter(o => o.isSprite)); const red = AN.rgb(AN.RESULT.bad);
-  AN.drawSection($('secCanvas'), A, lim.line, { loads: heavy, hinges: lim.hinges, color: red }); AN.drawUse($('useCanvas'), lim.line, lim.hinges, red); $('useNote').textContent = 'Drawn at the moment it fails. ' + HELP.thrust;
-  const along = ({ x, y }) => { let best = [Infinity, 0]; for (let i = 0; i < A.N; i++) { const a = A.c[i], b = A.c[i + 1], ux = b[0] - a[0], uz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (y - a[1]) * uz) / (ux * ux + uz * uz))), d = Math.hypot(a[0] + t * ux - x, a[1] + t * uz - y); if (d < best[0]) best = [d, i + t]; } return best[1]; };
-  const tm = [...tileMeshes.values()], tiles = tm.map(m => { const { c, tile } = m.userData; return { pts: tile.c.map(p => toV(p).toArray()), c: c.toArray(), k: along(c), col: tile.col, len: tile.len_mm / 1000 }; });
-  const bm = loadGroup.children.slice(), bars = bm.map((m, i) => ({ c: m.userData.c.toArray(), s: m.userData.s, width: geo.width, k: m.userData.k, kg: pls[i].kg }));
-  try {
-    const R = await physics(); if (mine !== run) return;
-    const sim = await simulate(R, { A, hinges: lim.hinges, pls, mech, tiles, bars }, () => new Promise(r => setTimeout(() => r(mine === run), 0))); if (mine !== run) return;
-    film = makePlayer(sim, [...tm, ...bm], hingeGroup.children, calm, filmBar); studio.collapse(film); colorTiles(); $('film').hidden = false; filmBar(film);
-    studio.fly([1.15, 1.0, 3.1], [0, 0.5, -0.6], 1400); btn.disabled = false; btn.textContent = 'Build it again'; $('strVerdict').className = 'verdict bad';
-    $('strVerdict').innerHTML = `<b>${on.length === 1 ? `Row ${on[0].row} fails at ${kgText(heavy[0].kg)}.` : `It fails when the loads reach ${kgText(heavy.reduce((a, l) => a + l.kg, 0))} in total.`}</b> It folds at 4 hinges for ${sim.letGo.toFixed(1)} s, then comes apart. Everything lies still after ${sim.end.toFixed(1)} s.`;
-  } catch (e) { if (mine !== run) return; console.error(e); btn.disabled = false; stopFilm(); structure(); toast('The collapse could not be calculated. It needs the internet the first time.'); }
-}
-function stopFilm() {
-  run++; $('failBtn').disabled = false; $('failBtn').textContent = 'Show how it fails'; $('film').hidden = true;
-  if (!film) return; film = null; studio.collapse(null); wipe(loadGroup); wipe(hingeGroup); colorTiles();
-}
-$('failBtn').onclick = () => { if (film) { stopFilm(); structure(); } else playFilm(); };
-$('filmPlay').onclick = () => film?.playing ? film.pause() : film?.play();
-$('filmTime').oninput = e => film?.seek(+e.target.value);
-document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => film?.play(+b.dataset.speed));
 let panelW = 0;                                                   // only a new width needs a new drawing
-new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else if (shown === 'compare') renderCompare(); else if (shown === 'why') renderWhy(); else structure(); }).observe(document.querySelector('.panel.right'));
+new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else renderCompare(); }).observe(document.querySelector('.panel.right'));
 
 let recs = [], open = null, asked = 0;
 const rail = initRail('vaultAR.desk.section', 'link', () => { frameView(camera, renderer); showReplay(); });
@@ -776,7 +529,7 @@ function renderState() {
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
 }
-function refreshAll() { renderTable(); renderDetail(); if (vaults && shown === 'compare') vaults.results(results, settings); colorTiles(); renderMap(); renderCompare(); renderWhy(); }
+function refreshAll() { renderTable(); renderDetail(); if (vaults && shown === 'compare') vaults.results(exact(), settings); colorTiles(); renderMap(); renderCompare(); }
 
 document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => send({ type: 'act', id: b.dataset.act }));
 document.querySelectorAll('[data-act2]').forEach(b => b.onclick = () => send({ type: b.dataset.act2 }));
@@ -830,4 +583,4 @@ function toast(html) { const t = $('toast'); t.innerHTML = html; t.style.display
 
 fillSettings(); applyTolerances(false); studio.material(STRUCT.material, false); renderState(); show(shown);
 studio.intro(...VIEWS.home);      // start page, then the vault is scanned in the dark and the light comes up
-window.__desk = { people, get replay() { return replay; }, get rec() { return open; }, bodyRec, cam, studio, renderer, scene, camera, data, geo, AN, show, structure, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };
+window.__desk = { people, get replay() { return replay; }, get rec() { return open; }, bodyRec, cam, studio, renderer, scene, camera, data, geo, AN, show, select, get results() { return results; }, get hs() { return hs; }, get link() { return link; }, code, VERSION };

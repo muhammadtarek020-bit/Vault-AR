@@ -21,7 +21,7 @@ export const setLiveAccent = v => { if (LIVE_ACCENTS[v]) localStorage.setItem(AC
 
 const SLOW = new Set(['get_weather', 'media', 'spotify', 'open_website']);      // she may keep talking while these run
 const EXTRA = [
-  { name: 'get_app_state', description: 'The live state of the AR app: time, battery, alignment, current row, latest tile checks, next tile, tolerances, music, and how much load each row of the vault can carry. Call it before answering anything about these.', input_schema: { type: 'object', properties: {} } },
+  { name: 'get_app_state', description: 'The live state of the AR app: time, battery, alignment, current row, latest tile checks, next tile, tolerances and music. Call it before answering anything about these.', input_schema: { type: 'object', properties: {} } },
   { name: 'go_quiet', description: 'Stop listening until the user says "Oculus" again. Call it at once, without speaking, when the user asks for quiet, says to hold on because they are talking to somebody, or says goodbye.', input_schema: { type: 'object', properties: {} } },
   { name: 'set_voice', description: 'Change your own voice or accent when the user asks for it. Give only what should change. Voices: ' + Object.values(LIVE_VOICES).join('; ') + '.', input_schema: { type: 'object', properties: { voice: { type: 'string', enum: Object.keys(LIVE_VOICES) }, accent: { type: 'string', enum: Object.keys(LIVE_ACCENTS), description: Object.entries(LIVE_ACCENTS).map(([k, v]) => k + ' ' + v).join(', ') } } } },
 ];
