@@ -12,7 +12,7 @@ import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadDat
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=3';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=4';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=19';
 import { createMedia } from './media.js?v=12';
@@ -458,7 +458,7 @@ function runTool(name, input) {
   }
   if (name === 'go_quiet') return 'Quiet now.';
   if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent]) return 'No such voice or accent.'; setTimeout(() => changeLive(null, input.voice, input.accent)); return 'Changing now.'; }
-  if (name === 'get_app_state') return stateText();
+  if (name === 'get_app_state') return stateText() + '\n' + strengthText();
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
     const id = input.tile.toUpperCase().replace(/\s+/g, '').replace(/^C(\d)-/, 'C0$1-').replace(/-R(\d)$/, '-R0$1');
@@ -495,6 +495,12 @@ function runTool(name, input) {
     case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
   }
   return `Done. Row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
+}
+function strengthText() {                          // what each row can carry, same calculation as the laptop's Strength tab
+  if (!AR) runAnalysis();
+  const { A, caps, self } = AR, kg = N => N * geoA.width / 9.81, one = v => v.toFixed(1);
+  return `material: ${AN.MATERIALS[ST.material].label}, ${ST.thick} mm thick; stands under its own weight: ${self.safe}\nlargest load on one row in kg (first joint cracks / collapse; the first crack is the safe limit): ` +
+    caps.filter(c => !c.foot).map(c => { const k = AN.jointOfRow(A, data, c.row), crack = ST.ft ? Math.min(c.kg, kg(AN.firstCrack(A, { k, W: 1 }))) : null; return `row ${c.row}: ${crack == null ? 'dry joints' : one(crack)} / ${one(c.kg)}`; }).join('; ');
 }
 const chatLog = [];
 function showChat() {
@@ -948,15 +954,15 @@ document.getElementById('all').onclick = () => act('all');
 document.getElementById('scaleBtn').onclick = () => act('scale');
 
 // ---------- in-headset menu ----------
-// Tabs: Build · Place · Move · Material – the same controls as the laptop app. Controllers: on the left one, pointed at with the right one.
+// Tabs: Build · Place · Move · Material · Analysis – the same controls as the laptop app. Controllers: on the left one, pointed at with the right one.
 // Bare hands: beside the left palm, pressed with the right index finger.
 const MW = 512, MH = 940, SH = 238, TH = 60;
-const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['material', 'Material']];
+const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['material', 'Material'], ['analysis', 'Analysis']];
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
 const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', spotify: 'music',
-  auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', tolDown: 'minus', tolUp: 'plus',
+  auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus', jointPrev: 'left', jointNext: 'right', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus', tolDown: 'minus', tolUp: 'plus',
   move: 'move', toAB: 'left', toCD: 'right', toBD: 'up', toAC: 'down', turnL: 'ccw', turnR: 'cw' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
 const info = (h, lines) => ({ info: true, h, lines });            // lines: [[text, colour?, bold?], …]
@@ -990,11 +996,24 @@ const PAGES = {
     [btn('turnL', `Turn left ${stepMM() / 10}°`), btn('turnR', `Turn right ${stepMM() / 10}°`)],
     [btn('step', `Step: ${stepMM()} mm`), btn('lock', S.locked ? 'Unlock' : 'Lock placement')],
   ],
-  material: () => [
-    info(186, [[AN.MATERIALS[ST.material].label, '#ffffff', true], ...wrapText(AN.MATERIALS[ST.material].note, 4, '#d6cfc8'),
-      [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffc15e']]),
-    [btn('matPrev', 'Previous'), btn('matNext', 'Next material')],
-    [btn('tolDown', 'Tighter'), btn('tolUp', 'Looser')],
+  material: () => {
+    const m = AN.MATERIALS[ST.material], j = AN.JOINTS[ST.joint];
+    return [
+      info(236, [[m.label, '#ffffff', true], ...wrapText(m.note, 2, '#d6cfc8'),
+        [`${ST.layers ? `${ST.layers} × ${ST.layerMM} mm = ` : ''}${ST.thick} mm · ${ST.density} kg/m³ · ${ST.fc} MPa`, '#f7f4f0'],
+        [`Joints: ${j.label}`, '#f7f4f0'],
+        [`Tolerance: OK ≤ ${ST.tol[0]} mm · CHECK ≤ ${ST.tol[1]} mm`, '#ffc15e']]),
+      [btn('matPrev', 'Previous'), btn('matNext', 'Next material')],
+      [btn('layersDown', 'Fewer layers'), btn('layersUp', 'More layers')],
+      [btn('jointPrev', 'Previous'), btn('jointNext', 'Next joints')],
+      [btn('tolDown', 'Tighter'), btn('tolUp', 'Looser')],
+    ];
+  },
+  analysis: () => [
+    info(318, analysisLines()),
+    [btn('thrust', S.thrust ? 'Thrust line: on' : 'Thrust line: off', true)],
+    [btn('loadRowPrev', 'Previous row'), btn('loadRowNext', 'Next row')],
+    [btn('loadDown', 'Less load'), btn('loadUp', 'More load')],
   ],
 };
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW * 2; menuCanvas.height = MH * 2;       // drawn at double size: sharp text in the headset
@@ -1039,7 +1058,7 @@ function drawMenu() {
   // tabs
   box(g, 20, SH, MW - 40, TH - 8, 26, 'rgba(0,0,0,.3)');
   TABS.forEach(([id, name], i) => {
-    const w = (MW - 48) / 4, r = { x: 24 + i * w, y: SH + 4, w, h: TH - 16, id: 'tab:' + id };
+    const w = (MW - 48) / TABS.length, r = { x: 24 + i * w, y: SH + 4, w, h: TH - 16, id: 'tab:' + id };
     const n = menuRects.push(r) - 1, sel = id === tab;
     if (sel || n === hover) box(g, r.x, r.y, r.w, r.h, 22, sel ? WHITE : 'rgba(255,255,255,.22)');
     g.fillStyle = sel ? INK : WHITE; fitFont(g, name, r.w - 16, 20);
@@ -1061,7 +1080,7 @@ function drawMenu() {
       const r = { x, y: y + 4, w, h: bh - 8, id: b.id };
       const n = menuRects.push(r) - 1;
       const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor', holderSetup: 'holder' }[b.id] === S.mode;
-      const on = active || (b.id === 'move' && S.mode === 'move') || (b.id === 'record' && recorder.on) || (b.id === 'holder' && S.holder), ink = on ? INK : WHITE;
+      const on = active || (b.id === 'move' && S.mode === 'move') || (b.id === 'record' && recorder.on) || (b.id === 'holder' && S.holder) || (b.id === 'thrust' && S.thrust), ink = on ? INK : WHITE;
       box(g, r.x, r.y, r.w, r.h, 24, on ? WHITE : n === hover ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)', n === hover ? '#ffffff' : null);
       const ic = menuIcon(b.id), room = r.w - (ic ? 62 : 24);
       fitFont(g, b.label, room, 20); const lw = g.measureText(b.label).width, x0 = r.x + (ic ? 18 : (r.w - lw) / 2);
@@ -1074,8 +1093,8 @@ function drawMenu() {
 }
 // what a menu button does (most are the same actions as the laptop's buttons)
 function menuAction(id) {
-  if (id.startsWith('tab:')) { tab = id.slice(4); localStorage.setItem('vaultAR.menuTab', tab); drawMenu(); return; }
-  const keys = Object.keys(AN.MATERIALS), st = stepMM() / 1000;
+  if (id.startsWith('tab:')) { tab = id.slice(4); localStorage.setItem('vaultAR.menuTab', tab); if (tab === 'analysis' && !AR) scheduleAnalysis(); drawMenu(); return; }
+  const keys = Object.keys(AN.MATERIALS), jk = Object.keys(AN.JOINTS), st = stepMM() / 1000;
   const cyc = (list, cur, d) => list[(list.indexOf(cur) + d + list.length) % list.length];
   switch (id) {
     case 'up': case 'down': nudge(0, 0, 0, (id === 'up' ? 1 : -1) * stepMM() / 1000); break;
@@ -1091,31 +1110,47 @@ function menuAction(id) {
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
       break;
     case 'voice': if (voice.on && voice.quiet) { voice.wake(); if (live.usable) live.tell('Oculus'); else speak(['yes_sir']); } else toggleVoice(); break;
+    case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
     case 'matPrev': case 'matNext': {
       const k = cyc(keys, ST.material, id === 'matNext' ? 1 : -1);
-      Object.assign(ST, materialPreset(k));
+      Object.assign(ST, materialPreset(k)); if (!ST.layers) ST.layers = 1; ST.thick = +(ST.layers * ST.layerMM).toFixed(1);
       applyTolerances(); saveST(); msg(`Material: ${AN.MATERIALS[k].label}. Tolerances OK ≤ ${ST.tol[0]} mm, CHECK ≤ ${ST.tol[1]} mm.`); break;
     }
+    case 'layersDown': case 'layersUp':
+      ST.layers = Math.max(1, Math.min(8, (ST.layers || 1) + (id === 'layersUp' ? 1 : -1))); ST.thick = +(ST.layers * ST.layerMM).toFixed(1); saveST(); break;
+    case 'jointPrev': case 'jointNext': ST.joint = cyc(jk, ST.joint, id === 'jointNext' ? 1 : -1); ST.ft = AN.JOINTS[ST.joint].ft; saveST(); break;
     case 'tolDown': case 'tolUp': {
       const d = id === 'tolUp' ? 1 : -1;
       ST.tol[0] = Math.max(0.5, +(ST.tol[0] + d * 0.5).toFixed(1)); ST.tol[1] = Math.max(ST.tol[0], +(ST.tol[1] + d).toFixed(1));
       applyTolerances(); saveST(); break;
+    }
+    case 'loadRowPrev': case 'loadRowNext': ST.loadRow = Math.max(1, Math.min(NROWS, ST.loadRow + (id === 'loadRowNext' ? 1 : -1))); saveST(); break;
+    case 'loadDown': case 'loadUp': {
+      const v = ST.loadKg, d = v < 2 ? 0.5 : v < 10 ? 1 : 5;
+      ST.loadKg = Math.max(0, +(v + (id === 'loadUp' ? d : -d)).toFixed(1)); saveST(); break;
     }
     default: act(id); return;
   }
   drawMenu(); dirty = true;
 }
 
-// ---------- material in the headset (same values as the laptop app) ----------
+// ---------- material + structural analysis in the headset (same maths and values as the laptop app) ----------
+const geoA = AN.geometry(data), tileLayer = +(geoA.thick * 1000).toFixed(1);
 function materialPreset(key) {
-  return { material: key, tol: (AN.MATERIALS[key] || AN.MATERIALS.tile).tol.slice() };
+  const m = AN.MATERIALS[key] || AN.MATERIALS.tile;
+  return { material: key, layerMM: m.layerMM ?? tileLayer, density: m.density, fc: m.fc, joint: m.joint, ft: AN.JOINTS[m.joint].ft, tol: m.tol.slice() };
 }
-let ST = { ...materialPreset('tile'), ...JSON.parse(localStorage.getItem('vaultAR.struct') || '{}') };
+const keptST = JSON.parse(localStorage.getItem('vaultAR.struct') || '{}');
+let ST = { ...materialPreset(keptST.material || 'tile'), layers: 1, loadRow: 3, loadKg: 5, ...keptST };
 if (!AN.MATERIALS[ST.material]) Object.assign(ST, materialPreset('tile'));
+if (ST.thick == null || ST.layers) ST.thick = +((ST.layers || 1) * ST.layerMM).toFixed(1);
+let AR = null, arTimer = 0;
+S.thrust = localStorage.getItem('vaultAR.thrust') === '1';
 heatGroup.visible = localStorage.getItem('vaultAR.heat') !== '0';
 function saveST(push = true) {
-  localStorage.setItem('vaultAR.struct', JSON.stringify(ST));
+  localStorage.setItem('vaultAR.struct', JSON.stringify(ST)); AR = null;
   studio.material(ST.material);
+  if (S.thrust || tab === 'analysis') scheduleAnalysis(); else drawThrust();
   if (push) link?.send({ type: 'struct', struct: ST });
 }
 function applyTolerances() {                       // the material's tolerances are the ones used for tile checks
@@ -1123,6 +1158,55 @@ function applyTolerances() {                       // the material's tolerances 
   settings = { ...settings, okMM, warnMM: Math.max(okMM, warnMM), okDeg, warnDeg: Math.max(okDeg, warnDeg) };
   saveSettings(settings); drawHeat();
 }
+function scheduleAnalysis() { clearTimeout(arTimer); arTimer = setTimeout(runAnalysis, 40); }
+function runAnalysis() {
+  const A = AN.archSetup(geoA, { thickMM: ST.thick, density: ST.density, fc: ST.fc, ft: ST.ft });
+  const self = AN.analyse(A), kg = N => N * geoA.width / 9.81;
+  const caps = [];
+  for (let r = 1; r <= NROWS; r++) {
+    const k = AN.jointOfRow(A, data, r); if (k == null) continue;
+    const foot = k <= 2 || k >= A.N - 2;
+    caps.push({ row: r, foot, kg: foot ? Infinity : kg(AN.capacityAt(A, k)) });
+  }
+  const weakest = caps.filter(c => !c.foot).reduce((a, c) => (!a || c.kg < a.kg ? c : a), null);
+  const on = AN.loadsOf(A, data, ST).filter(l => !l.foot), load = on.length ? AN.analyse(A, on) : null;      // the laptop can add more loads
+  AR = { A, self, caps, weakest, load, cap: caps.find(c => c.row === ST.loadRow), selfKg: kg(A.Wself) };
+  drawThrust(); drawMenu(); dirty = true;
+}
+function analysisLines() {
+  if (!AR) return [['Calculating…', '#d6cfc8']];
+  const { self, weakest, load, cap, selfKg } = AR, m = AN.MATERIALS[ST.material].label.split(' (')[0];
+  const verdict = self.safe && self.geomSafe && self.gsf >= 2 ? ['Safe under its own weight', '#6fdc97']
+    : self.safe && self.geomSafe ? ['Stands, little margin (aim for 2+)', '#ffc15e']
+    : self.safe ? ['Stands only because the joints hold', '#ffc15e']
+    : self.crushLimited ? ['The material would crush', '#ff8a7a'] : ['No line of thrust fits – too thin', '#ff8a7a'];
+  const L = [[`${m} · ${ST.thick} mm · ${selfKg < 10 ? selfKg.toFixed(2) : selfKg.toFixed(0)} kg`, '#ffffff', true], [verdict[0], verdict[1], true],
+    [`Safety factor (shape): ${self.gsf.toFixed(2)}`, '#f7f4f0'],
+    [`Needs ${isFinite(self.tMinMM) ? self.tMinMM.toFixed(1) : '–'} mm with dry joints`, '#d6cfc8'],
+    [`Strength used: ${((self.crushUse || 0) * 100).toFixed(self.crushUse < 0.01 ? 2 : 0)} %`, '#d6cfc8'],
+    [weakest ? `Weakest row ${weakest.row}: about ${weakest.kg.toFixed(1)} kg` : 'Weakest row: –', '#f7f4f0']];
+  if (cap?.foot) L.push([`Row ${ST.loadRow} sits on the foot – load goes to the floor`, '#d6cfc8']);
+  else if (load) {
+    L.push([`Test: ${ST.loadKg} kg on row ${ST.loadRow}${ST.more?.length ? ` + ${ST.more.length} more` : ''} → ${load.safe ? 'carried' : 'TOO MUCH'}`, load.safe ? '#6fdc97' : '#ff8a7a', true]);
+    if (cap) L.push([`Row ${ST.loadRow} alone can carry ${cap.kg.toFixed(1)} kg`, '#d6cfc8']);
+  }
+  L.push([S.thrust ? 'Yellow lines on the vault = line of thrust' : 'Turn on the thrust line to see it on the vault', '#d6cfc8']);
+  return L;
+}
+// the line of thrust drawn on the vault in AR (8 strips across the width, like the laptop's 3D view)
+const thrustGroup = new THREE.Group(); model.add(thrustGroup);
+function drawThrust() {
+  thrustGroup.children.forEach(o => o.geometry?.dispose()); thrustGroup.clear();
+  if (!S.thrust || !AR) return;
+  const line = AR.self.best || AR.self.crit; if (!line) return;
+  const ys = Array.from({ length: 8 }, (_, i) => geoA.yMin + geoA.width * i / 7), segs = [], ties = [];
+  for (const y of ys) for (let k = 1; k < line.pts.length; k++) segs.push([toV([line.pts[k - 1][0], y, line.pts[k - 1][1]]), toV([line.pts[k][0], y, line.pts[k][1]])]);
+  for (let k = 0; k < line.pts.length; k += 5) for (let i = 1; i < ys.length; i++) ties.push([toV([line.pts[k][0], ys[i - 1], line.pts[k][1]]), toV([line.pts[k][0], ys[i], line.pts[k][1]])]);
+  const col = AR.self.safe ? 0xffd60a : 0xff4b3e;
+  thrustGroup.add(rods(segs, 0.0022, col), rods(ties, 0.0011, col, 0.45));
+  dirty = true;
+}
+if (S.thrust || tab === 'analysis') scheduleAnalysis();              // switched on last time: ready when the page opens
 
 // ---------- controllers ----------
 const raycaster = new THREE.Raycaster();
@@ -1437,7 +1521,7 @@ function onLinkMessage(m) {
       if (changed) msg('Settings updated from the laptop.');
       break;
     }
-    case 'struct':                                 // material chosen on the laptop
+    case 'struct':                                 // material / layers / test load chosen on the laptop
       if (m.struct && AN.MATERIALS[m.struct.material]) { ST = { ...ST, ...m.struct, tol: (m.struct.tol || ST.tol).slice() }; saveST(false); drawMenu(); }
       break;
     case 'delete': results = results.filter(r => r.id !== m.id); saveResults(); break;
@@ -1533,5 +1617,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vaul
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
