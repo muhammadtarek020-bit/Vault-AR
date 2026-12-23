@@ -1,8 +1,8 @@
 // Body tracking with the laptop webcam. The picture stays in this page: only 13 joints per moment are saved, never video.
 // The body lines itself up with the vault: the Quest and the camera both see the head and the hands.
 import * as THREE from 'three';
-import { rigidFit } from './core.js?v=7';
-import { W, HAND } from './motion.js?v=2';
+import { rigidFit } from './core.js?v=8';
+import { W, HAND } from './motion.js?v=3';
 
 const LIB = 'https://unpkg.com/@mediapipe/tasks-vision@1.5.0', MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 export const JOINTS = ['head', ...['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'].flatMap(j => ['left_' + j, 'right_' + j])], N = JOINTS.length, BW = 1 + N * 4;      // one row: time, then x y z seen(0..1) per joint
@@ -67,7 +67,7 @@ export function createBodyRecorder(store, onError) {
 
 // ---------- into the vault's axes ----------
 const LAG = [0, ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(i => [i * 0.05, -i * 0.05])], v3 = (a, i) => new THREE.Vector3(a[i], a[i + 1], a[i + 2]);
-function rowAt(F, w, t, off = 0) {                             // the row nearest to a moment, -1 when none is within 0.15 s
+export function rowAt(F, w, t, off = 0) {                             // the row nearest to a moment, -1 when none is within 0.15 s
   let a = 0, b = F.length / w - 1; if (b < 0) return -1; while (a < b) { const m = (a + b) >> 1; if (F[m * w] + off < t) a = m + 1; else b = m; }
   if (a && Math.abs(F[(a - 1) * w] + off - t) < Math.abs(F[a * w] + off - t)) a--; return Math.abs(F[a * w] + off - t) < 0.15 ? a * w : -1;
 }
@@ -114,16 +114,3 @@ export function placeBody({ B, off }, F) {
   return { J, error: best.error, sure: best.error < 0.2 && wide > 0.08 };
 }
 export const bodyJSON = J => ({ columns: ['t_s', ...JOINTS.flatMap(j => ['x', 'y', 'z', 'seen'].map(c => `${j}_${c}`))], rows: Array.from({ length: J.length / BW }, (_, i) => Array.from(J.subarray(i * BW, (i + 1) * BW), v => +v.toFixed(3))) });
-
-// ---------- in the replay ----------
-export function createBody(J, toV) {
-  const group = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xcfc6ba, transparent: true, opacity: 0.75 }), cyl = new THREE.CylinderGeometry(0.02, 0.02, 1, 10), up = new THREE.Vector3(0, 1, 0);
-  const bones = [...BONES, [0, 1, 2]].map(b => { const m = new THREE.Mesh(cyl, mat); group.add(m); return { b, m }; });                // the last one is the neck: head to the middle of the shoulders
-  return { group, at(t) {
-    const o = rowAt(J, BW, t), at = j => toV([J[o + 1 + j * 4], J[o + 2 + j * 4], J[o + 3 + j * 4]]);
-    for (const { b, m } of bones) {
-      m.visible = o >= 0 && b.every(j => J[o + 4 + j * 4] > SEEN); if (!m.visible) continue;
-      const A = at(b[0]), B = at(b[1]); if (b.length === 3) B.lerp(at(b[2]), 0.5); const d = B.clone().sub(A), l = d.length(); m.visible = l > 0; m.position.copy(A).add(B).multiplyScalar(0.5); m.scale.set(1, l, 1); m.quaternion.setFromUnitVectors(up, d.divideScalar(l || 1));
-    }
-  } };
-}

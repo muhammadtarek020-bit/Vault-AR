@@ -1,7 +1,7 @@
 // Movement recording: the headset saves where the head and both hands are, 30 times a second, in the vault's own axes (Rhino, metres).
 // The laptop fetches it, replays it in 3D and turns it into one clean path per checked tile, for Rhino and a robot arm.
 import * as THREE from 'three';
-import { tileInfo, toV } from './core.js?v=7';
+import { tileInfo, toV } from './core.js?v=8';
 
 export const HZ = 30, COLS = ['t_s', ...['head', 'left', 'right'].flatMap(k => [...(k === 'head' ? [] : [k + '_source']), ...['x', 'y', 'z', 'qx', 'qy', 'qz', 'qw'].map(c => `${k}_${c}`), ...(k === 'head' ? [] : [k + '_grip'])])];
 export const W = COLS.length;                                  // one row; source: 0 not seen, 1 controller, 2 bare hand, 3 controller out of sight (the headset guesses its position; never used for a path). grip: hand = thumb to index finger in metres, controller = grip button 0..1
@@ -135,29 +135,28 @@ export function motionJSON(rec, F, { paths, missing }, body) {
 }
 
 // ---------- replay on the laptop ----------
-export function createReplay(rec, F, { paths }, data, onFrame, body) {
+export function createReplay(rec, F, { paths }, data, onFrame, ghost) {
   const group = new THREE.Group(), n = F.length / W, end = n ? F[(n - 1) * W] : 0, TRAIL = 4 * HZ, v = new THREE.Vector3();
-  const ball = (r, col) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({ color: col })); group.add(b); return b; };
   const line = (len, col, opacity) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(len * 3), 3)); const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity })); l.frustumCulled = false; group.add(l); return l; };
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xf7f4f0 })); group.add(head);
-  const hands = [['left', 0xffffff], ['right', 0x7cc4ff]].map(([k, col]) => ({ at: HAND[k], ball: ball(0.035, col), trail: line(TRAIL, col, 0.9) }));
-  for (const p of paths) { const l = line(p.path.length, 0xffffff, 0.25); p.path.forEach((s, i) => { const o = toV(v.setFromMatrixPosition(s.m).toArray()); l.geometry.attributes.position.setXYZ(i, o.x, o.y, o.z); }); }
-  if (body) group.add(body.group);
-  const size = data.tiles[0], box = new THREE.Mesh(new THREE.BoxGeometry(tileInfo(size).c[0].distanceTo(tileInfo(size).c[1]), tileInfo(size).c[0].distanceTo(tileInfo(size).c[3]), 0.014).translate(0, 0, -0.007), new THREE.MeshBasicMaterial({ color: 0x7cc4ff, transparent: true, opacity: 0.8 }));
+  const hands = [['left', 0xffffff], ['right', 0x7cc4ff]].map(([k, col]) => ({ at: HAND[k], trail: line(TRAIL, col, 0.45) }));
+  for (const p of paths) { const l = line(p.path.length, 0xffffff, 0.14); p.path.forEach((s, i) => { const o = toV(v.setFromMatrixPosition(s.m).toArray()); l.geometry.attributes.position.setXYZ(i, o.x, o.y, o.z); }); }
+  if (ghost) group.add(ghost.group);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.014).translate(0, 0, -0.007), new THREE.MeshStandardMaterial({ color: 0xb5674a, roughness: 0.9 })), pa = new THREE.Vector3(), pb = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), size = new THREE.Vector3(), flat = new THREE.Vector3();
   box.matrixAutoUpdate = false; group.add(box); const back = RHINO.clone().invert();
   const at = t => { let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (F[m * W] <= t) a = m; else b = m - 1; } return a; };
   const me = { group, end, t: 0, playing: false, speed: 1, placed: new Set(),
     seek(t) {
       me.t = Math.max(0, Math.min(end, t)); if (!n) return; const i = at(me.t), o = i * W;
-      head.visible = F[o + 7] !== 0 || F[o + 4] !== 0; head.position.copy(toV([F[o + 1], F[o + 2], F[o + 3]])); head.quaternion.fromArray(F, o + 4).premultiply(new THREE.Quaternion().setFromRotationMatrix(back));
       for (const h of hands) {
-        h.ball.visible = F[o + h.at] > 0; if (h.ball.visible) h.ball.position.copy(toV([F[o + h.at + 1], F[o + h.at + 2], F[o + h.at + 3]]));
         const pos = h.trail.geometry.attributes.position; let c = 0;
         for (let k = Math.max(0, i - TRAIL + 1); k <= i; k++) { const r = k * W + h.at; if (F[r]) { const w = toV([F[r + 1], F[r + 2], F[r + 3]]); pos.setXYZ(c++, w.x, w.y, w.z); } } pos.needsUpdate = true; h.trail.geometry.setDrawRange(0, c);
       }
-      body?.at(me.t);
       const p = paths.find(p => me.t >= p.from && me.t < p.to); box.visible = !!p;
-      if (p) { const k = p.path.findLast(s => s.t <= me.t) || p.path[0]; box.matrix.copy(k.m).premultiply(back); }
+      if (p) {                                                     // the tile in the hand, between two points of its path
+        const n = Math.max(0, p.path.findLastIndex(s => s.t <= me.t)), A = p.path[n], B = p.path[Math.min(p.path.length - 1, n + 1)], f = B.t > A.t ? Math.min(1, Math.max(0, (me.t - A.t) / (B.t - A.t))) : 1, { c } = tileInfo(data.byName[p.tile]);
+        A.m.decompose(pa, qa, flat); B.m.decompose(pb, qb, flat); size.set(c[0].distanceTo(c[1]), c[0].distanceTo(c[3]), 1); box.matrix.compose(pa.lerp(pb, f), qa.slerp(qb, f), size).premultiply(back);
+      }
+      ghost?.at(me.t, paths.reduce((m, p) => p.to <= me.t ? Math.max(m, p.to) : m, -Infinity));
       me.placed = new Set(paths.filter(p => p.to <= me.t).map(p => p.tile)); onFrame(me);
     },
     tick(dt) { if (!me.playing) return; me.seek(me.t + dt * me.speed); if (me.t >= end) { me.playing = false; onFrame(me); } },

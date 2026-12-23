@@ -8,19 +8,19 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
-import { VERSION, toV, toR, UP, SETOUT_KEYS, STATUS_COLOR, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=7';
+import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
+  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=5';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=17';
 import { createMedia } from './media.js?v=12';
-import * as AN from './analysis.js?v=6';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=12';
+import * as AN from './analysis.js?v=7';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
-import { openStore, createRecorder } from './motion.js?v=2';
-import { createPeople } from './people.js?v=1';
+import { openStore, createRecorder } from './motion.js?v=3';
+import { createPeople } from './people.js?v=2';
 import { calm } from './fx.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -767,6 +767,7 @@ function finishCheck() {
   let t = r.status === 'OK' ? r.summary + ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}`
     : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
   if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
+  if (results.length > 1) t += ` So far: ${results.length} tiles, ${(results.reduce((a, x) => a + x.rmsMM, 0) / results.length).toFixed(1)} mm off on average.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
   msg(t); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
 }
@@ -781,7 +782,7 @@ function drawHeat() {
     const m = heatMesh(data, r, settings); if (!m) continue;
     heatGroup.add(m);
     const c = new THREE.Vector3(); m.geometry.computeBoundingBox(); m.geometry.boundingBox.getCenter(c);
-    const sp = label(`${r.tile} ${r.status}`, '#' + STATUS_COLOR[r.status].toString(16).padStart(6, '0'), 0.028);
+    const sp = label(`${r.tile} · ${Math.round(r.maxMM)} mm`, '#' + heatColor(r.maxMM, settings).getHexString(), 0.028);
     sp.position.copy(c).add(new THREE.Vector3(0, 0.05, 0)); heatGroup.add(sp);
   }
 }

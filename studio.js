@@ -1,6 +1,6 @@
 // Shared by the laptop and Quest pages: icons, rail + panels, and the plaster studio with the clay vault.
 import * as THREE from 'three';
-import { toV } from './core.js?v=7';
+import { toV } from './core.js?v=8';
 import { calm } from './fx.js?v=3';
 import { makeOpening } from './opening.js?v=4';
 

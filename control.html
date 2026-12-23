@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=4">
 <meta name="theme-color" content="#2b2019">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="ui.css?v=11">
+<link rel="stylesheet" href="ui.css?v=12">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -203,7 +203,7 @@
     </section>
   </aside>
 <aside class="panel right glass"><button class="close" data-i="x" aria-label="Close results"></button>
-    <div class="tabs" id="tabs"><button data-show="accuracy">Accuracy</button><button data-show="strength">Strength</button></div>
+    <div class="tabs" id="tabs"><button data-show="accuracy">Accuracy</button><button data-show="compare">Compare</button><button data-show="strength">Strength</button></div>
 
     <div class="pane" data-pane="accuracy">
       <div class="card">
@@ -256,6 +256,26 @@
         </div>
       </div>
     </div>
+    <div class="pane" data-pane="compare">
+      <div class="card">
+        <h2>Three vaults, one picture</h2>
+        <div class="hint">Slide from the hand-built vault to the perfect one, then to yours. The white line is always the design.</div>
+        <input type="range" id="cmpAt" min="0" max="2" step="0.01" value="0" aria-label="Which vault is shown" style="width:100%;margin-top:12px">
+        <div class="modes" style="margin-top:4px"><button data-vault="0" class="sel" aria-pressed="true">Hand-built</button><button data-vault="1" aria-pressed="false">Perfect</button><button data-vault="2" aria-pressed="false">AR-built</button></div>
+        <div class="btns"><button id="cmpBig" aria-pressed="false">Show differences 5× bigger</button></div>
+        <div class="verdict" id="cmpVerdict">Loading the scan…</div>
+        <canvas class="map" id="cmpDots" role="img" aria-label="How far each tile is from the design, hand-built above, AR-built below"></canvas>
+        <div class="hint" id="cmpNote" style="min-height:40px"></div>
+        <div class="stats" id="cmpStats"></div>
+        <details class="more"><summary>How this is measured</summary>
+          <p>Every tile is judged by the same rule: how far it sits above or below the design surface. Only the first layer is compared, because that is the layer you build with AR.</p>
+          <p>The hand-built vault comes from 73 photos. Places the photos could not see are grey. Tiles seen too little to know their tilt are left out of the numbers. Its size is known to about ±0.7 %, up to 9 mm at the top. The design curve was fitted to this same scan, which makes the hand-built vault look slightly better than it may be.</p>
+          <p>The AR tiles are measured with the same headset that guided them, so an error of the headset itself does not show here. For the strongest proof, take photos of the finished AR vault too and measure it the same way.</p>
+          <div class="btns"><button id="cmpCsv">Save as table (CSV)</button></div>
+        </details>
+      </div>
+    </div>
+
     <div class="pane" data-pane="strength">
       <div class="card">
         <h2>How much can it carry?</h2>
@@ -304,6 +324,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=47"></script>
+<script type="module" src="control.js?v=48"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Three life-size people drawn in thin horizontal slices, beside the vault: they show its size, notice you, and each answers a touch.
 // The shapes come ready-made from people.bin (tools/make-people.mjs). Everything here is in the vault's own metres.
 import * as THREE from 'three';
-import { toV } from './core.js?v=7';
+import { toV } from './core.js?v=8';
 const V = (...a) => new THREE.Vector3(...a), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const f = clamp((x - a) / (b - a)); return f * f * (3 - 2 * f); };
 const LINE = 0.0165, UP = 0.275, LO = 0.3;                        // m between two slices; upper and lower arm
 const CREAM = 'vec3(1., .965, .91)', DARK = 'vec3(.10, .07, .05)';
@@ -35,8 +35,8 @@ export function tilePlace(t) {
   return { size, pos: c.reduce((a, p) => a.add(p), V()).multiplyScalar(1 / 8), quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)) };
 }
 
-const VERT = `
-attribute vec4 bone; uniform mat4 uB[6]; uniform float uRise, uBreath, uSize, uNeck; varying vec3 vP, vN, vE;
+const VERT = bones => `
+attribute vec4 bone; uniform mat4 uB[${bones}]; uniform float uRise, uBreath, uSize, uNeck; varying vec3 vP, vN, vE;
 void main() {
   mat4 m = uB[int(bone.x + .5)] * bone.z + uB[int(bone.y + .5)] * (1. - bone.z);
   vec3 r = position * 3.2767, p = (m * vec4(r, 1.)).xyz, n = normalize(mat3(m) * normal);
@@ -77,6 +77,19 @@ function softShadow(r) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false })); m.position.y = 0.004; return m;
 }
 
+// one person drawn as slices: a hidden solid body, so the far side does not show through, and the lines on it. B moves its parts
+export function contourFigure(p, uDim, bones = 6) {
+  const g = new THREE.BufferGeometry(), B = Array.from({ length: bones }, () => new THREE.Matrix4()), node = new THREE.Group();
+  // positions are stored in tenths of a millimetre: 32767 -> 3.2767 m
+  const at = (a, size, norm) => new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a, 4), size, 0, norm);
+  g.setAttribute('position', at(p.pos, 3, true)); g.setAttribute('normal', at(p.normal, 3, true)); const b = new Float32Array(p.bone); for (let i = 2; i < b.length; i += 4) b[i] /= 255; g.setAttribute('bone', new THREE.BufferAttribute(b, 4)); g.setIndex(new THREE.BufferAttribute(p.index, 1));
+  const U = { uB: { value: B }, uRise: { value: 0 }, uBreath: { value: 0 }, uSize: { value: p.scale }, uNeck: { value: p.neck[1] }, uWarm: { value: 0 }, uBand: { value: -9 }, uDim, uHand: { value: [new THREE.Vector4(), new THREE.Vector4()] } };
+  const solid = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT(bones), fragmentShader: 'uniform float uRise, uSize; varying vec3 vP, vN, vE; void main() { if (vP.y * uSize > uRise) discard; gl_FragColor = vec4(0.); }', colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+  const lines = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT(bones), fragmentShader: FRAG, transparent: true, depthWrite: false }));
+  solid.renderOrder = 5; lines.renderOrder = 6; solid.frustumCulled = lines.frustumCulled = false;
+  node.add(solid, lines); return { node, U, B, shadow: softShadow(p.name === 'builder' ? 0.55 : 0.36) };
+}
+
 // calm: no movement (reduced motion). dim: how dark the space between the slices is – more in a bright real room
 export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?v=1' } = {}) {
   const group = new THREE.Group(); group.visible = false;
@@ -96,17 +109,10 @@ export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?
   })();
 
   function build(p) {
-    const cast = CAST[p.name], g = new THREE.BufferGeometry(), B = Array.from({ length: 6 }, () => new THREE.Matrix4());
-    // positions are stored in tenths of a millimetre: 32767 -> 3.2767 m
-    const at = (a, size, norm) => new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a, 4), size, 0, norm);
-    g.setAttribute('position', at(p.pos, 3, true)); g.setAttribute('normal', at(p.normal, 3, true)); const b = new Float32Array(p.bone); for (let i = 2; i < b.length; i += 4) b[i] /= 255; g.setAttribute('bone', new THREE.BufferAttribute(b, 4)); g.setIndex(new THREE.BufferAttribute(p.index, 1));
-    const U = { uB: { value: B }, uRise: { value: 0 }, uBreath: { value: 0 }, uSize: { value: p.scale }, uNeck: { value: p.neck[1] }, uWarm: { value: 0 }, uBand: { value: -9 }, uDim, uHand: { value: [new THREE.Vector4(), new THREE.Vector4()] } };
-    const node = new THREE.Group(); node.position.set(cast.at[0], 0, cast.at[1]); node.rotation.y = cast.turn; node.scale.setScalar(p.scale);
-    const solid = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: 'uniform float uRise, uSize; varying vec3 vP, vN, vE; void main() { if (vP.y * uSize > uRise) discard; gl_FragColor = vec4(0.); }', colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    const lines = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false }));
-    solid.renderOrder = 5; lines.renderOrder = 6; solid.frustumCulled = lines.frustumCulled = false;
+    const cast = CAST[p.name], { node, U, B, shadow } = contourFigure(p, uDim);
+    node.position.set(cast.at[0], 0, cast.at[1]); node.rotation.y = cast.turn; node.scale.setScalar(p.scale);
     const hit = new THREE.Mesh(new THREE.CylinderGeometry(cast.girth, cast.girth, p.top, 10).translate(0, p.top / 2, 0)); hit.visible = false; hit.userData.person = p.name;      // only for pointing, never drawn
-    const shadow = softShadow(p.name === 'builder' ? 0.55 : 0.36); shadow.position.x = cast.at[0]; shadow.position.z = cast.at[1]; node.add(solid, lines, hit); group.add(node, shadow);
+    shadow.position.x = cast.at[0]; shadow.position.z = cast.at[1]; node.add(hit); group.add(node, shadow);
     const tall = p.top * p.scale, me = { name: p.name, p, cast, node, U, B, hit, shadow, tall, near: 0, t: -1, yaw: 0, pitch: 0, touched: [false, false], tips: [V(), V()], phase: ORDER.indexOf(p.name) * 1.9 };
     node.updateMatrix(); me.inv = node.matrix.clone().invert();
     if (p.name !== 'builder') { const x = cast.at[0] - (p.name === 'child' ? 0.3 : 0.36), z = cast.at[1]; me.rule = thin([V(x, 0, z), V(x, tall, z), V(x - 0.03, 0, z), V(x + 0.03, 0, z), V(x - 0.03, tall, z), V(x + 0.03, tall, z)]); me.size = label(`${tall.toFixed(2)} m`); p.name === 'child' ? me.size.position.set(x - 0.17, tall * 0.55, z) : me.size.position.set(x, tall + 0.08, z); group.add(me.rule, me.size); }

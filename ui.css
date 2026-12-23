@@ -157,7 +157,7 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
 /* dock, caption, toast */
 .dock { position: fixed; bottom: var(--edge); left: var(--mid); transform: translateX(-50%); padding: 8px; border-radius: 30px; display: flex; align-items: center; gap: 2px; z-index: 3; }
 .dock button { min-height: 44px; border-radius: 22px; background: none; white-space: nowrap; } .dock .icon { width: 44px; }
-.dock button:hover:not(:disabled) { background: var(--fill2); } .dock button.primary, .dock button.on { background: var(--solid); color: var(--ink); }
+.dock button:hover:not(:disabled) { background: var(--fill2); } .dock button.primary, .dock button.on, .dock button.on:hover:not(:disabled), .dock button.primary:hover:not(:disabled) { background: var(--solid); color: var(--ink); }
 .dock b { font-size: 15px; min-width: 88px; text-align: center; white-space: nowrap; } .dock .sep { width: 1px; height: 24px; background: var(--line); margin: 0 3px; }
 .caption { position: fixed; bottom: calc(var(--edge) + 76px); left: var(--mid); transform: translateX(-50%); width: max-content; max-width: 480px; padding: 8px 16px; border-radius: 20px; font-size: 13px; z-index: 2; text-align: center; }
 .caption i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 8px 0 16px; } .caption i:first-child { margin-left: 0; }
@@ -180,3 +180,4 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 #toast .note { margin-top: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.modes [data-vault]::before { display: none; }

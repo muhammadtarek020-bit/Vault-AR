@@ -4,18 +4,20 @@
 // results list and exports for Rhino.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { VERSION, toV, STATUS_COLOR, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
-  checksJSON, checksCSV, download } from './core.js?v=7';
+import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
+  checksJSON, checksCSV, download } from './core.js?v=8';
 import { host } from './sync.js?v=5';
 import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=2';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
-import * as AN from './analysis.js?v=6';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=12';
+import * as AN from './analysis.js?v=7';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
+import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
-import { createPeople } from './people.js?v=1';
-import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=2';
-import { createCamera, createBodyRecorder, placeBody, bodyJSON, createBody } from './body.js?v=1';
+import { createPeople } from './people.js?v=2';
+import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
+import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
+import { createGhost } from './ghost.js?v=1';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -27,7 +29,7 @@ const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
 let bodyRec = null;                                              // the camera's side of a recording (body.js)
 let replay = null;                                               // the movement recording being shown (motion.js)
-let shown = 'accuracy';                                          // what the right strip shows: accuracy | strength
+let shown = 'accuracy';                                          // what the right strip shows: accuracy | compare | strength
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -165,23 +167,24 @@ for (const mesh of tileMeshes.values()) {
   mesh.add(edges); mesh.userData.edges = edges; scene.add(mesh);
 }
 studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.add(studio.dims);
-studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; if (shown === 'accuracy') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
+studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; if (shown !== 'strength') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
+const scaleKey = () => `<i class="ramp" style="background:linear-gradient(90deg,${[0, settings.okMM, settings.warnMM, settings.warnMM * 2].map(v => `${AN.rgb(heatRGB(v, settings))} ${v / settings.warnMM * 50}%`).join()})"></i>0 to ${settings.warnMM * 2} mm off`;
+let vaults = null, hand = null;                                  // the three vaults side by side (compare.js)
 let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
-  const structural = shown === 'strength', see = film ? 1 : 0.2;
-  studio.dims.visible = studio.solid = !structural && !replay; studio.selected = structural ? null : selected; studio.paint(row);
+  const structural = shown === 'strength', see = film ? 1 : 0.2, comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
+  studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
-    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material;
+    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing;
     if (structural) mat.opacity = see;
     else if (mapMode && r) {
-      const c = AN.STATUS_RGB[r.status];
-      mesh.userData.to.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); mat.opacity = 1;
+      mesh.userData.to.copy(heatColor(r.maxMM, settings)); mat.opacity = 1;
     }
     else if (mapMode) mesh.userData.to.set(CLAY.plain);
     if (mapMode || structural) mesh.userData.uHot.value = 0;
@@ -192,10 +195,11 @@ function colorTiles() {
   }
   heatGroup.clear();
   if (!mapMode && !structural) for (const r of results) { const m = heatMesh(data, r, settings, 0.003); if (m) { m.material.opacity = r.tile === selected ? 1 : 0.8; heatGroup.add(m); } }
-  heatGroup.visible = !structural;
+  heatGroup.visible = !structural && !comparing;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
   $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : forceKey()
-    : mapMode ? key('#2ee66b', 'OK') + key('#ffb020', 'Check') + key('#ff4b3e', 'Fix') + key(CLAY.plain, 'Not checked')
+    : comparing ? `${scaleKey()}${vaults.t < 1 ? key(CLAY.plain, 'Hidden in the photos') : ''}${vaults.times > 1 ? ` · differences drawn ${vaults.times} times bigger` : ''}`
+    : mapMode ? scaleKey() + key(CLAY.plain, 'Not checked')
     : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
 // thrust network in 3D: the line of thrust repeated across the width + cross ties
@@ -244,7 +248,7 @@ $('viewReset').onclick = () => { setView('home'); studio.whole(); }; $('viewSide
 const people = createPeople(data, { calm }); scene.add(people.group);
 let peopleHs = null; const mouse = new THREE.Raycaster(), aim = new THREE.Vector2(9, 9); let press = null, onScene = false;
 people.onError = () => { $('viewPeople').classList.remove('on'); toast('The people could not be loaded. Check the internet and try again.'); };
-const showPeople = on => { if (on && !people.on) studio.fly([1.2, 1.55, 4.75], [0.05, 0.75, -0.45]); people.show(on); $('viewPeople').classList.toggle('on', on); };
+const showPeople = on => { if (on && !people.on) studio.fly([1.4, 1.7, 5.6], [0.05, 0.75, -0.3]); people.show(on); $('viewPeople').classList.toggle('on', on); };
 $('viewPeople').onclick = () => { showPeople(!people.on); if (connected()) send({ type: 'people', on: people.on }); };
 addEventListener('pointermove', e => { onScene = e.target === renderer.domElement && !e.buttons; aim.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }, { passive: true });
 renderer.domElement.addEventListener('pointerdown', e => { press = [e.clientX, e.clientY]; });
@@ -254,15 +258,6 @@ $('viewMap').classList.toggle('on', tintTiles);
 $('viewMap').onclick = () => { tintTiles = !tintTiles; localStorage.setItem('vaultAR.desk.tint', tintTiles ? '1' : '0'); $('viewMap').classList.toggle('on', tintTiles); colorTiles(); };
 
 // ---------- heat map (2D) ----------
-const STOPS = () => [[0, [46, 230, 107]], [settings.okMM, [255, 214, 10]], [settings.warnMM, [255, 140, 0]], [settings.warnMM * 2, [255, 59, 48]]];
-function heatRGB(mm, stops) {
-  mm = Math.abs(mm);
-  for (let i = 1; i < stops.length; i++) if (mm <= stops[i][0]) {
-    const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (mm - a) / (b - a || 1);
-    return ca.map((v, k) => v + (cb[k] - v) * f);
-  }
-  return stops[stops.length - 1][1];
-}
 function drawHeat(r) {
   const cv = $('heat'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
@@ -270,7 +265,7 @@ function drawHeat(r) {
   const flipU = info.c[0].z > info.c[1].z;           // left = lower end
   const flipV = info.c[0].y > info.c[3].y;           // bottom = A–C side
   const x0 = 70, y0 = 40, w = W - 110, h = Math.min(H - 130, w * (r.nv - 1) / (r.nu - 1) * 1.6);
-  const stops = STOPS(), img = g.createImageData(w, h);
+  const img = g.createImageData(w, h);
   const val = (i, j) => r.dev[j * r.nu + i];
   for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
     let u = px / (w - 1), v = 1 - py / (h - 1);
@@ -278,7 +273,7 @@ function drawHeat(r) {
     const fi = u * (r.nu - 1), fj = v * (r.nv - 1), i = Math.min(r.nu - 2, Math.floor(fi)), j = Math.min(r.nv - 2, Math.floor(fj));
     const a = fi - i, b = fj - j;
     const d = val(i, j) * (1 - a) * (1 - b) + val(i + 1, j) * a * (1 - b) + val(i + 1, j + 1) * a * b + val(i, j + 1) * (1 - a) * b;
-    const c = heatRGB(d, stops), k = (py * w + px) * 4;
+    const c = heatRGB(d, settings), k = (py * w + px) * 4;
     img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
   }
   g.putImageData(img, x0, y0);
@@ -309,7 +304,7 @@ function drawHeat(r) {
   g.save(); g.translate(x0 + w + 22, y0 + h / 2); g.rotate(Math.PI / 2); g.fillText('upper end', 0, 0); g.restore();
   // legend
   const ly = y0 + h + 46, lw = w, max = settings.warnMM * 2;
-  for (let px = 0; px < lw; px++) { const c = heatRGB(px / lw * max, stops); g.fillStyle = `rgb(${c.join(',')})`; g.fillRect(x0 + px, ly, 1, 14); }
+  for (let px = 0; px < lw; px++) { const c = heatRGB(px / lw * max, settings); g.fillStyle = `rgb(${c.join(',')})`; g.fillRect(x0 + px, ly, 1, 14); }
   g.fillStyle = '#d6cfc8'; g.font = '14px Geist, Segoe UI'; g.textAlign = 'center';
   for (const v of [0, settings.okMM, settings.warnMM, max]) g.fillText(v + ' mm', x0 + lw * v / max, ly + 32);
   g.textAlign = 'left'; g.fillText('deviation from design (numbers at corners: + above / − below the design face)', x0, ly + 52);
@@ -323,9 +318,9 @@ function show(what) {
   shown = what;
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('sel', p.dataset.pane === what));
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
-  $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what === 'strength'); frameView(camera, renderer);
+  $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what !== 'accuracy'); frameView(camera, renderer);
   if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); wipe(probeGroup); }
-  showReplay(); refreshAll();
+  if (what === 'compare') openCompare(); showReplay(); refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
 
@@ -335,23 +330,57 @@ const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 const side = r => { const m = mean(r.devN); return Math.abs(m) < 0.5 ? 'level with the design' : `${Math.abs(m).toFixed(1)} mm ${m > 0 ? 'above' : 'below'} the design`; };
 function mapNote(n) {
   const r = n && results.find(x => x.tile === n);
-  $('mapHover').innerHTML = !n ? 'This is the vault unrolled flat. The number is the worst distance from the design in mm. Click a tile to see how it moved.'
+  $('mapHover').innerHTML = !n ? 'This is the vault unrolled flat. The colour and the number are the worst distance from the design in mm. Click a tile to see how it moved.'
     : r ? `<b>${n}</b> <span class="badge ${r.status}">${r.status}</span> ${side(r)}, moved ${AN.magnitude(r).toFixed(1)} mm` : `<b>${n}</b> is not checked yet`;
 }
 function renderMap() {
   if (shown !== 'accuracy') return;
-  hits = AN.drawMap($('mapCanvas'), geo, results, selected); mapNote(selected);
+  hits = AN.drawMap($('mapCanvas'), geo, results, selected, settings, heatRGB); mapNote(selected);
   const st = AN.mapStats(results, data);
   $('mapStats').innerHTML = [['Tiles checked', st.checked], ['Average', st.meanDev], ['Worst', st.worst ? `${st.worst.maxMM} mm` : '–']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   const v = $('mapVerdict'), n = (c, one, many) => `<b>${c} ${c > 1 ? many : one}</b>`;
   if (!results.length) { v.className = 'verdict'; v.innerHTML = 'No tiles checked yet. In the headset press <b>Check tile</b> and touch the lower and the upper corner on one side of a laid tile. It then appears here in colour.'; }
-  else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `${n(st.FIX, 'tile needs fixing.', 'tiles need fixing.')} Click a red one to see what to do.`; }
+  else if (st.FIX) { v.className = 'verdict bad'; v.innerHTML = `${n(st.FIX, 'tile needs fixing.', 'tiles need fixing.')} ${st.FIX > 4 ? 'The list below shows which.' : 'Click ' + results.filter(r => r.status === 'FIX').map(r => r.tile).join(', ') + ' to see what to do.'}`; }
   else if (st.CHECK) { v.className = 'verdict warn'; v.innerHTML = `${n(st.CHECK, 'tile is close to the limit.', 'tiles are close to the limit.')} The rest are fine.`; }
   else { v.className = 'verdict good'; v.innerHTML = '<b>All checked tiles are within tolerance.</b>'; }
 }
 const mapCv = $('mapCanvas'), mapTile = e => { const r = mapCv.getBoundingClientRect(); return AN.pickHit(hits, e.clientX - r.left, e.clientY - r.top); };
 mapCv.onclick = e => { const n = mapTile(e); if (n) select(n === selected ? null : n); };
 mapCv.onmousemove = e => mapNote(mapTile(e) || selected); mapCv.onmouseleave = () => mapNote(selected);
+
+// ---------- the three vaults: hand-built, perfect, AR-built ----------
+let dots = [], glide = 0, handLoad = null;
+const WHERE = ['The hand-built vault, as scanned', 'The perfect vault, as designed', 'The AR-built vault, as checked so far'];
+function openCompare() {
+  studio.fly([0.75, 1.15, 3.15], [0, 0.55, -0.6]); if (vaults) return;
+  handLoad ??= fetch('handbuilt.json?v=1').then(r => { if (!r.ok) throw new Error('handbuilt.json ' + r.status); return r.json(); }).then(h => { hand = h; vaults = createCompare(THREE, data, h, heatColor); scene.add(vaults.group); vaults.set(+$('cmpAt').value, 1); refreshAll(); })
+    .catch(e => { handLoad = null; console.error(e); toast('The scan of the hand-built vault could not be loaded. Check the internet and open Compare again.'); });
+}
+function slideTo(v, times) {
+  cancelAnimationFrame(glide); const from = vaults?.t ?? 0, k0 = vaults?.times ?? 1, k1 = times ?? k0, t0 = performance.now(), put = (x, k) => { $('cmpAt').value = x; vaults?.set(x, k); markCompare(x); };
+  if (calm || !vaults) { put(v, k1); colorTiles(); return; }
+  glide = requestAnimationFrame(function step(now) { const f = Math.min(1, Math.max(0, now - t0) / 900), e = f * f * (3 - 2 * f); put(from + (v - from) * e, k0 + (k1 - k0) * e); if (f < 1) glide = requestAnimationFrame(step); else colorTiles(); });
+}
+function markCompare(x) { const n = Math.round(x); $('cmpAt').setAttribute('aria-valuetext', WHERE[n]); document.querySelectorAll('[data-vault]').forEach(b => { const on = +b.dataset.vault === n; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }); }
+$('cmpAt').oninput = e => { cancelAnimationFrame(glide); vaults?.set(+e.target.value, Math.round(vaults.times)); markCompare(+e.target.value); }; $('cmpAt').onchange = () => colorTiles();
+document.querySelectorAll('[data-vault]').forEach(b => b.onclick = () => slideTo(+b.dataset.vault));
+$('cmpBig').onclick = () => { const on = $('cmpBig').getAttribute('aria-pressed') !== 'true'; $('cmpBig').setAttribute('aria-pressed', on); $('cmpBig').classList.toggle('primary', on); slideTo(+$('cmpAt').value, on ? 5 : 1); };
+$('cmpCsv').onclick = () => hand && download('vault_comparison.csv', compareCSV(compareStats(hand, results), data), 'text/csv');
+function renderCompare() {
+  if (shown !== 'compare' || !hand) return; const st = compareStats(hand, results), mm = v => v == null ? '–' : v.toFixed(1) + ' mm', n = st.sameAR.n, a = st.sameHand.avg, b = st.sameAR.avg;
+  dots = drawDots($('cmpDots'), st, settings, heatRGB, selected); dotNote(selected);
+  $('cmpStats').innerHTML = statHTML([['Hand-built, average', mm(st.hand.avg)], ['AR-built, average', mm(st.ar.avg)], ['AR tiles checked', `${results.length} / ${data.tiles.length}`]]);
+  const v = $('cmpVerdict'), early = n < 20 ? ` That is only ${n} tile${n > 1 ? 's' : ''} so far, so it is an early result.` : '';
+  if (!n) { v.className = 'verdict'; v.innerHTML = `The hand-built vault is <b>${mm(st.hand.avg)}</b> away from the perfect one on average. ${results.length ? 'The AR tiles checked so far are where the photos could not see the hand-built vault, so they cannot be compared yet.' : 'The AR-built vault appears here when you check its first tiles in the headset.'}`; return; }
+  const better = b < a; v.className = 'verdict ' + (better ? 'good' : 'warn');
+  v.innerHTML = `<b>${better ? 'The AR-built vault is closer to the design.' : 'The AR-built vault is not closer yet.'}</b> At the same ${n} place${n > 1 ? 's' : ''} it is ${mm(b)} off, the hand-built one ${mm(a)}${better && b >= 0.5 ? `: ${(a / b).toFixed(1)} times closer` : ''}.${early}`;
+}
+const dotAt = e => { const r = $('cmpDots').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return dots.map(d => [Math.hypot(d.x - x, d.y - y), d]).filter(d => d[0] < 14).sort((p, q) => p[0] - q[0])[0]?.[1].n; };
+function dotNote(name) {
+  if (!name || !hand) { $('cmpNote').textContent = 'Each dot is one tile, placed by its worst corner. The green band is within tolerance. Point at a dot, or click a tile.'; return; }
+  const { H, A } = compareStats(hand, results), say = (M, none) => M.has(name) ? `${M.get(name).worst.toFixed(1)} mm` : none; $('cmpNote').innerHTML = `<b>${name}</b> worst corner: hand-built ${say(H, 'hidden in the photos')}, AR-built ${say(A, 'not checked yet')}`;
+}
+$('cmpDots').onmousemove = e => dotNote(dotAt(e) || selected); $('cmpDots').onmouseleave = () => dotNote(selected); $('cmpDots').onclick = e => { const n = dotAt(e); if (n) select(n === selected ? null : n); };
 
 // material: drives density, thickness, strength, joints and the deviation tolerances
 const tileLayer = +(geo.thick * 1000).toFixed(1);
@@ -567,7 +596,7 @@ $('filmPlay').onclick = () => film?.playing ? film.pause() : film?.play();
 $('filmTime').oninput = e => film?.seek(+e.target.value);
 document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => film?.play(+b.dataset.speed));
 let panelW = 0;                                                   // only a new width needs a new drawing
-new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else structure(); }).observe(document.querySelector('.panel.right'));
+new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else if (shown === 'compare') renderCompare(); else structure(); }).observe(document.querySelector('.panel.right'));
 
 let recs = [], open = null, asked = 0;
 const rail = initRail('vaultAR.desk.section', 'link', () => { frameView(camera, renderer); showReplay(); });
@@ -624,7 +653,8 @@ function showReplay() {
     $('recNote').textContent = `${clockText(r.t)} of ${clockText(r.end)}${now ? ' · laying ' + now.tile : ''}`; $('recPlay').textContent = r.playing ? 'Pause' : 'Play';
     document.querySelectorAll('[data-rec-speed]').forEach(b => { const on = +b.dataset.recSpeed === r.speed; b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); });
     if (r.placed.size !== count) { count = r.placed.size; if (replay) colorTiles(); }
-  }, open.body && createBody(open.body.J, toV));
+  }, createGhost(open.F, open.body?.J, { calm, onError: e => { console.error(e); toast('The builder could not be loaded. Check the internet and open the recording again.'); } }));
+  studio.fly([1.4, 1.7, 5.6], [0.05, 0.75, -0.3]);
   scene.add(replay.group); $('recTime').max = replay.end; replay.seek(0); colorTiles();
 }
 $('recPick').onchange = () => openRec().catch(recFail);
@@ -715,7 +745,7 @@ function renderState() {
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
 }
-function refreshAll() { renderTable(); renderDetail(); colorTiles(); renderMap(); }
+function refreshAll() { renderTable(); renderDetail(); if (vaults && shown === 'compare') vaults.results(results, settings); colorTiles(); renderMap(); renderCompare(); }
 
 document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => send({ type: 'act', id: b.dataset.act }));
 document.querySelectorAll('[data-act2]').forEach(b => b.onclick = () => send({ type: b.dataset.act2 }));

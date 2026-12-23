@@ -64,9 +64,9 @@ const fitCanvas = (cv, h) => {
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return { g, w, h };
 };
-// the vault unrolled flat, each checked tile in its result colour with its worst point in mm; the chosen tile shows which way it moved.
+// the vault unrolled flat, each checked tile coloured by its worst point, with the number in mm; the chosen tile shows which way it moved.
 // Returns the tile outlines (canvas px) for picking.
-export function drawMap(cv, geo, results, selected) {
+export function drawMap(cv, geo, results, selected, s, heatRGB) {
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const w0 = cv.clientWidth || 400, mx = 26, top = 28, mapW = w0 - mx * 2, k = mapW / geo.S, ky = k * 1.6, mapH = geo.width * ky;   // a little wider than true, so the numbers fit
   const { g, w, h } = fitCanvas(cv, top + mapH + 78);
@@ -76,7 +76,7 @@ export function drawMap(cv, geo, results, selected) {
   let chosen = null;
   for (const T of geo.tiles) {
     const P = T.poly.map(([sv, yv]) => [X(sv), Y(yv)]), r = byTile[T.t.name]; hits.push({ name: T.t.name, P });
-    trace(P); if (r) { g.fillStyle = rgb(STATUS_RGB[r.status]); g.fill(); g.strokeStyle = 'rgba(20,14,10,.9)'; } else { g.fillStyle = 'rgba(255,255,255,.05)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.22)'; }
+    trace(P); if (r) { g.fillStyle = rgb(heatRGB(r.maxMM, s).map(Math.round)); g.fill(); g.strokeStyle = 'rgba(20,14,10,.9)'; } else { g.fillStyle = 'rgba(255,255,255,.05)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.22)'; }
     g.lineWidth = 1; g.stroke();
     const cx = P.reduce((a, p) => a + p[0], 0) / 4, cy = P.reduce((a, p) => a + p[1], 0) / 4;
     if (r && T.t.name !== selected) { g.fillStyle = '#231f1c'; g.font = '600 10.5px Geist, Segoe UI'; g.textAlign = 'center'; g.fillText(Math.round(r.maxMM), cx, cy + 4); }
@@ -94,11 +94,10 @@ export function drawMap(cv, geo, results, selected) {
   g.fillStyle = '#d6cfc8'; g.font = '12px Geist, Segoe UI'; g.textAlign = 'center';
   g.fillText('B–D side', mx + mapW / 2, 18); g.fillText('A–C side', mx + mapW / 2, top + mapH + 17);
   for (const [x, a, t] of [[14, -1, 'A–B foot'], [w - 12, 1, 'C–D foot']]) { g.save(); g.translate(x, top + mapH / 2); g.rotate(a * Math.PI / 2); g.fillText(t, 0, 0); g.restore(); }
-  let x = mx; g.textAlign = 'left';
-  for (const [t, c] of [['OK', STATUS_RGB.OK], ['Check', STATUS_RGB.CHECK], ['Fix', STATUS_RGB.FIX], ['Not checked', null]]) {
-    g.beginPath(); g.roundRect(x + 0.5, h - 28.5, 12, 12, 3); if (c) { g.fillStyle = rgb(c); g.fill(); } else { g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; g.stroke(); }
-    g.fillStyle = '#f7f4f0'; g.fillText(t, x + 18, h - 18); x += g.measureText(t).width + 36;
-  }
+  const long = mapW * 0.6, end = s.warnMM * 2, y = h - 34;                                                                       // the colour scale in mm
+  for (let i = 0; i < long; i++) { g.fillStyle = rgb(heatRGB(i / long * end, s).map(Math.round)); g.fillRect(mx + i, y, 1.5, 8); }
+  g.fillStyle = '#f7f4f0'; for (const v of [0, s.okMM, s.warnMM, end]) { g.textAlign = v ? 'center' : 'left'; g.fillText(v === end ? `${v} mm` : v, mx + long * v / end, y + 24); }
+  g.textAlign = 'right'; g.fillText('Not checked', mx + mapW, y + 9); g.beginPath(); g.roundRect(mx + mapW - g.measureText('Not checked').width - 18.5, y - 1.5, 12, 12, 3); g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; g.stroke();
   return hits;
 }
 export function pickHit(hits, x, y) {

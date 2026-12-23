@@ -183,17 +183,17 @@ export function identifyTile(data, pts) {
   return best;
 }
 
-export function heatColor(mm, s) {
+// millimetres -> colour, the same on both pages: green at 0, yellow at the OK limit, orange at the CHECK limit, red from twice that
+export function heatRGB(mm, s) {
   const stops = [[0, [46, 230, 107]], [s.okMM, [255, 214, 10]], [s.warnMM, [255, 140, 0]], [s.warnMM * 2, [255, 59, 48]]];
   mm = Math.abs(mm);
-  for (let i = 1; i < stops.length; i++) {
-    if (mm <= stops[i][0]) {
-      const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (mm - a) / (b - a || 1);
-      return new THREE.Color(...ca.map((v, k) => (v + (cb[k] - v) * f) / 255));
-    }
+  for (let i = 1; i < stops.length; i++) if (mm <= stops[i][0]) {
+    const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (mm - a) / (b - a || 1);
+    return ca.map((v, k) => v + (cb[k] - v) * f);
   }
-  return new THREE.Color(...stops[3][1].map(v => v / 255));
+  return stops[3][1];
 }
+export const heatColor = (mm, s) => { const [r, g, b] = heatRGB(mm, s); return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); };
 
 const fmt = (v, d = 0) => (v >= 0 ? '+' : '') + v.toFixed(d);
 // How sure is a measurement? Typical error (mm) from each source, combined as a root-sum-square.
@@ -326,7 +326,7 @@ export function heatMesh(data, r, s, offset = 0.0015) {
   const n = tileInfo(t).n.applyMatrix3(new THREE.Matrix3().setFromMatrix4(M)).normalize();
   const pos = [], col = [], idx = [];
   cloud.pts.forEach((g, k) => {
-    const p = g.clone().applyMatrix4(M).addScaledVector(n, offset);
+    const p = g.clone().applyMatrix4(M).addScaledVector(n, offset + Math.max(0, -(r.devN?.[k] ?? 0)) / 1000);      // a tile that sits too deep is drawn on the design tile, or that would hide its colour
     pos.push(...toV(p.toArray()).toArray());
     col.push(...heatColor(r.dev[k], s).toArray());
   });
