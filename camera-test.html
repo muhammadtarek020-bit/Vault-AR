@@ -12,7 +12,7 @@ html, body { height: auto; min-height: 100%; overflow: auto; }
 main { max-width: 640px; margin: 48px auto; padding: 32px; border-radius: 24px; position: relative; }
 main ol { font-size: 16px; line-height: 24px; } main input { width: 88px; } main a { color: inherit; }
 #say { font-size: 16px; line-height: 24px; margin: 20px 0 0; } #report { white-space: pre-wrap; font: 400 13px/20px var(--mono); margin: 16px 0 0; user-select: all; }
-body > canvas { display: none; }
+body > canvas { display: none; } #room video { display: block; width: 100%; margin-top: 16px; border-radius: 16px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
@@ -33,6 +33,7 @@ body > canvas { display: none; }
   <button id="go" class="primary">1. Allow the camera</button>
   <p id="say" role="status"></p>
   <pre id="report" hidden></pre>
+  <div id="room"></div>
 </main>
 <script type="module">
 import * as THREE from 'three';
@@ -45,15 +46,22 @@ show(localStorage.getItem(KEY) || '');
 // ---------- camera: asked for before AR starts, because the question would close the AR view ----------
 const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true }), shot = document.createElement('canvas'), pen = shot.getContext('2d', { willReadFrequently: true });
 let camera = '';
+const inside = l => /front|user|virtual|avatar/i.test(l), outside = l => /back|environment|rear|passthrough/i.test(l);
+// a headset can offer a camera and still refuse to start it. So every camera is tried, first with a good picture size and then with whatever it gives; what happened is kept for the report
 async function openCamera() {
-  const want = { width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30 } };
-  let s; try { s = await navigator.mediaDevices.getUserMedia({ video: { ...want, facingMode: { exact: 'environment' } } }); } catch (e) { if (e.name !== 'OverconstrainedError') throw e; s = await navigator.mediaDevices.getUserMedia({ video: want }); }
-  let track = s.getVideoTracks()[0];
-  if (!/back|environment/i.test(track.label + track.getSettings().facingMode)) {          // some versions only name the outside cameras once one is allowed
-    const back = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && /back/i.test(d.label));
-    if (back) { track.stop(); s = await navigator.mediaDevices.getUserMedia({ video: { ...want, deviceId: { exact: back.deviceId } } }); track = s.getVideoTracks()[0]; }
+  const big = { width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30 } }, md = navigator.mediaDevices, log = [], ways = [['outside camera', { ...big, facingMode: { exact: 'environment' } }], ['outside camera, any size', { facingMode: { exact: 'environment' } }]];
+  let listed = false;
+  const list = async () => { if (listed) return; listed = true; const all = (await md.enumerateDevices()).filter(d => d.kind === 'videoinput'); log.push(`Cameras: ${all.map(d => d.label || 'no name').join(', ') || 'none'}`); all.sort((a, b) => outside(b.label) - outside(a.label) || inside(a.label) - inside(b.label)); for (const d of all) if (d.deviceId) ways.push([d.label || 'no name', { ...big, deviceId: { exact: d.deviceId } }], [(d.label || 'no name') + ', any size', { deviceId: { exact: d.deviceId } }]); ways.push(['any camera', true]); };
+  for (let n = 0; n < ways.length || !listed; n++) {
+    if (n >= 2) await list(); const [name, want] = ways[n]; let s;
+    try {
+      s = await md.getUserMedia({ video: want }); video.srcObject = s; await Promise.race([video.play(), new Promise((_, no) => setTimeout(() => no(Error('it opened but sent no picture')), 5000))]);
+      const label = s.getVideoTracks()[0].label || name, line = `${label}, ${video.videoWidth} × ${video.videoHeight}`; log.push(`${name}: works (${line})`);
+      if (!inside(label) || outside(label)) { camera = label; show(log.join('\n')); $('room').append(video); return; }
+      log.push('   but that one shows the avatar, not the room'); s.getTracks().forEach(t => t.stop());
+    } catch (e) { s?.getTracks().forEach(t => t.stop()); if (e.name === 'NotAllowedError' && n < 2) throw e; log.push(`${name}: ${e.name} ${e.message}`); await new Promise(r => setTimeout(r, 400)); }
   }
-  video.srcObject = s; await video.play(); camera = track.label || 'no name';
+  video.srcObject = null; show(log.join('\n')); throw Error('no camera that sees the room would start. Send me a photo of the lines below');
 }
 
 // ---------- AR view: one message in front of you ----------
@@ -104,14 +112,14 @@ function finish() {
   const one = way(1), three = way(3), line = (n, r) => `${n}: typically ${typical(r.mm).toFixed(1)} mm and ${typical(r.deg).toFixed(1)}°, 9 of 10 within ${ninth(r.mm).toFixed(1)} mm (${r.mm.length} readings)`;
   const best = ninth(three.mm), word = best <= 5 ? 'Good enough for the 5 mm limit' : best <= 10 ? 'Only good enough to find big mistakes' : 'Not accurate enough';
   done(`${word}\n${line('One look', one)}\n${line('Three looks', three)}\nSetup: ${cam.px.toFixed(2)} px left over, lens ${cam.K.f.toFixed(0)} px, camera ${cam.eye.t.map(v => (v * 1000).toFixed(0)).join(' / ')} mm from the head centre\nCamera: ${camera}, ${shot.width} × ${shot.height}, square ${(size * 1000).toFixed(1)} mm`);
-  tell(word, `One look: ${typical(one.mm).toFixed(1)} mm off.  Three looks: ${typical(three.mm).toFixed(1)} mm off.\nSqueeze the trigger to leave.`);
+  tell(word, `One look: ${typical(one.mm).toFixed(1)} mm off.  Three looks: ${typical(three.mm).toFixed(1)} mm off.\nPinch or squeeze the trigger to leave.`);
 }
 function done(text) { stage = 'busy'; try { localStorage.setItem(KEY, text); } catch {} show(text); say('Test finished. Send me these lines or a photo of them.'); }
 
 $('go').onclick = async () => {
   const b = $('go'), mm = +$('mm').value; if (!(mm >= 40 && mm <= 120)) return say('Type the measured width of one black square, for example 80.'); b.disabled = true;
   try {
-    if (!video.srcObject) { if (!navigator.mediaDevices) throw Error('this page needs https'); await openCamera(); if (!await navigator.xr?.isSessionSupported('immersive-ar')) throw Error('no AR here. Open this page in the Quest browser'); say(`Camera ready (${camera}, ${video.videoWidth} × ${video.videoHeight}).`); b.textContent = '2. Start the test'; return; }
+    if (!video.srcObject) { show(''); if (!navigator.mediaDevices) throw Error('this page needs https'); await openCamera(); if (!await navigator.xr?.isSessionSupported('immersive-ar')) throw Error('no AR here. Open this page in the Quest browser'); say(`Camera ready (${camera}, ${video.videoWidth} × ${video.videoHeight}). Below you should see your room.`); b.textContent = '2. Start the test'; return; }
     const session = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['local-floor'] });
     looks = []; tests = []; cam = null; scale = mm / 1000 / SHEET.size; trail = []; next = 0; last = performance.now(); seen = 0; shown = ''; stage = 'setup'; show('');
     session.addEventListener('select', () => { if (stage === 'busy' && !$('report').hidden) session.end(); });
