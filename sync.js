@@ -44,7 +44,8 @@ export async function join(code, { onMessage, onStatus }) {
   let conn = null, timer = null, stopped = false, seen = 0;
   const retry = () => { clearTimeout(timer); if (!stopped) timer = setTimeout(connect, 4000); };
   function connect() {
-    if (stopped || peer.destroyed) return;
+    if (stopped || peer.destroyed || conn?.open) return;
+    conn?.close();                                             // a failed try stays open in the browser, and after about 500 of them it refuses new ones
     onStatus('connecting'); seen = 0;
     conn = peer.connect(PREFIX + code, { reliable: true });
     conn.on('open', () => onStatus('connected'));

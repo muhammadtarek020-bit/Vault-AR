@@ -10,7 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
-import { join } from './sync.js?v=5';
+import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=2';
 import { createSpeaker } from './tts.js?v=11';

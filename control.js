@@ -6,12 +6,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
-import { host } from './sync.js?v=5';
+import { host } from './sync.js?v=6';
 import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=2';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=7';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
+import { createWhy, explain, handValues, arValues, drawWaves, MIN } from './why.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
 import { createPeople } from './people.js?v=2';
@@ -29,7 +30,7 @@ const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
 let bodyRec = null;                                              // the camera's side of a recording (body.js)
 let replay = null;                                               // the movement recording being shown (motion.js)
-let shown = 'accuracy';                                          // what the right strip shows: accuracy | compare | strength
+let shown = 'accuracy';                                          // what the right strip shows: accuracy | compare | why | strength
 
 // ---------- link ----------
 let code = localStorage.getItem('vaultAR.desk.code');
@@ -172,13 +173,13 @@ const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 const networkGroup = new THREE.Group(); scene.add(networkGroup);
 const scaleKey = () => `<i class="ramp" style="background:linear-gradient(90deg,${[0, settings.okMM, settings.warnMM, settings.warnMM * 2].map(v => `${AN.rgb(heatRGB(v, settings))} ${v / settings.warnMM * 50}%`).join()})"></i>0 to ${settings.warnMM * 2} mm off`;
-let vaults = null, hand = null;                                  // the three vaults side by side (compare.js)
+let vaults = null, hand = null, why = null;                                  // the three vaults side by side (compare.js)
 let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
   const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
-  const structural = shown === 'strength', see = film ? 1 : 0.2, comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
+  const structural = shown === 'strength', see = film ? 1 : 0.2, asking = shown === 'why' && !!why, comparing = shown === 'compare' && !!vaults || asking; if (vaults) vaults.group.visible = shown === 'compare'; if (why) why.group.visible = asking;
   studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
     const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing;
@@ -198,6 +199,7 @@ function colorTiles() {
   heatGroup.visible = !structural && !comparing;
   const key = (col, t) => `<i style="background:${col}"></i>${t}`;
   $('legend3d').innerHTML = structural ? film ? 'Calculated from weight, gravity and friction' : forceKey()
+    : asking ? `${scaleKey()}${key('#8f8880', 'Not known')} · drawn ${why.times} times bigger`
     : comparing ? `${scaleKey()}${vaults.t < 1 ? key(CLAY.plain, 'Hidden in the photos') : ''}${vaults.times > 1 ? ` · differences drawn ${vaults.times} times bigger` : ''}`
     : mapMode ? scaleKey() + key(CLAY.plain, 'Not checked')
     : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
@@ -239,7 +241,7 @@ function drawFaces(A, st, mode) {
 }
 
 let replayT = 0;
-renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); drawPeople(t); renderer.render(scene, camera); });
+renderer.setAnimationLoop(t => { clock.value = t / 1000 % 3600; replay?.tick(Math.min(1, (t - replayT) / 1000)); replayT = t; studio.update(t); if (shown === 'why' && why?.tick()) drawWhy(); drawPeople(t); renderer.render(scene, camera); });
 // view buttons
 const VIEWS = { home: [[2.6, 2.0, 2.2], [0, 0.5, -0.6]], side: [[0, 0.62, 3.1], [0, 0.6, -0.6]], top: [[0, 3.6, -0.58], [0, 0, -0.6]] };
 function setView(k) { const [p, t] = VIEWS[k]; studio.fly(p, t); }
@@ -320,7 +322,7 @@ function show(what) {
   document.querySelectorAll('[data-show]').forEach(b => b.classList.toggle('sel', b.dataset.show === what));
   $('viewMap').hidden = what !== 'accuracy'; document.querySelector('.panel.right').classList.toggle('wide', what !== 'accuracy'); frameView(camera, renderer);
   if (what === 'strength') { renderLoads(); structure(); physics().catch(() => {}); } else { stopFilm(); drawNetwork(null); wipe(loadGroup); wipe(hingeGroup); wipe(probeGroup); }
-  if (what === 'compare') openCompare(); showReplay(); refreshAll();
+  if (what === 'compare') openCompare(); if (what === 'why') openWhy(); showReplay(); refreshAll();
 }
 document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => show(b.dataset.show));
 
@@ -350,11 +352,12 @@ mapCv.onmousemove = e => mapNote(mapTile(e) || selected); mapCv.onmouseleave = (
 
 // ---------- the three vaults: hand-built, perfect, AR-built ----------
 let dots = [], glide = 0, handLoad = null;
+const loadHand = () => handLoad ??= fetch('handbuilt.json?v=1').then(r => { if (!r.ok) throw new Error('handbuilt.json ' + r.status); return r.json(); }).then(h => { hand = h; })
+  .catch(e => { handLoad = null; console.error(e); toast('The scan of the hand-built vault could not be loaded. Check the internet and open this tab again.'); });
 const WHERE = ['The hand-built vault, as scanned', 'The perfect vault, as designed', 'The AR-built vault, as checked so far'];
 function openCompare() {
   studio.fly([0.75, 1.15, 3.15], [0, 0.55, -0.6]); if (vaults) return;
-  handLoad ??= fetch('handbuilt.json?v=1').then(r => { if (!r.ok) throw new Error('handbuilt.json ' + r.status); return r.json(); }).then(h => { hand = h; vaults = createCompare(THREE, data, h, heatColor); scene.add(vaults.group); vaults.set(+$('cmpAt').value, 1); refreshAll(); })
-    .catch(e => { handLoad = null; console.error(e); toast('The scan of the hand-built vault could not be loaded. Check the internet and open Compare again.'); });
+  loadHand().then(() => { if (!hand || vaults) return; vaults = createCompare(THREE, data, hand, heatColor); scene.add(vaults.group); vaults.set(+$('cmpAt').value, 1); refreshAll(); });
 }
 function slideTo(v, times) {
   cancelAnimationFrame(glide); const from = vaults?.t ?? 0, k0 = vaults?.times ?? 1, k1 = times ?? k0, t0 = performance.now(), put = (x, k) => { $('cmpAt').value = x; vaults?.set(x, k); markCompare(x); };
@@ -380,6 +383,34 @@ function dotNote(name) {
   if (!name || !hand) { $('cmpNote').textContent = 'Each dot is one tile, placed by its worst corner. The green band is within tolerance. Point at a dot, or click a tile.'; return; }
   const { H, A } = compareStats(hand, results), say = (M, none) => M.has(name) ? `${M.get(name).worst.toFixed(1)} mm` : none; $('cmpNote').innerHTML = `<b>${name}</b> worst corner: hand-built ${say(H, 'hidden in the photos')}, AR-built ${say(A, 'not checked yet')}`;
 }
+// ---------- why: the part of each mistake shared with the tiles around it, and the part of its own (why.js) ----------
+let whyPart = 'all', whyOf = 'hand', whyFor = null, whyHits = [], whyMax = 30, whyRaw = new Map();
+function openWhy() {
+  studio.fly([0.75, 1.15, 3.15], [0, 0.55, -0.6]); if (why) return;
+  loadHand().then(() => { if (!hand || why) return; why = createWhy(THREE, data, heatColor, { calm }); scene.add(why.group); refreshAll(); });
+}
+const drawWhy = () => { whyHits = drawWaves($('whyWaves'), data, why.value, whyMax, settings, heatRGB, selected); };
+function renderWhy() {
+  if (shown !== 'why' || !why) return; const mm = v => v == null ? '–' : v.toFixed(1) + ' mm';
+  if (whyFor?.results !== results) whyFor = { results, hand: whyFor?.hand ?? explain(why.near, handValues(hand)), ar: explain(why.near, arValues(results)) };
+  const raw = whyRaw = whyOf === 'hand' ? handValues(hand) : arValues(results), st = whyFor[whyOf], v = $('whyVerdict'), pct = st.n ? Math.round(100 * st.own / st.all) : 0;
+  whyMax = Math.max(10, Math.ceil(Math.max(0, ...[...raw.values()].map(Math.abs), ...[...st.tiles.values()].map(r => Math.abs(r.own))) / 10) * 10);
+  why.show(whyPart === 'all' ? raw : new Map([...st.tiles].map(([n, r]) => [n, r[whyPart]])), settings, selected, st.tiles.get(selected)?.by); drawWhy(); whyNote(selected);
+  $('whyStats').innerHTML = statHTML([['Whole mistake', mm(st.all)], ['Left as its own', mm(st.own)], ['Tiles used', st.n]]);
+  const sum = `On average a tile is ${mm(st.all)} off. Take away what it shares with the tiles touching it and ${mm(st.own)} is left.`;
+  v.className = 'verdict'; v.innerHTML = st.kind === 'few' || !st.n ? `<b>${results.length ? 'Not enough AR tiles yet.' : 'No AR tiles checked yet.'}</b> Check tiles that touch each other. This needs ${MIN} tiles with at least two checked neighbours, you have ${st.n}.`
+    : st.kind === 'groups' ? `<b>The mistakes come in groups.</b> ${sum}` : st.kind === 'together' ? `<b>The whole vault is off together.</b> ${sum}` : st.kind === 'single' ? `<b>The mistakes belong to single tiles.</b> ${sum} The tiles around a tile do not explain its mistake.` : `<b>A mix of both.</b> ${sum}`;
+  $('whyLuck').textContent = st.kind === 'few' || !st.n ? '' : `Could it be luck? The same mistakes were dealt out to the tiles at random ${st.deals.toLocaleString('en')} times. The least that was ever left was ${mm(st.low)}, here it is ${mm(st.own)}.${st.kind === 'together' ? ' Dealing them out changes little, because all tiles are off by a similar amount.' : ''} ${st.same} of ${st.n} tiles lean the same way as the tiles around them.`;
+}
+function whyNote(name) {
+  const r = name && whyFor?.[whyOf].tiles.get(name), say = v => Math.abs(v) < 0.05 ? 'level with the design' : `${Math.abs(v).toFixed(1)} mm ${v > 0 ? 'above' : 'below'}`;
+  $('whyNote').innerHTML = !name ? 'Each line is one strip of tiles, read from one foot of the vault to the other. When the lines move together, the mistakes are shared. Point at a dot, or click a tile.'
+    : r ? `<b>${name}</b> is ${say(r.all)}. The ${r.by.length} tiles touching it are ${say(r.shared)} on average, so ${Math.abs(r.own).toFixed(1)} mm is its own.` : whyRaw.has(name) ? `<b>${name}</b> is ${say(whyRaw.get(name))}. Too few tiles around it are measured to say what is shared.` : `<b>${name}</b> ${whyOf === 'hand' ? 'could not be seen well enough in the photos.' : 'is not checked yet.'}`;
+}
+for (const [box, key, set] of [['whyParts', 'part', v => { whyPart = v; }], ['whyVault', 'of', v => { whyOf = v; }]]) $(box).onclick = e => { const v = e.target.closest('button')?.dataset[key]; if (!v) return; set(v); for (const b of $(box).children) { const on = b.dataset[key] === v; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); } renderWhy(); colorTiles(); };
+const waveAt = e => { const r = $('whyWaves').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return whyHits.map(d => [Math.hypot(d.x - x, d.y - y), d.n]).filter(d => d[0] < 14).sort((p, q) => p[0] - q[0])[0]?.[1]; };
+$('whyWaves').onmousemove = e => whyNote(waveAt(e) || selected); $('whyWaves').onmouseleave = () => whyNote(selected); $('whyWaves').onclick = e => { const n = waveAt(e); if (n) select(n === selected ? null : n); };
+
 $('cmpDots').onmousemove = e => dotNote(dotAt(e) || selected); $('cmpDots').onmouseleave = () => dotNote(selected); $('cmpDots').onclick = e => { const n = dotAt(e); if (n) select(n === selected ? null : n); };
 
 // material: drives density, thickness, strength, joints and the deviation tolerances
@@ -596,7 +627,7 @@ $('filmPlay').onclick = () => film?.playing ? film.pause() : film?.play();
 $('filmTime').oninput = e => film?.seek(+e.target.value);
 document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => film?.play(+b.dataset.speed));
 let panelW = 0;                                                   // only a new width needs a new drawing
-new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else if (shown === 'compare') renderCompare(); else structure(); }).observe(document.querySelector('.panel.right'));
+new ResizeObserver(([e]) => { if (e.contentRect.width === panelW) return; panelW = e.contentRect.width; if (shown === 'accuracy') renderMap(); else if (shown === 'compare') renderCompare(); else if (shown === 'why') renderWhy(); else structure(); }).observe(document.querySelector('.panel.right'));
 
 let recs = [], open = null, asked = 0;
 const rail = initRail('vaultAR.desk.section', 'link', () => { frameView(camera, renderer); showReplay(); });
@@ -745,7 +776,7 @@ function renderState() {
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
 }
-function refreshAll() { renderTable(); renderDetail(); if (vaults && shown === 'compare') vaults.results(results, settings); colorTiles(); renderMap(); renderCompare(); }
+function refreshAll() { renderTable(); renderDetail(); if (vaults && shown === 'compare') vaults.results(results, settings); colorTiles(); renderMap(); renderCompare(); renderWhy(); }
 
 document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => send({ type: 'act', id: b.dataset.act }));
 document.querySelectorAll('[data-act2]').forEach(b => b.onclick = () => send({ type: b.dataset.act2 }));

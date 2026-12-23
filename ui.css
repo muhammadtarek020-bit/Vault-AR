@@ -180,4 +180,5 @@ details.more { margin-top: 16px; font-size: 13px; color: var(--soft); } details.
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 #toast .note { margin-top: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.modes [data-vault]::before { display: none; }
+.modes [data-vault]::before, .modes [data-part]::before, .modes [data-of]::before { display: none; }
+@media (max-width: 1240px) { .tabs { gap: 2px; margin-right: 36px; } .tabs button { padding: 4px 8px; } }

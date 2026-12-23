@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=4">
 <meta name="theme-color" content="#2b2019">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="ui.css?v=12">
+<link rel="stylesheet" href="ui.css?v=13">
 <script type="importmap">
 { "imports": {
     "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
@@ -203,7 +203,7 @@
     </section>
   </aside>
 <aside class="panel right glass"><button class="close" data-i="x" aria-label="Close results"></button>
-    <div class="tabs" id="tabs"><button data-show="accuracy">Accuracy</button><button data-show="compare">Compare</button><button data-show="strength">Strength</button></div>
+    <div class="tabs" id="tabs"><button data-show="accuracy">Accuracy</button><button data-show="compare">Compare</button><button data-show="why">Why</button><button data-show="strength">Strength</button></div>
 
     <div class="pane" data-pane="accuracy">
       <div class="card">
@@ -276,6 +276,25 @@
       </div>
     </div>
 
+    <div class="pane" data-pane="why">
+      <div class="card">
+        <h2>Where do the mistakes come from?</h2>
+        <div class="hint">A tile can be wrong because the tiles around it are wrong, or because of itself. Switch between the two and watch the vault.</div>
+        <div class="modes" id="whyParts" role="group" aria-label="Which part of the mistake is shown"><button data-part="all" class="sel" aria-pressed="true">Whole</button><button data-part="shared" aria-pressed="false">Shared</button><button data-part="own" aria-pressed="false">Its own</button></div>
+        <div class="modes" id="whyVault" role="group" aria-label="Which vault is shown" style="grid-template-columns:repeat(2,1fr)"><button data-of="hand" class="sel" aria-pressed="true">Hand-built</button><button data-of="ar" aria-pressed="false">AR-built</button></div>
+        <div class="verdict" id="whyVerdict" aria-live="polite">Loading the scan…</div>
+        <canvas class="map" id="whyWaves" role="img" aria-label="How far each tile is above or below the design, row by row, one line for each strip of tiles"></canvas>
+        <div class="hint" id="whyNote" style="min-height:60px"></div>
+        <div class="stats" id="whyStats"></div>
+        <details class="more"><summary>How this is worked out</summary>
+          <p>Shared is the average mistake of the tiles touching a tile. Its own is what is left after taking that away. Only tiles with at least two measured neighbours count, and the middle of the tile is used, so these numbers differ a little from Compare.</p>
+          <p id="whyLuck"></p>
+          <p>It shows that neighbours are wrong together, not why. A tile set against a wrong tile does that, and so does formwork with a slightly wrong shape, a vault that settled, or a small size error in the photo scan. The scan also shows only the finished vault, not the order it was built in.</p>
+          <p>In the AR-built vault a large shared part usually points to the hologram sitting slightly wrong, a large part of its own to how single tiles were laid. An error of the headset itself cannot be seen here.</p>
+        </details>
+      </div>
+    </div>
+
     <div class="pane" data-pane="strength">
       <div class="card">
         <h2>How much can it carry?</h2>
@@ -324,6 +343,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=48"></script>
+<script type="module" src="control.js?v=50"></script>
 </body>
 </html>
