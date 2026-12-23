@@ -19,7 +19,7 @@ const IDLE_RESET_MS = 20 * 60e3;     // …or after 20 minutes of silence
 
 let fast = true;                     // fast output mode (about 2.5× quicker speech start); switched off if the account can't use it
 export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_to_row', 'lock', 'unlock',
-  'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result', 'start_recording', 'stop_recording', 'show_people', 'hide_people'];
+  'show_all_rows', 'hide_rows', 'labels_on', 'labels_off', 'cancel', 'repeat_last_result', 'start_recording', 'stop_recording', 'show_people', 'hide_people', 'tile_holder_on', 'tile_holder_off', 'tile_holder_setup'];
 
 export const TOOLS = [
   {
@@ -28,6 +28,7 @@ export const TOOLS = [
       'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
       'start_recording and stop_recording save the movement of the head and both hands while building, for the robot arm (not sound, not video). ' +
       'show_people and hide_people: three life-size figures beside the vault that show its size (an adult of 1.75 m, a child who reaches the top, a builder with a tile); they react when you come close and touch them. ' +
+      'tile_holder_on and tile_holder_off: the corner piece (also called tile holder), a small printed part under the right controller. The user places the tile by hand and rests the corner piece on its top right corner (seen from outside), so the tile is measured all the time: its place is blue, then red when the tile is wrong and green when it is right, and it saves by itself (no check needed). tile_holder_setup is done once, and again if the controller moves in the corner piece: four touches with the pencil on the left controller. ' +
       'Only use this when the user asks for the action or clearly wants it.',
     eager_input_streaming: true,
     strict: true,

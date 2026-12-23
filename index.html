@@ -125,6 +125,15 @@
     <li>The design point cloud of that tile (every 10 mm, same as Rhino) is compared with the tile as laid:
       X / Y / Z, angle with the horizontal, worst point, heat map on the tile. OK = continue with the next tile.</li>
   </ol>
+    <h3>Live colours with the corner piece</h3>
+    <ol>
+    <li><b>Once:</b> fix the right controller in the printed corner piece. Tape a pencil to the <b>left</b> controller and do <b>Real tip setup</b> with it (left trigger).</li>
+    <li><b>Once:</b> press the corner piece onto a corner of a full 28 cm tile, press <b>Corner setup</b> and touch four points with the pencil: dimple 1, dimple 2, then the two far corners of the tile, first the one on the side without a lip. Pull the left trigger at each.</li>
+    <li>Place and lock the vault, choose the row, and press <b>Corner piece</b>. The places are <b style="color:#4aa8ff">blue</b>.</li>
+    <li>Put the tile in its place by hand. Rest the corner piece on its <b>top right corner</b>, flat and against both edges. The place turns <b style="color:#ff6b60">red</b>, <b style="color:#ffa51f">orange</b> or <b style="color:#6fdc97">green</b>. The text says which way to push the tile.</li>
+    <li>On green, hold still for one second: the result is saved. Then lift the corner piece straight off.</li>
+    <li>Do the setup again if the controller has moved in the corner piece.</li>
+  </ol>
     <h3>Without controllers</h3>
     <ol>
     <li>Put both controllers down. The Quest switches to your hands by itself. It does this only when hand tracking is on in the Quest settings.</li>
@@ -144,6 +153,6 @@
   <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=40"></script>
+<script type="module" src="app.js?v=42"></script>
 </body>
 </html>

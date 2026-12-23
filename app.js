@@ -14,7 +14,7 @@ import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=3';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=17';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=19';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=7';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
@@ -23,6 +23,7 @@ import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=2';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
+import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill } from './holder.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -120,7 +121,7 @@ for (let r = 1; r <= NROWS; r++) {
   current.add(new THREE.Mesh(fillGeo, rowGlow(color)));
   const done = rods(segs, 0.0008, 0x2fae63, 0.45), ghost = rods(segs, 0.0006, 0xffffff, 0.18);
   model.add(current, done, ghost, labels);
-  rows.push({ current, done, ghost, labels });
+  rows.push({ current, done, ghost, labels, color });
 }
 { // set-out marks and foot lines
   const marks = studio.marks = new THREE.Group(), segs = [[mS.A, mS.B], [mS.C, mS.D]]; model.add(marks);
@@ -392,6 +393,7 @@ function stateText() {
     `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
     `latest checks:${last.length ? '\n  ' + last.join('\n  ') : ' none'}`,
     `next tile to lay/check: ${next ?? 'none'}`,
+    `tile holder (corner piece): ${!holder ? "not set up" : S.holder ? "on" + (HOLD.d ? `, holding a tile at ${HOLD.d.tile.name}, ${HOLD.d.mm.toFixed(0)} mm off, ${HOLD.d.status}` : ", no tile near its place") : "set up, off"}`,
     `laptop link: ${S.link}`,
     `music: ${media.state}${media.title ? ' – ' + media.title : ''}, volume ${media.volume}%`,
     `spotify: ${!spotify.clientId ? 'not set up' : !spotify.signedIn ? 'not connected' : spotify.state + (spotify.title ? ' – ' + spotify.title : '') + (spotify.device ? ' (plays on the headset)' : ' (plays on another Spotify device)')}`,
@@ -487,6 +489,9 @@ function runTool(name, input) {
     case 'hide_people': if (people.on) act('people'); break;
     case 'start_recording': if (!recorder.on) act('record'); break;
     case 'stop_recording': if (recorder.on) act('record'); break;
+    case 'tile_holder_on': if (!S.holder) act('holder'); break;
+    case 'tile_holder_off': if (S.holder) act('holder'); break;
+    case 'tile_holder_setup': act('holderSetup'); break;
     case 'repeat_last_result': { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
   }
   return `Done. Row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
@@ -587,6 +592,7 @@ function updatePlacement() {
 function applyRows() {
   rows.forEach((g, i) => {
     const r = i + 1;
+    const col = S.holder ? HOLD_BLUE : g.color; g.current.children[0].material.color.set(col); g.current.children[1].material.uniforms.uColor.value.set(col);      // with the tile holder green only means "right"
     g.current.visible = S.inXR && r === S.row; g.labels.visible = S.inXR && r === S.row && S.labels;
     g.done.visible = S.inXR && r < S.row; g.ghost.visible = S.inXR && r > S.row && S.showAll;
   });
@@ -606,7 +612,22 @@ function act(id) {
     case 'align':
       if (blockedIfLocked()) break;
       S.mode = 'align'; S.tmp = []; S.finger = false; dwell.reset(); msg('ALIGN (1/4): ' + PROMPT.A + (bare() ? ' Rest your right index fingertip on it for a second.' : ' Hold the tip still and pull the trigger.')); break;
+    case 'holderSetup':
+      if (!S.inXR) { msg('Enter AR first.'); break; }
+      if (bare() || !byHand('left') || !byHand('right')) { msg('Corner piece: hold both controllers. The right one has the corner piece, the left one has the pencil.'); break; }
+      if (!settings.tipBy?.left) { msg('First tape a pencil to the LEFT controller, press Real tip setup, and pull the LEFT trigger. Then come back here.'); break; }
+      S.holder = false; S.mode = 'holder'; S.tmp = []; clearFix(); applyRows(); msg('CORNER PIECE (1/4): press it onto the corner of a full 28 cm tile and keep it there. Then ' + HOLDER_PROMPT[0]); break;
+    case 'holder':
+      if (S.holder) { S.holder = false; applyRows(); msg('Corner piece off.'); break; }
+      if (!holder) { msg('Do the Corner setup once first.'); break; }
+      if (!S.inXR || !S.fit) { msg(S.inXR ? 'Place the vault first.' : 'Enter AR first.'); break; }
+      if (!S.locked) { msg('Lock the placement first, so a button on the controller cannot move the vault.'); break; }
+      if (SCALES[S.scaleIdx] !== 1) { msg('The corner piece only works at scale 1:1.'); break; }
+      if (S.mode !== 'idle') act('cancel');
+      S.holder = true; HOLD.still.reset(); clearFix(); applyRows(); msg('CORNER PIECE ON: put the tile in its place, rest the corner piece on its top right corner and push the tile until it is green. Hold still for a second and it saves by itself.'); break;
     case 'measure':
+      if (S.mode === 'holder') { voiceMark(); break; }
+      if (S.holder && S.mode === 'idle') { if (!holderSave()) msg('Rest the corner piece on a tile near its place first.'); break; }
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
       if (S.cap) break;
@@ -618,9 +639,9 @@ function act(id) {
       S.mode = 'drift'; S.tmp = []; S.finger = false; dwell.reset();
       msg('DRIFT CHECK: ' + (bare() ? 'rest an index fingertip on the tape under a corner pole (A, B, C or D) for a second.' : 'touch the tape you put under a corner pole (A, B, C or D) – pull the trigger or say "mark".')); break;
     case 'tip':
-      if (bare()) { msg('The real tip is a pencil taped to the right controller. Pick up the controller, then press this again.'); break; }
+      if (bare()) { msg('The real tip is a pencil taped to a controller. Pick up the controller, then press this again.'); break; }
       S.mode = 'tip';
-      msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller so its point sticks out 5–10 cm in front. ' +
+      msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller (the LEFT one if you use the corner piece) so its point sticks out 5–10 cm in front. ' +
         'Press the point into a fixed spot (a tile corner, a dent, a tape cross), pull the trigger or say "mark", then slowly tilt the controller in a circle around the point for 6 s – the point must not slide.');
       break;
     case 'record': toggleRecord(); break;
@@ -705,6 +726,15 @@ function autoPlace() {
 }
 // called with an averaged tip position (world space)
 function capture(p, spread = 0) {
+  if (S.mode === 'holder') {
+    S.tmp.push(p.clone()); const n = S.tmp.length;
+    if (n < 4) { msg(`CORNER PIECE (${n + 1}/4): ` + HOLDER_PROMPT[n]); speak(['ok']); return; }
+    const fit = solveHolder(S.tmp); S.mode = 'idle'; S.tmp = [];
+    if (fit.rmsMM > SETUP_MAX_MM) { msg(`Those four touches do not fit together (${fit.rmsMM.toFixed(0)} mm off). Use a full 28 cm tile, touch 1, 2, 3, 4 in that order, keep the corner piece pressed on, and press Corner setup again.`); speak(['sorry']); return; }
+    holder = { M: fit.M.toArray(), rmsMM: +fit.rmsMM.toFixed(1) }; localStorage.setItem(K_HOLDER, JSON.stringify(holder)); drawMenu(); speak(['ok']);
+    msg(`Corner piece ready (±${fit.rmsMM.toFixed(1)} mm). ` + (S.locked && S.fit ? 'Press Corner piece: off to turn the live colours on.' : 'Now place and lock the vault, then turn the corner piece on.') + ' Do this setup again if the controller moves in the corner piece.');
+    return;
+  }
   if (S.mode === 'place') { S.floorY = p.y; placeAt(p.clone(), 'where you touched the floor'); return; }
   if (S.mode === 'floor') {
     S.floorY = p.y; S.mode = 'idle'; S.tmp = [];
@@ -762,20 +792,71 @@ function quality() {
     driftMM: S.drift && Date.now() - S.drift.t < DRIFT_MAX_AGE ? S.drift.mm : null,
   };
 }
+// ---------- tile holder: the held tile is measured all the time (holder.js) ----------
+const K_HOLDER = 'vaultAR.holder', HOLDER_PROMPT = ['put the pencil point in dimple 1 and pull the left trigger (or say "mark").', 'now dimple 2.', 'now the far corner of the tile, on the side without a lip.', 'last one: the other far corner, on the side with the lip.'];
+let holder = JSON.parse(localStorage.getItem(K_HOLDER) || 'null');
+const byHand = h => controllers.find(c => c.userData.hand === h);
+const HOLD = { group: new THREE.Group(), now: new THREE.Group(), P: null, Q: new THREE.Quaternion(), still: createStill(), slot: null, d: null, text: '', textAt: 0, last: 0, wasOK: false }; model.add(HOLD.group);
+HOLD.now.matrixAutoUpdate = false;
+const HOLD_BLUE = 0x4aa8ff, HOLD_COLOR = { OK: 0x2ee66b, CHECK: 0xffa51f, FIX: 0xff3b30 }, HOLD_NEAR = 120, HOLD_SAVE = 40, HOLD_TRACK = 3;      // mm: colours start here · a tile resting this close is saved · how well the headset follows a controller (assumed)
+function holderSlot(t) {                                    // draw the place of one tile, and the outline of the held tile over it
+  HOLD.group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); HOLD.group.clear(); HOLD.now.clear(); HOLD.slot = t; HOLD.text = ''; HOLD.wasOK = false; HOLD.sign = null;
+  if (t) {
+    const p = t.c.map(toV), geo = new THREE.BufferGeometry().setFromPoints([p[0], p[1], p[2], p[0], p[2], p[3]]);
+    HOLD.edge = rods(EDGES.map(([i, j]) => [p[i], p[j]]), 0.0024, HOLD_BLUE); HOLD.fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: HOLD_BLUE, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+    HOLD.now.add(rods(EDGES.slice(0, 4).map(([i, j]) => [p[i], p[j]]), 0.0014, 0xffffff)); HOLD.group.add(HOLD.edge, HOLD.fill, HOLD.now);
+  }
+  drawHeat();
+}
+function holderSign(text, colour, now) {
+  if (text === HOLD.text || now - HOLD.textAt < 200) return;
+  HOLD.text = text; HOLD.textAt = now; if (HOLD.sign) { HOLD.sign.material.map.dispose(); HOLD.sign.material.dispose(); HOLD.sign.removeFromParent(); HOLD.sign = null; }
+  if (!text) return;
+  const i = tileInfo(HOLD.slot); HOLD.sign = label(text, '#' + colour.toString(16).padStart(6, '0'), 0.032); HOLD.sign.position.copy(toV(i.outC.addScaledVector(i.eL, (i.eL.z < 0 ? -0.5 : 0.5) * i.c[0].distanceTo(i.c[1])).addScaledVector(i.n, 0.05).toArray())).y += 0.05; HOLD.group.add(HOLD.sign);      // above the tile, clear of its name
+}
+const TO_R = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1), TO_V = TO_R.clone().invert();          // three.js axes to vault axes, and back
+function updateHolder(now) {
+  const on = S.holder && S.fit && S.mode === 'idle' && SCALES[S.scaleIdx] === 1, c = on && byHand('right'), dt = now - HOLD.last; HOLD.last = now; HOLD.d = null;
+  HOLD.group.visible = !!on;
+  if (!c || isHand(c)) { if (HOLD.slot) holderSlot(null); HOLD.P = null; return; }
+  if (c.userData.lost) { HOLD.P = null; HOLD.still.reset(); if (HOLD.slot) { holderPaint(HOLD_BLUE, false); holderSign('Let the headset see the controller', 0xffffff, now); } return; }      // a guessed position must never turn green
+  const H = model.matrix.clone().invert().multiply(c.matrixWorld).multiply(new THREE.Matrix4().fromArray(holder.M)), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1); H.decompose(p, q, new THREE.Vector3());
+  if (!HOLD.P) { HOLD.P = p.clone(); HOLD.Q.copy(q); } else { const k = 1 - Math.exp(-dt / 120); HOLD.P.lerp(p, k); HOLD.Q.slerp(q, k); }              // takes the shake out, 0.1 s behind the hand
+  H.compose(HOLD.P, HOLD.Q, s).premultiply(TO_R);
+  const d = nearest(data.tiles.filter(t => t.row === S.row), H, settings), near = d.mm < HOLD_NEAR;
+  if (d.tile !== HOLD.slot) holderSlot(d.tile);
+  HOLD.now.visible = near; HOLD.now.matrix.copy(TO_V).multiply(d.M).multiply(TO_R); HOLD.now.matrixWorldNeedsUpdate = true;
+  const colour = near ? HOLD_COLOR[d.status] : HOLD_BLUE; holderPaint(colour, near);
+  holderSign(!near ? (S.labels ? '' : d.tile.name) : d.status === 'OK' ? `${d.tile.name} · OK · ${d.mm.toFixed(0)} mm` : advice(d, model.matrix, renderer.xr.getCamera().matrixWorld) || `${d.mm.toFixed(0)} mm off`, colour, now);
+  if (near) HOLD.d = d;
+  const ok = near && d.status === 'OK'; if (ok && !HOLD.wasOK) buzz(c, 0.4, 40); HOLD.wasOK = ok || (HOLD.wasOK && d.mm < settings.okMM * 1.5);                    // one short buzz on turning green, not a flutter at the limit
+  if (HOLD.still.step(HOLD.P, HOLD.Q, now) && d.mm < HOLD_SAVE) holderSave(true);
+}
+function holderPaint(colour, near) { HOLD.edge.material.color.set(colour); HOLD.fill.material.color.set(colour); HOLD.now.visible = near; }
+function holderSave(auto) {                                     // the tile rested here: this is its result, until it rests somewhere else
+  const d = HOLD.d; if (!d) return false;
+  const r = evaluateCheck(data, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, settings.tipRMS ?? 3) });
+  if (r.error || r.tile !== d.tile.name) return false;
+  const was = results.find(x => x.tile === r.tile)?.status; if (auto && was === 'OK' && r.status !== 'OK') return false; r.by = 'holder'; r.uncNotes.push('measured with the corner piece (controller tracking assumed ±3 mm), only right if it lay flat against the tile');
+  results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
+  msg(r.status === 'OK' ? `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}). Lift the corner piece straight off.${r.next ? ' Next: ' + r.next + '.' : ''}` : `${r.tile} saved at ${r.maxMM} mm off. Move it until it turns green.`);
+  if (r.status === 'OK' && was !== 'OK') speak(resultKeys(r));
+  return true;
+}
 function finishCheck() {
   const r = evaluateCheck(data, S.tmp, settings, results, quality());
   S.mode = 'idle'; S.tmp = []; S.tmpSpread = [];
   if (r.error) { msg(r.error); speak(['no_tile']); return; }
   if (S.finger) { r.by = 'finger'; r.uncNotes.push(`touched with a finger (about ±${FINGER_MM} mm): use the controller for a real measurement`); }
   speak(resultKeys(r));
-  const kept = r.by && results.some(x => x.tile === r.tile && !x.by);                      // a quick look never replaces a real measurement
+  const kept = r.by && results.some(x => x.tile === r.tile && x.by !== 'finger');                      // a quick look never replaces a real measurement
   if (!kept) { results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); }
   drawFix(r);
   let t = r.status === 'OK' ? r.summary + ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}`
     : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
   if (r.by) t += ` Finger check: good to about ±${r.uncMM} mm. ${kept ? 'The controller result of this tile is kept.' : 'For the real measurement, check it with the controller.'}`;
   else if (!r.sure) t += ` Borderline: the error (±${r.uncMM} mm) is about as big as the margin – check again to confirm.`;
-  const real = results.filter(x => !x.by); if (!r.by && real.length > 1) t += ` So far: ${real.length} tiles, ${(real.reduce((a, x) => a + x.rmsMM, 0) / real.length).toFixed(1)} mm off on average.`;
+  const real = results.filter(x => x.by !== 'finger'); if (!r.by && real.length > 1) t += ` So far: ${real.length} tiles, ${(real.reduce((a, x) => a + x.rmsMM, 0) / real.length).toFixed(1)} mm off on average.`;
   if (r.badTouch) t += ` A touch slipped by ${r.slipMM} mm (or the tile is cut a different size) – check again.`;
   msg(t); if (!kept) link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
 }
@@ -786,7 +867,7 @@ function saveResults() {
 function drawHeat() {
   heatGroup.clear();
   for (const r of results) {
-    if (r.tile === fixTile) continue;                                   // arrows shown for this tile instead
+    if (r.tile === fixTile || r.tile === HOLD.slot?.name) continue;      // arrows or live colours shown for this tile instead
     const m = heatMesh(data, r, settings); if (!m) continue;
     heatGroup.add(m);
     const c = new THREE.Vector3(); m.geometry.computeBoundingBox(); m.geometry.boundingBox.getCenter(c);
@@ -874,7 +955,7 @@ const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['materi
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
-const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', spotify: 'music',
+const MENU_ICON = { record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', spotify: 'music',
   auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', tolDown: 'minus', tolUp: 'plus',
   move: 'move', toAB: 'left', toCD: 'right', toBD: 'up', toAC: 'down', turnL: 'ccw', turnR: 'cw' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
@@ -888,6 +969,7 @@ const PAGES = {
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
+    [btn('holder', S.holder ? 'Corner piece: on' : 'Corner piece: off'), btn('holderSetup', S.mode === 'holder' ? `Corner setup (${S.tmp.length}/4)` : 'Corner setup')],
     [btn('record', recorder.on ? 'Stop recording' : 'Record movement'), btn('people', people.on ? 'People: on' : 'People: off')],
     [btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify (leaves AR)', true)],
   ],
@@ -978,8 +1060,8 @@ function drawMenu() {
     for (const [b, x, w] of cells) {
       const r = { x, y: y + 4, w, h: bh - 8, id: b.id };
       const n = menuRects.push(r) - 1;
-      const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor' }[b.id] === S.mode;
-      const on = active || (b.id === 'move' && S.mode === 'move') || (b.id === 'record' && recorder.on), ink = on ? INK : WHITE;
+      const active = { align: 'align', measure: 'check', tip: 'tip', drift: 'drift', place: 'place', floor: 'floor', holderSetup: 'holder' }[b.id] === S.mode;
+      const on = active || (b.id === 'move' && S.mode === 'move') || (b.id === 'record' && recorder.on) || (b.id === 'holder' && S.holder), ink = on ? INK : WHITE;
       box(g, r.x, r.y, r.w, r.h, 24, on ? WHITE : n === hover ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)', n === hover ? '#ffffff' : null);
       const ic = menuIcon(b.id), room = r.w - (ic ? 62 : 24);
       fitFont(g, b.label, room, 20); const lw = g.measureText(b.label).width, x0 = r.x + (ic ? 18 : (r.w - lw) / 2);
@@ -1045,7 +1127,7 @@ function applyTolerances() {                       // the material's tolerances 
 // ---------- controllers ----------
 const raycaster = new THREE.Raycaster();
 const buzz = (c, strength, ms) => c.userData.src?.gamepad?.hapticActuators?.[0]?.pulse?.(strength, ms);
-const TOUCH = ['align', 'check', 'place', 'floor', 'drift'];           // modes that wait for a touch
+const TOUCH = ['align', 'check', 'place', 'floor', 'drift', 'holder'];           // modes that wait for a touch
 const isHand = c => !!c.userData.src?.hand, bare = () => controllers.some(isHand);
 const seen = c => !!c.userData.joints['index-finger-tip']?.visible, seenHands = () => controllers.filter(c => isHand(c) && seen(c));
 const jointAt = j => new THREE.Vector3().setFromMatrixPosition(j.matrix), jointAxis = (j, i) => new THREE.Vector3().setFromMatrixColumn(j.matrix, i).normalize();
@@ -1084,7 +1166,7 @@ const controllers = [0, 1].map(i => {
     if (S.mode === 'idle' && c.userData.hand === 'right' && people.hover) { if (people.play(people.hover)) buzz(c, 0.35, 40); return; }
     if (isHand(c)) return;                                                                    // a pinch moves the fingertip: hands touch by holding still (updateTouch)
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
-    if (TOUCH.includes(S.mode) && !S.cap) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
+    if (TOUCH.includes(S.mode) && !S.cap && (S.mode !== 'holder' || c.userData.hand === 'left')) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
   });
   scene.add(c);
   return c;
@@ -1103,10 +1185,11 @@ const tipWorld = c => {
 
 // ---------- bare hands: the headset swaps by itself between controllers and hands, whichever it sees ----------
 function toucher() {                                                    // what is touching: the hand that is at the place asked for, else the right one
-  return seenHands().find(atTarget) || controllers.find(c => c.userData.hand === 'right') || controllers.find(c => c.userData.hand);
+  return seenHands().find(atTarget) || controllers.find(c => c.userData.hand === (S.holder || S.mode === 'holder' ? 'left' : 'right')) || controllers.find(c => c.userData.hand);
 }
 function atTarget(c) {                                                  // could this fingertip be on what is asked for? Keeps a resting hand from counting as a touch
   const p = tipWorld(c);
+  if (S.mode === 'holder') return false;                                 // the pencil on the left controller touches, never a finger
   if (S.mode === 'check') return nearCorner(p);
   if (S.mode === 'drift') return SETOUT_KEYS.some(k => p.distanceTo(mS[k].clone().applyMatrix4(model.matrix)) < 0.15);
   if (c.userData.hand !== 'right' || Math.abs(p.y - (S.floorY ?? 0)) > 0.1) return false;   // on the floor only the right hand counts: you may lean on the left one
@@ -1153,7 +1236,11 @@ function startPivot(c) {
 function updateCapture() {
   if (S.cap) {
     const cap = S.cap;
-    if (cap.skip > 0) cap.skip--; else cap.samples.push(tipWorld(cap.c));
+    const held = S.mode === 'holder' && byHand('right');                                      // the holder is measured from the right controller, so both hands may move
+    if (S.mode === 'holder' && (!held || held.userData.lost || cap.c.userData.lost)) {
+      S.cap = null; cap.c.userData.ballMat.color.set(0xffe600); msg('The headset lost sight of a controller. Turn so it sees both, and touch that point again.'); return;
+    }
+    if (cap.skip > 0) cap.skip--; else cap.samples.push(held ? tipWorld(cap.c).applyMatrix4(held.matrixWorld.clone().invert()) : tipWorld(cap.c));
     if (cap.samples.length >= settings.captureFrames) {
       S.cap = null; cap.c.userData.ballMat.color.set(0xffe600);
       const mean = cap.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / cap.samples.length);
@@ -1178,7 +1265,7 @@ function updateCapture() {
       else if (r.rmsMM > 2.5) { msg(`The point slid (±${r.rmsMM.toFixed(1)} mm). Press Real tip setup again: press the point into a corner or dent so it cannot slide.`); speak(['sorry']); }
       else if (r.offset.length() > 0.4) { msg('That does not look like a point on the controller (over 40 cm away). Try again.'); speak(['sorry']); }
       else {
-        settings.tip[pv.c.userData.hand] = r.offset.toArray().map(x => +x.toFixed(5)); settings.tipRMS = +r.rmsMM.toFixed(1); saveSettings(settings);
+        settings.tip[pv.c.userData.hand] = r.offset.toArray().map(x => +x.toFixed(5)); settings.tipRMS = +r.rmsMM.toFixed(1); settings.tipBy = { ...settings.tipBy, [pv.c.userData.hand]: settings.tipRMS }; saveSettings(settings);
         controllers.forEach(c => c.userData.hand && setTip(c));
         msg(`Real tip set: ±${r.rmsMM.toFixed(1)} mm, ${(r.offset.length() * 100).toFixed(0)} cm from the controller. The yellow cone now sits on your pencil point – check it, then touch tile corners with the REAL point (feel the corner) and say "mark". You do not need to see it sharply any more.`);
         speak(['ok']);
@@ -1248,11 +1335,11 @@ function pollInput() {
     const gp = src.gamepad; if (!gp || src.hand) continue;
     const b = gp.buttons, sx = gp.axes[2] || 0, sy = gp.axes[3] || 0;
     if (src.handedness === 'right') {
-      const g = !!b[1]?.pressed, wasG = prevBtn.get('rGrip'); prevBtn.set('rGrip', g);
+      const held = S.holder || S.mode === 'holder', g = !held && !!b[1]?.pressed, wasG = prevBtn.get('rGrip'); prevBtn.set('rGrip', g);
       if (g && !wasG) grabStart();
       if (!g && wasG) grabEnd();
       if (grab) { grabUpdate(dt, sx); continue; }                    // while moving, the thumbstick turns the vault
-      if (pressed('rA', b[4]?.pressed)) act('align');
+      if (pressed('rA', b[4]?.pressed) && !held) act('align');         // with the corner piece a button can be pressed by accident
       if (pressed('rB', b[5]?.pressed)) act('measure');
       if (pressed('rR', sx > 0.7)) act('rowNext');
       if (pressed('rL', sx < -0.7)) act('rowPrev');
@@ -1329,7 +1416,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, people: people.on, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };
@@ -1346,7 +1433,7 @@ function onLinkMessage(m) {
     case 'settings': {
       const keys = ['okMM', 'warnMM', 'okDeg', 'warnDeg', 'cloudMM', 'holdMM', 'captureFrames'];
       const changed = keys.some(k => m.settings[k] != null && m.settings[k] !== settings[k]);
-      settings = { ...settings, ...m.settings, tip: settings.tip }; saveSettings(settings); drawHeat();
+      settings = { ...settings, ...m.settings, tip: settings.tip, tipBy: settings.tipBy }; saveSettings(settings); drawHeat();
       if (changed) msg('Settings updated from the laptop.');
       break;
     }
@@ -1407,7 +1494,7 @@ renderer.xr.addEventListener('sessionstart', async () => {
 });
 renderer.xr.addEventListener('sessionend', () => {
   recorder.stop();
-  session = null; S.inXR = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1; applyRows();
+  session = null; S.inXR = S.holder = false; HOLD.group.visible = false; S.mode = 'idle'; S.cap = S.pivot = null; hover = -1; applyRows();
   camera.fov = 40; camera.scale.set(1, 1, 1); camera.position.set(2.6, 2.0, 2.2); setTimeout(layout, 100);
   msg('Preview. Enter AR on the Quest to place the vault in your room.');
 });
@@ -1415,6 +1502,11 @@ let frameNo = 0;
 renderer.setAnimationLoop((t, frame) => {
   if (frame && session) {
     frameNo++;
+    for (const c of controllers) {                                                            // out of the cameras' view the headset only guesses where a controller is
+      const src = c.userData.src, pose = src && frame.getPose(src.targetRaySpace, refSpace); if (!src) continue;
+      if (pose && !pose.emulatedPosition) c.userData.tells = true;                             // a browser that never says "seen" cannot be asked: then only a missing pose counts
+      c.userData.lost = !pose || (pose.emulatedPosition && !!c.userData.tells);
+    }
     pollInput(); updateHandMenu(t); updatePointer(); updateTouch(t); updateCapture();
     let tracked = 0;
     for (const k of SETOUT_KEYS) {
@@ -1430,7 +1522,7 @@ renderer.setAnimationLoop((t, frame) => {
     if (frameNo % 90 === 1) drawRoom(frame);
   }
   studio.update(t);
-  updatePlacement();
+  updatePlacement(); if (session) updateHolder(t);
   const right = session && hover < 0 && controllers.find(c => c.userData.hand === 'right');          // the pointing ray was set in updatePointer
   people.update(t, camera, { hands: session ? controllers.map(c => c.userData.hand && tipWorld(c)) : [], ray: right ? raycaster : null, row: S.row, quiet: S.mode !== 'idle' });
   renderer.render(scene, camera);
@@ -1441,5 +1533,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]);      // start page, then the vaul
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
