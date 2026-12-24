@@ -44,9 +44,11 @@
     <h2>Voice</h2>
     <label class="f" for="liveKey">Google key for the live voice · <span id="liveStatus">no key</span></label>
     <div class="btns" style="margin-top:0"><input id="liveKey" type="password" placeholder="API key" autocomplete="off"><button class="primary" id="liveKeyBtn">Save key</button></div>
+    <label class="f" for="liveLang" style="margin-top:8px">Language</label>
+    <select id="liveLang"></select>
     <label class="f" for="liveVoice" style="margin-top:8px">Voice</label>
     <select id="liveVoice"></select>
-    <label class="f" for="liveAccent" style="margin-top:8px">Accent</label>
+    <label class="f" for="liveAccent" style="margin-top:8px">Accent (English only)</label>
     <select id="liveAccent"></select>
     <h3>Talk like you talk to a person</h3>
     <ol>
@@ -55,7 +57,8 @@
     <li><b>"Quiet"</b> pauses it, so you can talk to people in the room. Nothing you say leaves the headset until you say <b>"Oculus"</b>. It also goes quiet by itself after 3 minutes of silence.</li>
     <li>Ask anything: the vault, the news, the weather. <i>"Open YouTube and search for Guastavino vaults"</i>, <i>"write a message to my professor"</i> and <i>"open Google"</i> appear on the laptop, so you stay in AR.</li>
     <li>While you touch a tile or a mark, <b>"check"</b> and <b>"mark"</b> work at once, also when it is quiet ("mark").</li>
-    <li>Without a key or internet the older voice below takes over.</li>
+    <li><b>Language</b>: choose English, Arabic, Turkish, French or Spanish above or on the laptop, or say <i>"speak Arabic"</i>. <b>"Oculus"</b>, <b>"quiet"</b>, <b>"check"</b> and <b>"mark"</b> stay in English.</li>
+    <li>Without a key or internet the older voice below takes over. It speaks English only.</li>
     </ol>
     <h2 style="margin-top:24px">Older voice (Claude)</h2>
     <label class="f" for="claudeKey">Claude API key · <span id="claudeStatus">no API key</span></label>
@@ -154,6 +157,6 @@
   <button class="icon" id="prev" data-i="left" aria-label="Previous row"></button><b id="rowLabel">Row 1 / 13</b><button class="icon" id="next" data-i="right" aria-label="Next row"></button><button class="icon" id="rowPlay" data-i="play" title="Watch the vault being built" aria-label="Watch the vault being built"></button>
   <button id="all">Show all</button><span class="sep"></span><div id="arSlot"></div>
 </div>
-<script type="module" src="app.js?v=43"></script>
+<script type="module" src="app.js?v=44"></script>
 </body>
 </html>

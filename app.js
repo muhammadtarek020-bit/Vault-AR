@@ -12,7 +12,7 @@ import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadDat
   solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=16';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS } from './live.js?v=4';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=19';
 import { createMedia } from './media.js?v=12';
@@ -173,7 +173,7 @@ const motion = openStore('vaultAR.motion'), recorder = createRecorder(motion, { 
 // the live conversation (Google key): hears, thinks and speaks in one go; the older voice below is the fallback
 let inTool = false;
 const live = createLive({
-  get system() { return LIVE_SYSTEM.replaceAll('{accent}', LIVE_ACCENTS[getLiveAccent()]); }, tools: TOOLS,
+  get system() { return LIVE_SYSTEM.replace('{accent} ', getLiveLang() === 'en' ? LIVE_ACCENTS[getLiveAccent()] + ' ' : '').replace('{speak}', speakRule()); }, tools: TOOLS,
   runTool: (name, input) => { inTool = true; try { return runTool(name, input); } finally { inTool = false; } },
   vocabulary: ['Oculus', 'Catalan vault', 'timbrel', 'thrust line', 'anchor points', 'mortar', 'plaster', 'Rhino', 'UPC', 'A B foot line', 'C D foot line'],
   onStatus: s => { S.live = s; setVoiceStatus(s); },
@@ -346,7 +346,7 @@ Catalan vault practice you can advise on: first layer laid with fast-setting gyp
 })();
 
 const LIVE_SYSTEM = `# Who you are
-You are the voice inside a Meta Quest headset, helping a student build a Catalan vault by hand. Think of a brilliant, calm {accent} right-hand assistant from a science-fiction film: quick, warm, a little dry, never robotic, never flattering. Speak English with an unmistakably {accent} accent; if you are spoken to in another language, answer in that language. Say "sir" now and then, not every time.
+You are the voice inside a Meta Quest headset, helping a student build a Catalan vault by hand. Think of a brilliant, calm {accent} right-hand assistant from a science-fiction film: quick, warm, a little dry, never robotic, never flattering. {speak} Say "sir" now and then, not every time.
 
 # How you talk
 - This is a real spoken conversation. Answer straight away and short: usually one or two sentences. Go longer only when asked to explain or walk through something.
@@ -457,7 +457,7 @@ function runTool(name, input) {
     link.send({ type: 'note', title, text }); return 'It is on the laptop with a Copy button, and in the headset.';
   }
   if (name === 'go_quiet') return 'Quiet now.';
-  if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent]) return 'No such voice or accent.'; setTimeout(() => changeLive(null, input.voice, input.accent)); return 'Changing now.'; }
+  if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent] && !LIVE_LANGS[input.language]) return 'No such voice, accent or language.'; setTimeout(() => changeLive(null, input.voice, input.accent, input.language || (input.accent && 'en'))); return 'Changing now.'; }
   if (name === 'get_app_state') return stateText() + '\n' + strengthText();
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
   if (name === 'tile_info') {
@@ -545,11 +545,12 @@ function ask(q) {
   if (!voice.on || !live.usable) return askClaude(q);
   live.wake(false); live.tell(q);
 }
+function showLang() { const a = document.getElementById('liveAccent'); a.value = getLiveAccent(); a.disabled = getLiveLang() !== 'en'; document.getElementById('liveLang').value = getLiveLang(); }
 function setLiveKeyStatus() { document.getElementById('liveStatus').textContent = getLiveKey() ? live.failed || 'key saved' : 'no key'; dirty = true; }
-function changeLive(key, v, accent) {               // new key, voice or accent: start the line again with it
+function changeLive(key, v, accent, lang) {         // new key, voice, accent or language: start the line again with it
   const was = live.awake;
-  if (key != null) setLiveKey(key); if (v) setLiveVoice(v); if (accent) setLiveAccent(accent);
-  document.getElementById('liveVoice').value = getLiveVoice(); document.getElementById('liveAccent').value = getLiveAccent(); live.stop(); if (voice.on) live.start(voice.ctx); setLiveKeyStatus();
+  if (key != null) setLiveKey(key); if (v) setLiveVoice(v); if (accent) setLiveAccent(accent); if (lang) setLiveLang(lang);
+  document.getElementById('liveVoice').value = getLiveVoice(); showLang(); live.stop(); if (voice.on) live.start(voice.ctx); setLiveKeyStatus();
   if (was && getLiveKey()) { live.wake(false); live.tell('[APP] The user has just changed how you sound. Say hello in one short sentence, so they hear it.'); }      // only in a running conversation: quiet stays quiet
   if (voice.on && !getLiveKey()) setVoiceStatus('listening – say "Oculus"');
 }
@@ -557,7 +558,8 @@ function changeLive(key, v, accent) {               // new key, voice or accent:
   const pick = document.getElementById('liveVoice'), box = document.getElementById('liveKey');
   pick.innerHTML = Object.entries(LIVE_VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); pick.value = getLiveVoice();
   pick.onchange = () => changeLive(null, pick.value);
-  const say = document.getElementById('liveAccent'); say.innerHTML = Object.entries(LIVE_ACCENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); say.value = getLiveAccent(); say.onchange = () => changeLive(null, null, say.value);
+  const say = document.getElementById('liveAccent'); say.innerHTML = Object.entries(LIVE_ACCENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); say.onchange = () => changeLive(null, null, say.value);
+  const lang = document.getElementById('liveLang'); lang.innerHTML = Object.entries(LIVE_LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); lang.onchange = () => changeLive(null, null, null, lang.value); showLang();
   document.getElementById('liveKeyBtn').onclick = () => { changeLive(box.value); box.value = ''; };
   setLiveKeyStatus();
 }
@@ -1503,7 +1505,7 @@ function state() {
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
-    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };
+    liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveLang: getLiveLang(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };
 }
 function onLinkMessage(m) {
   switch (m.type) {
@@ -1528,7 +1530,7 @@ function onLinkMessage(m) {
     case 'clear': results = []; saveResults(); break;
     case 'claudeKey': setKey(m.key); setKeyStatus(); msg(m.key ? 'Claude API key received from the laptop.' : 'Claude API key removed.'); break;
     case 'ask': if (m.text) ask(String(m.text)); break;
-    case 'liveKey': changeLive(m.key ?? null, m.voice, m.accent); if (m.key != null) msg(m.key ? 'Google key received from the laptop. ' + (voice.on ? 'Say "Oculus".' : 'Press Enable voice.') : 'Google key removed.'); break;
+    case 'liveKey': changeLive(m.key ?? null, m.voice, m.accent, m.lang); if (m.key != null) msg(m.key ? 'Google key received from the laptop. ' + (voice.on ? 'Say "Oculus".' : 'Press Enable voice.') : 'Google key removed.'); break;
     case 'recGet': motion.recs().then(async l => { const rec = l.find(r => r.id === m.id); if (rec) link?.send({ type: 'recPart', rec: m.i < rec.n - 1 ? { ...rec, events: [] } : rec, i: m.i, buf: await motion.part(m.id, m.i) }); }).catch(() => { }); break;
     case 'recDelete': recorder.remove(m.id).catch(() => { }); break;
     case 'opened': waitingOpen[0]?.(!!m.ok); break;

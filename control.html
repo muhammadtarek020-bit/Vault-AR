@@ -165,10 +165,11 @@
         <label class="f">Google key for the live voice (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:inherit">get a free key</a>)</label>
         <input type="password" id="liveKey" placeholder="API key" autocomplete="off">
         <div class="btns"><button class="primary" id="sendLive">Send to headset</button><button id="forgetLive">Remove</button></div>
+        <label class="f" style="margin-top:8px">Language<select id="langPick"></select></label>
         <label class="f" style="margin-top:8px">Voice<select id="livePick"></select></label>
-        <label class="f" style="margin-top:8px">Accent<select id="accentPick"></select></label>
+        <label class="f" style="margin-top:8px">Accent (English only)<select id="accentPick"></select></label>
         <div class="hint" id="liveInfo">Headset: –</div>
-        <div class="hint">Say "Oculus" and talk. Say "quiet" to pause it. On the free plan Google may use what is said to improve its products.</div>
+        <div class="hint">Say "Oculus" and talk. Say "quiet" to pause it. These two words stay in English in every language. On the free plan Google may use what is said to improve its products.</div>
         <h3>Older voice (used without a Google key)</h3>
         <label class="f">Claude API key (stays on this laptop and the headset)</label>
         <input type="password" id="claudeKey" placeholder="sk-ant-…">
@@ -324,6 +325,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=52"></script>
+<script type="module" src="control.js?v=53"></script>
 </body>
 </html>

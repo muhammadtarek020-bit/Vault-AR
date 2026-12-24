@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
 import { host } from './sync.js?v=6';
-import { LIVE_VOICES, LIVE_ACCENTS } from './live.js?v=4';
+import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=7';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
@@ -94,13 +94,17 @@ $('livePick').value = localStorage.getItem('vaultAR.desk.liveVoice') || 'Charon'
 $('accentPick').innerHTML = Object.entries(LIVE_ACCENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('accentPick').value = localStorage.getItem('vaultAR.desk.liveAccent') || 'en-GB';
 $('accentPick').onchange = () => { localStorage.setItem('vaultAR.desk.liveAccent', $('accentPick').value); send({ type: 'liveKey', accent: $('accentPick').value }); };
+$('langPick').innerHTML = Object.entries(LIVE_LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('langPick').value = localStorage.getItem('vaultAR.desk.liveLang') || 'en';
+const accentFits = () => { $('accentPick').disabled = $('langPick').value !== 'en'; }; accentFits();      // accents exist for English only
+$('langPick').onchange = () => { localStorage.setItem('vaultAR.desk.liveLang', $('langPick').value); accentFits(); send({ type: 'liveKey', lang: $('langPick').value }); };
 $('livePick').onchange = () => { localStorage.setItem('vaultAR.desk.liveVoice', $('livePick').value); send({ type: 'liveKey', voice: $('livePick').value }); };
 $('liveKey').value = localStorage.getItem(LIVESTORE) || '';
 $('sendLive').onclick = () => {
   const key = $('liveKey').value.trim(); if (!key) { toast('Paste the Google key first.'); return; }
   localStorage.setItem(LIVESTORE, key);
   if (!link?.connected) { toast('Key saved on the laptop. Connect the headset, then press Send again.'); return; }
-  send({ type: 'liveKey', key, voice: $('livePick').value, accent: $('accentPick').value }); toast('Key sent to the headset.');
+  send({ type: 'liveKey', key, voice: $('livePick').value, accent: $('accentPick').value, lang: $('langPick').value }); toast('Key sent to the headset.');
 };
 $('forgetLive').onclick = () => { localStorage.removeItem(LIVESTORE); $('liveKey').value = ''; send({ type: 'liveKey', key: '' }); toast('Google key removed from the laptop and the connected headset.'); };
 // things she opens or writes for you: they stay on the screen until you close them
@@ -731,7 +735,7 @@ function renderState() {
   $('sRes').textContent = on && hs.residuals ? hs.residuals.map((v, i) => `${hs.fitKeys?.[i] ?? ''} ${v}`).join(' · ') + ' mm' : '–';
   $('sMode').textContent = on ? hs.mode : '–';
   $('claudeInfo').textContent = on ? 'Headset: ' + (hs.claudeKey ? 'key set, ready' : 'no key yet – press Send to headset') + (hs.tts ? ' · voice: ' + (hs.tts === 'laptop' ? 'natural (from this laptop)' : hs.tts === 'none' ? 'waiting for the natural voice on this laptop' : hs.tts) : '') + (hs.claudeModel ? ' · model: ' + (MODELS[hs.claudeModel]?.label.split(' –')[0] || hs.claudeModel) : '') + (hs.claudeModel === 'opus' && hs.claudeFast === false ? ' · fast mode not available on this key' : '') + (hs.music ? ' · music ' + hs.music : '') + (hs.ttsError ? ' · last voice problem: ' + hs.ttsError : '') : 'Headset: not connected';
-  if (on) for (const [id, v] of [['livePick', hs.liveVoice], ['accentPick', hs.liveAccent]]) if (v && document.activeElement !== $(id)) $(id).value = v;      // changed in the headset, by voice for example
+  if (on) for (const [id, v] of [['livePick', hs.liveVoice], ['accentPick', hs.liveAccent], ['langPick', hs.liveLang]]) if (v && document.activeElement !== $(id)) { $(id).value = v; accentFits(); }      // changed in the headset, by voice for example
   $('liveInfo').textContent = 'Headset: ' + (!on ? 'not connected' : !hs.liveKey ? 'no Google key yet' : hs.voice === 'on' ? hs.liveStatus || 'key set' : 'key set – press Enable voice in the headset');
   $('sVoice').textContent = 'Voice: ' + (on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–');
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
