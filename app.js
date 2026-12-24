@@ -23,7 +23,7 @@ import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=3';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
-import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=1';
+import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=2';
 import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill } from './holder.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -160,7 +160,7 @@ for (const k of SETOUT_KEYS) {
 let settings = loadSettings();
 const S = {
   row: Math.min(NROWS, Math.max(1, +localStorage.getItem(K.row) || 1)),
-  showAll: false, labels: true, grid: true, stepIdx: 1,
+  showAll: false, vault: true, labels: true, grid: true, stepIdx: 1,
   scaleIdx: Math.max(0, SCALES.indexOf(+localStorage.getItem(K.scale) || 1)),
   locked: localStorage.getItem(K.locked) === '1',
   fw: FORM ? +localStorage.getItem('vaultAR.fw') || 0 : 0, onBase: localStorage.getItem('vaultAR.onBase') === '1',      // formwork step (formwork.js), and whether the marks touched were those on its base plate
@@ -235,8 +235,8 @@ function voiceCommand(id) {
       if (!S.locked && !S.fit) return speak(['align_first']);
       if (!S.locked) act('lock'); return speak(['locked']);
     case 'unlock': if (S.locked) act('lock'); return speak([S.locked ? 'sorry' : 'unlocked']);
-    case 'showAll': if (!S.showAll) act('all'); return speak(['showing_all']);
-    case 'hideRows': if (S.showAll) act('all'); return speak(['hiding']);
+    case 'showAll': if (!allOn()) act('all'); return speak(['showing_all']);
+    case 'hideRows': if (allOn()) act('all'); return speak(['hiding']);
     case 'labelsOn': if (!S.labels) act('labels'); return speak(['labels_on']);
     case 'labelsOff': if (S.labels) act('labels'); return speak(['labels_off']);
     case 'repeat': { const r = (fwOn() ? formChecks : results).at(-1); return speak(r ? resultKeys(r) : ['nothing_repeat']); }
@@ -390,7 +390,7 @@ function stateText() {
     `headset battery: ${battery ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' (charging)' : ' (not charging)') : 'not reported by the browser'}`,
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
-    `current row: ${S.row} of ${NROWS}; show all rows: ${S.showAll}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
+    `current row: ${S.row} of ${NROWS}; show all rows: ${allOn()}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
     `formwork: ${!S.fw ? 'off' : `step ${S.fw} of 8, ${STEPS[S.fw].name}; ${S.onBase ? 'aligned on the base plate' : 'aligned on the floor marks, not yet on the base plate'}; ${progressText(FORM, S.fw, formChecks) || 'nothing to check in this step'}`}`,
     `mode: ${S.mode}${S.mode === 'check' && !fwOn() ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `on-screen message: ${S.msg}`,
@@ -489,8 +489,8 @@ function runTool(name, input) {
     case 'formwork_step': if (!(input.row >= 1 && input.row <= OUT)) return 'Formwork steps go from 1 to 8.'; setStep(input.row); break;
     case 'lock': if (!S.fit) return 'Not possible: align first.'; if (!S.locked) act('lock'); break;
     case 'unlock': if (S.locked) act('lock'); break;
-    case 'show_all_rows': if (!S.showAll) act('all'); break;
-    case 'hide_rows': if (S.showAll) act('all'); break;
+    case 'show_all_rows': if (!allOn()) act('all'); break;
+    case 'hide_rows': if (allOn()) act('all'); break;
     case 'labels_on': if (!S.labels) act('labels'); break;
     case 'labels_off': if (S.labels) act('labels'); break;
     case 'cancel': act('cancel'); break;
@@ -615,18 +615,18 @@ function applyRows() {
     const r = i + 1;
     const col = S.holder ? HOLD_BLUE : g.color; g.current.children[0].material.color.set(col); g.current.children[1].material.uniforms.uColor.value.set(col);      // with the tile holder green only means "right"
     const now = S.inXR && r === S.row && (!S.fw || S.fw === TILES), wait = fwOn(); g.current.visible = now; g.labels.visible = now && S.labels;
-    g.done.visible = S.inXR && !wait && (r < S.row || S.fw === OUT); g.ghost.visible = S.inXR && (wait || r > S.row) && S.showAll && S.fw !== OUT;
+    g.done.visible = S.inXR && (wait ? S.vault : r < S.row || S.fw === OUT); g.ghost.visible = S.inXR && !wait && r > S.row && allOn() && S.fw !== OUT; g.ghost.material.opacity = S.fw ? 0.4 : 0.18;      // with the formwork on, the tiles are always seen on the wood
   });
   const fwSeen = S.inXR || (!opening && studio.demo === null) ? S.fw : 0; form?.show(fwSeen, S.labels && S.inXR); studio.group.visible = !S.inXR; preview.visible = !S.inXR && !placing(fwSeen); renderer.shadowMap.enabled = !S.inXR;
   if (S.inXR) studio.demo = null; studio.paint(studio.demo ?? S.row);
   localStorage.setItem(K.row, S.row);
   document.getElementById('rowLabel').textContent = placing(fwSeen) || fwSeen === OUT ? STEPS[S.fw].name : `Row ${studio.demo || S.row} / ${NROWS}`;
-  document.getElementById('all').textContent = (S.inXR ? S.showAll : !studio.building) ? 'Hide later rows' : 'Show all';
+  document.getElementById('all').textContent = S.inXR && withForm() ? (S.vault ? 'Hide tiles' : 'Show tiles') : (S.inXR ? S.showAll : !studio.building) ? 'Hide later rows' : 'Show all';
   document.getElementById('scaleBtn').textContent = `Scale 1:${SCALES[S.scaleIdx]}`;
   drawMenu(); dirty = true;
 }
 function msg(t) { S.msg = t; document.getElementById('status').textContent = t; drawMenu(); dirty = true; }
-const fwOn = () => placing(S.fw);
+const fwOn = () => placing(S.fw), withForm = () => S.fw > 0 && S.fw < OUT, allOn = () => withForm() ? S.vault : S.showAll;
 function setStep(fw, row = S.row) {                              // 0 = no formwork, then its steps, the tiles, and taking the frame out
   if (fw && !FORM) { msg('The formwork could not be loaded. Check the internet and open the page again.'); return; }
   const was = S.fw; S.fw = Math.max(0, Math.min(OUT, Math.round(fw) || 0)); S.row = row; studio.demo = null;
@@ -708,7 +708,7 @@ function act(id) {
       applyRows(); break;
     case 'rowPrev': case 'rowNext': { const n = stepOn(S.fw, S.row, id === 'rowNext' ? 1 : -1, NROWS); setStep(n.fw, n.row); break; }
     case 'form': setStep(S.fw ? 0 : +localStorage.getItem('vaultAR.fwLast') || 1); break;
-    case 'all': if (S.inXR) { S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
+    case 'all': if (S.inXR) { if (withForm()) S.vault = !S.vault; else S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
     case 'labels': S.labels = !S.labels; applyRows(); break;
     case 'grid': S.grid = !S.grid; drawMenu(); dirty = true; break;
     case 'people': people.show(!people.on); if (people.on) msg('People are beside the vault, at real size. Walk up to one and touch them.'); drawMenu(); dirty = true; break;
@@ -1015,7 +1015,7 @@ const PAGES = {
   build: () => [
     [btn('measure', fwOn() ? 'Check a point' : S.mode === 'check' ? `Check tile (${S.tmp.length}/2)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
     S.fw ? [btn('rowPrev', 'Previous step'), btn('rowNext', 'Next step')] : [btn('rowPrev', 'Previous row'), btn('rowNext', 'Next row')],
-    [btn('all', fwOn() ? (S.showAll ? 'Vault: shown' : 'Vault: hidden') : S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
+    [btn('all', withForm() ? (S.vault ? 'Tiles: shown' : 'Tiles: hidden') : S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
@@ -1544,7 +1544,7 @@ function drawRoom(frame) {
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
     anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, fw: S.fw, onBase: S.onBase, nrows: NROWS,
-    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: S.showAll, labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
+    scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: allOn(), labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
     liveKey: !!getLiveKey(), liveVoice: getLiveVoice(), liveAccent: getLiveAccent(), liveLang: getLiveLang(), liveStatus: live.failed || S.live || '', claudeKey: assistant.hasKey, claudeFast: assistant.fast, claudeModel: assistant.model, music: media.state === 'stopped' ? '' : media.state + (media.title ? ': ' + media.title : ''), tts: speaker.active, recording: recorder.on, recs: recorder.list.map(({ id, n }) => ({ id, n })), ttsError: speaker.lastError };

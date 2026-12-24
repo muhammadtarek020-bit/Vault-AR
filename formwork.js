@@ -80,7 +80,7 @@ export function createForm(F, { rods, label, solid = false }) {
     const parts = F.parts.filter(p => STEPS[fw].kinds.includes(p.kind)), now = new THREE.Group(), done = new THREE.Group(), names = new THREE.Group(), pts = pointsOf(F, fw);
     if (parts.length) {
       now.add(body(parts, wood(NOW)), solid || !rods ? lines(parts, 0x3a2a1c, 0.7) : rods(edges(parts), 0.0012, NOW));
-      if (solid) done.add(body(parts, wood(WOOD)), lines(parts, 0x3a2a1c, 0.45)); else done.add(lines(parts, WOOD, 0.4));
+      if (solid) done.add(body(parts, wood(WOOD)), lines(parts, 0x3a2a1c, 0.45)); else done.add(rods ? rods(edges(parts), 0.0007, WOOD, 0.6) : lines(parts, WOOD, 0.6));
     }
     if (fw === OUT) { const g = new THREE.Group(); g.add(lines(F.parts.filter(p => ['arch', 'brace', 'pin', 'slat'].includes(p.kind)), NOW, 0.9)); g.position.y = -F.drop / 1000; now.add(g); }
     const dots = pts.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(solid ? 0.011 : 0.006, 12, 8), new THREE.MeshBasicMaterial({ depthTest: solid }), pts.length) : null;

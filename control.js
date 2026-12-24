@@ -18,7 +18,7 @@ import { createPeople } from './people.js?v=3';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=2';
-import { STEPS, TILES, OUT, placing, stepOn, loadForm, liftOf, progressText, formCSV, createForm } from './formwork.js?v=1';
+import { STEPS, TILES, OUT, placing, stepOn, loadForm, liftOf, progressText, formCSV, createForm } from './formwork.js?v=2';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -763,7 +763,7 @@ function renderState() {
   $('sVoice').textContent = 'Voice: ' + (on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–');
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';
-  $('allBtn').textContent = on && hs.showAll ? 'Hide later rows' : 'Show all rows';
+  $('allBtn').textContent = fwNow() > 0 && fwNow() < OUT ? (on && hs.showAll ? 'Hide the tiles' : 'Show the tiles') : on && hs.showAll ? 'Hide later rows' : 'Show all rows';
   $('recBtn').textContent = on && hs.recording ? 'Stop recording' : 'Record movement';
   document.querySelectorAll('[data-act=measure]').forEach(b => { b.textContent = placing(fwNow()) ? 'Check point' : 'Check tile'; });
   $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
