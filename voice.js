@@ -51,7 +51,7 @@ export function tileKeys(name) {                      // "C04-R03" -> tile, colu
 }
 // spoken version of a tile-check result
 export function resultKeys(r) {
-  const k = [...tileKeys(r.tile), { OK: 'st_ok', CHECK: 'st_check', FIX: 'st_fix' }[r.status]];
+  const k = [...(r.tile ? tileKeys(r.tile) : []), { OK: 'st_ok', CHECK: 'st_check', FIX: 'st_fix' }[r.status]];
   if (r.status === 'OK') {
     k.push('no_correction');
     if (r.next) k.push('continue_with', ...tileKeys(r.next).slice(1));

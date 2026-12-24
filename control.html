@@ -131,6 +131,8 @@
           <button class="r" data-act="all" id="allBtn">Show all rows</button>
           <button class="r" data-act="labels" id="labelsBtn">Labels</button>
         </div>
+        <label class="f" style="margin-top:8px">Wooden formwork<select id="formPick"></select></label>
+        <div class="hint" id="formSay"></div>
         <div class="hint">Check tile: in the headset, put the tip on the lower corner of the tile and say "check", then on the upper corner of the same side and say "check". The result, with its precision (±mm), appears in the maps.</div>
       </div>
     </section>
@@ -213,6 +215,15 @@
         <div class="hint" id="mapHover" style="min-height:40px"></div>
         <div class="stats" id="mapStats"></div>
         <div class="verdict" id="mapVerdict"></div>
+      </div>
+      <div class="card" id="formCard" hidden>
+        <h2>Formwork checks (<span id="nForm">0</span>)</h2>
+        <div class="hint" id="formNow" style="margin:0 0 8px"></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Point</th><th>Status</th><th>off</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th></tr></thead>
+          <tbody id="formBody"></tbody>
+        </table></div>
+        <div class="btns"><button class="primary" id="formCsv">CSV</button><button class="danger" id="formClear">Clear</button></div>
       </div>
       <div class="card" id="detail">
         <h2>Tile check</h2>
@@ -325,6 +336,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=54"></script>
+<script type="module" src="control.js?v=55"></script>
 </body>
 </html>
