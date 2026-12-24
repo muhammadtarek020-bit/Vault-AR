@@ -3,12 +3,12 @@
 import * as THREE from 'three';
 import { toV } from './core.js?v=8';
 const V = (...a) => new THREE.Vector3(...a), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { const f = clamp((x - a) / (b - a)); return f * f * (3 - 2 * f); };
-const LINE = 0.0165, UP = 0.275, LO = 0.3;                        // m between two slices; upper and lower arm
+const LINE = 0.014, UP = 0.275, LO = 0.385;                      // m between two slices; upper arm, forearm with hand
 const CREAM = 'vec3(1., .965, .91)', DARK = 'vec3(.10, .07, .05)';
 // where each one stands and how the arms rest (tip and elbow direction, in the figure's own frame; first arm = +x side)
 const CAST = {
-  adult: { at: [-1.62, -0.25], turn: 1.15, girth: 0.3, long: 6.4, rest: [[0.03, 1.21, 0.2], [-0.25, 0.86, 0.05]], elbow: [[0.7, -1, -0.2], [-0.4, -0.2, -1]] },
-  child: { at: [0.0, -0.45], turn: 0.15, girth: 0.32, long: 6.2, rest: [[0.24, 0.87, 0.05], [-0.24, 0.87, 0.05]], elbow: [[0.4, -0.2, -1], [-0.4, -0.2, -1]] },
+  adult: { at: [-1.62, -0.25], turn: 1.15, girth: 0.3, long: 6.4, rest: [[0.235, 0.76, 0.07], [-0.235, 0.76, 0.05]], elbow: [[0.4, -0.2, -1], [-0.4, -0.2, -1]] },
+  child: { at: [0.0, -0.45], turn: 0.15, girth: 0.32, long: 6.2, rest: [[0.23, 0.77, 0.05], [-0.23, 0.77, 0.05]], elbow: [[0.4, -0.2, -1], [-0.4, -0.2, -1]] },
   builder: { at: [1.76, -0.45], turn: -Math.PI / 2, girth: 0.4, long: 6.2, rest: [[0.09, 0.9, 0.5], [-0.09, 0.9, 0.5]], elbow: [[0.5, -1, 0], [-0.5, -1, 0]] },
 };
 const ORDER = ['child', 'adult', 'builder'];
@@ -21,7 +21,7 @@ export function readPeople(buf) {
 // two straight bones from the shoulder to the hand; `up` and `lo` move the arm as it was modelled (stretched out) into place
 const q1 = new THREE.Quaternion(), d1 = V(), d2 = V(), side = V(), tmpM = new THREE.Matrix4();
 export function bendArm(arm, shoulder, hand, elbow, up, lo) {
-  const s = V(...arm.s), rest = V(...arm.e).sub(s).normalize(), to = d1.copy(hand).sub(shoulder), far = clamp(to.length(), 0.06, UP + LO - 0.002); to.normalize();
+  const s = V(...arm.s), rest = V(...arm.e).sub(s).normalize(), to = d1.copy(hand).sub(shoulder), far = clamp(to.length(), LO - UP + 0.02, UP + LO - 0.002); to.normalize();
   const along = (UP * UP - LO * LO + far * far) / (2 * far), out = Math.sqrt(Math.max(0, UP * UP - along * along));
   side.copy(elbow).addScaledVector(to, -elbow.dot(to)).normalize();
   const e = V().copy(shoulder).addScaledVector(to, along).addScaledVector(side, out), tip = V().copy(shoulder).addScaledVector(to, far);
@@ -52,7 +52,7 @@ void main() {
   for (int i = 0; i < 2; i++) { vec3 d = (vP - uHand[i].xyz) * uSize; float g = uHand[i].w * exp(-dot(d, d) / .034); s -= .7 * g * d.y; open = max(open, g); }   // the slices part around a hand
   float lit = .5 + .5 * dot(normalize(vN), normalize(vec3(-.45, .75, .5))), half_ = mix(.05, .28, lit * lit) * (1. - .45 * open);                    // slices swell where the light falls, like an engraving: that gives the body its volume
   float c = s / ${LINE}, w = fwidth(c), l = 1. - smoothstep(half_, half_ + w * 1.2, abs(fract(c) - .5));
-  l = mix(l, 2. * half_, smoothstep(.4, .8, w));
+  l = mix(l, 2. * half_ + .12, smoothstep(.28, .5, w));                        // far away the lines melt into one calm shape instead of shimmering
   float rim = 1. - abs(dot(normalize(vN), normalize(vE))), edge = exp(-(uRise - y) / .05), band = exp(-pow((y - uBand) / .06, 2.));
   float a = l * clamp(.6 + .3 * rim + .25 * uWarm + .4 * open + edge + .5 * band, 0., 1.), back = uDim + .16 * pow(rim, 3.) + .10 * band;
   gl_FragColor = vec4(mix(${DARK}, ${CREAM}, a / max(a, back + .001) * step(back, a) + .5 * band * (1. - l)), max(a, back));
@@ -91,7 +91,7 @@ export function contourFigure(p, uDim, bones = 6) {
 }
 
 // calm: no movement (reduced motion). dim: how dark the space between the slices is – more in a bright real room
-export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?v=1' } = {}) {
+export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?v=2' } = {}) {
   const group = new THREE.Group(); group.visible = false;
   const { crown_m: crown, catenary_a_m: A, half_span_m: half } = data.profile, all = data.tiles.flatMap(t => t.c), top = Math.max(...all.map(p => p[2])), deep = Math.max(...all.map(p => p[1]));
   const under = x => crown - A * (Math.cosh(x / A) - 1);
@@ -161,7 +161,7 @@ export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?
       // head: at you when you are close, else at the vault, with a glance at you now and then
       const you = Math.max(m.near, calm ? 0 : smooth(0.55, 0.8, Math.sin(T * 0.37 + m.phase * 2.1))) * (m.t >= 0 && m.t < cast.long - 1.6 ? 0.15 : 1);
       if (m.name === 'child') look.copy(m.goal).y += 0.05; else if (m.name === 'adult') look.set(0, top * 0.8, -0.5); else look.copy(m.tile.position);
-      const face = to => { P.copy(to).applyMatrix4(m.inv).sub(box.set(...p.neck)).add(box.set(0, -0.15, 0)); return [clamp(Math.atan2(P.x, P.z), -1.1, 1.1), clamp(-Math.atan2(P.y, Math.hypot(P.x, P.z)), -0.62, 0.5)]; };
+      const face = to => { P.copy(to).applyMatrix4(m.inv).sub(box.set(...p.neck)).add(box.set(0, -0.15, 0)); return [clamp(Math.atan2(P.x, P.z), -1.1, 1.1), clamp(-Math.atan2(P.y, Math.hypot(P.x, P.z)), -0.62, 0.3)]; };
       const v = face(look), y = face(eye); if (m.name === 'child' && m.t < 0) v[1] = Math.max(v[1], -0.2);
       const f = calm ? 1 : Math.min(1, dt * 3.2); m.yaw += (v[0] + (y[0] - v[0]) * you - m.yaw) * f; m.pitch += (v[1] + (y[1] - v[1]) * you - m.pitch) * f;
       const sway = calm ? 0 : 0.008 * Math.sin(T * 0.6 + m.phase); B[0].makeRotationZ(sway);

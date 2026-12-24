@@ -14,10 +14,10 @@ import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } fr
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
-import { createPeople } from './people.js?v=2';
+import { createPeople } from './people.js?v=3';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
-import { createGhost } from './ghost.js?v=1';
+import { createGhost } from './ghost.js?v=2';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);

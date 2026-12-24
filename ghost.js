@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { W, HAND } from './motion.js?v=3';
 import { BW, SEEN, rowAt } from './body.js?v=2';
-import { readPeople, contourFigure } from './people.js?v=2';
+import { readPeople, contourFigure } from './people.js?v=3';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, UP = V(0, 1, 0);
 // the standing figure as it was modelled, facing +z; its left is +x
@@ -66,7 +66,7 @@ export function plan(F, J) {
   return { n, size, head, yaw, feet, hands };
 }
 
-export function createGhost(F, J, { calm = false, url = 'people.bin?v=1', onReady = () => { }, onError = () => { } } = {}) {
+export function createGhost(F, J, { calm = false, url = 'people.bin?v=2', onReady = () => { }, onError = () => { } } = {}) {
   const group = new THREE.Group(), P = plan(F, J); let fig = null, last = [0, -Infinity];
   const pose = (t, laid) => {
     last = [t, laid]; if (!fig || !P) return; const { B, U, arms } = fig, S = P.size, n = P.n; let i = 0, z = n - 1; while (i < z) { const m = (i + z + 1) >> 1; if (F[m * W] <= t) i = m; else z = m - 1; }
@@ -83,10 +83,10 @@ export function createGhost(F, J, { calm = false, url = 'people.bin?v=1', onRead
       const end = limb([A, K, C], A.clone().applyMatrix4(B[0]), foot, V(0, 0, 1).applyQuaternion(fy).addScaledVector(left, s ? -0.25 : 0.25), Y, B[bone], B[bone + 1]); put(B[bone + 2], C, end, fy);
     });
     arms.forEach((rest, s) => {                                    // 0 = left arm
-      const h = P.hands[s], k = s ? -1 : 1, sh = rest[0].clone().applyMatrix4(B[0]), idle = sh.clone().add(V(k * 0.07, -0.52, 0.08).applyQuaternion(Y)), at = r => V(F[r * W + h.at + 1], F[r * W + h.at + 3], -F[r * W + h.at + 2]).divideScalar(S), A = h.a[i], Z = h.b[j]; let hand = idle;
+      const h = P.hands[s], k = s ? -1 : 1, sh = rest[0].clone().applyMatrix4(B[0]), idle = sh.clone().add(V(k * 0.065, -0.63, 0.07).applyQuaternion(Y)), at = r => V(F[r * W + h.at + 1], F[r * W + h.at + 3], -F[r * W + h.at + 2]).divideScalar(S), A = h.a[i], Z = h.b[j]; let hand = idle;
       if (A === i && Z === j) hand = at(i).lerp(at(j), v);
       else { const ta = A < 0 ? Infinity : t - F[A * W], tz = Z < 0 ? Infinity : F[Z * W] - t; if (ta + tz < 1.2) hand = at(A).lerp(at(Z), smooth(0, ta + tz, ta)); else if (Math.min(ta, tz) < 0.6) hand = at(ta < tz ? A : Z).lerp(idle, smooth(0, 0.6, Math.min(ta, tz))); }      // out of sight: the arm sinks to the side
-      if (hand !== idle) { const to = V().copy(hand).sub(sh), far = to.length(); to.divideScalar(far || 1); hand.addScaledVector(to, 0.06); sh.addScaledVector(to, clamp(far - 0.6, 0, 0.16)); }      // the headset gives the palm, the arm ends at the fingertips; on a long reach the shoulder comes along
+      if (hand !== idle) { const to = V().copy(hand).sub(sh), far = to.length(); to.divideScalar(far || 1); hand.addScaledVector(to, 0.075); sh.addScaledVector(to, clamp(far - 0.585, 0, 0.16)); }      // the headset gives the palm, the arm ends at the fingertips; on a long reach the shoulder comes along
       const pole = seen(1 + s, 3 + s) ? joint(3 + s).sub(joint(1 + s)) : V(k * 0.6, -0.7, -0.35).applyQuaternion(Y); limb(rest, sh, hand, pole, T, B[2 + s * 2], B[3 + s * 2]);
     });
     fig.shadow.position.set(hip.x * S, 0.004, hip.z * S); const since = t - laid; U.uBand.value = calm || since < 0 || since > 1.6 ? -9 : -0.1 + since * 1.35;      // a tile is laid: light runs up the builder
