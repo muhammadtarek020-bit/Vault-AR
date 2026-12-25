@@ -122,7 +122,7 @@ export const JOINTS = {
   tape: { label: 'Tape', ft: 0.03 },
 };
 export const MATERIALS = {
-  tile: { label: 'Catalan tile (rasilla)', density: 1800, layerMM: null, fc: 10, joint: 'mortar', tol: [5, 10, 1, 2],
+  tile: { label: 'Catalan tile (rasilla)', density: 1800, layerMM: 14, fc: 10, joint: 'mortar', tol: [5, 10, 1, 2],
     note: 'Thin fired-clay tiles laid with fast-setting gypsum, then mortar. Heavy and stiff; holds by compression.' },
   clay: { label: 'Clay (unfired / air-dried)', density: 1700, layerMM: 15, fc: 2, joint: 'slip', tol: [3, 6, 1, 2],
     note: 'Heavy and weak until fired; joints with slip are weak, so it behaves almost like dry masonry. Shrinks about 5–8 % while drying, so deviation grows.' },
@@ -130,7 +130,7 @@ export const MATERIALS = {
     note: 'Very light; glued joints carry bending, so it rarely fails by thrust. It fails by crushing, buckling and humidity. Soft edges: expect 2–4 mm.' },
   wood: { label: 'Wood (plywood / MDF)', density: 600, layerMM: 6, fc: 25, joint: 'glue', tol: [1, 2, 0.5, 1],
     note: 'Light, strong and cut precisely (laser / CNC), so tolerances are tight. Glued joints make it work as a stiff shell.' },
-  foam: { label: 'Foam (XPS / EPS)', density: 30, layerMM: 20, fc: 0.2, joint: 'tape', tol: [2, 5, 1, 2],
+  foam: { label: 'Foam (XPS / EPS)', density: 30, layerMM: 10, fc: 0.2, joint: 'tape', tol: [2, 5, 1, 2],
     note: 'Extremely light but soft: it dents and crushes under point loads long before the arch shape matters. Hot-wire cut edges are about ±2 mm.' },
   custom: { label: 'Custom…', density: 1000, layerMM: 10, fc: 5, joint: 'dry', tol: [3, 6, 1, 2], note: 'Set your own values below.' },
 };

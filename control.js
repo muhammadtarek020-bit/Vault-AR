@@ -9,7 +9,7 @@ import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
 import { host } from './sync.js?v=6';
 import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
-import * as AN from './analysis.js?v=7';
+import * as AN from './analysis.js?v=8';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
@@ -18,11 +18,11 @@ import { createPeople } from './people.js?v=3';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=2';
-import { STEPS, TILES, OUT, placing, stepOn, loadForm, liftOf, progressText, formCSV, createForm } from './formwork.js?v=2';
+import { STEPS, TILES, OUT, placing, stepOn, loadForm, liftOf, progressText, formCSV, createForm } from './formwork.js?v=3';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
-const data = await loadData();
+const data = await loadData('vault_guides.json?v=2');
 let settings = loadSettings();
 let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;

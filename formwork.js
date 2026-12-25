@@ -26,7 +26,7 @@ export function stepOn(fw, row, d, rows) {
   return fw + d === TILES ? { fw: TILES, row: 1 } : { fw: Math.max(1, fw + d), row };
 }
 
-export async function loadForm(url = 'formwork.json?v=1') {
+export async function loadForm(url = 'formwork.json?v=2') {
   const r = await fetch(url); if (!r.ok) throw new Error('formwork.json ' + r.status);
   return r.json();
 }

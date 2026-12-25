@@ -16,14 +16,14 @@ import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VO
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=20';
 import { createMedia } from './media.js?v=12';
-import * as AN from './analysis.js?v=7';
+import * as AN from './analysis.js?v=8';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=3';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
-import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=2';
+import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=3';
 import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill } from './holder.js?v=2';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -44,7 +44,7 @@ if (params.has('emulate')) {
   const { XRDevice, metaQuest3 } = await import('https://esm.sh/iwer@2');
   const dev = new XRDevice(metaQuest3); dev.installRuntime({ forceInstall: true }); window.__xrDevice = dev;
 }
-const data = await loadData();
+const data = await loadData('vault_guides.json?v=2');
 const NROWS = data.rows;
 const mS = data.setoutV;                                   // model set-out marks (three space)
 const mMid = SETOUT_KEYS.reduce((a, k) => a.add(mS[k]), new THREE.Vector3()).multiplyScalar(0.25);
@@ -328,7 +328,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
-- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × 14 mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
+- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × ${data.tile_mm} mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
 - Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
 `A–B ${dist('A', 'B')} mm, C–D ${dist('C', 'D')} mm, A–C ${dist('A', 'C')} mm, B–D ${dist('B', 'D')} mm, diagonals ${dist('A', 'D')} mm (if both diagonals match, the rectangle is square).
 - Coordinates (mm, Rhino): X along A–B, Y from the A–B foot towards the C–D foot, Z up.
