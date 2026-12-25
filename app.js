@@ -14,7 +14,7 @@ import { join } from './sync.js?v=6';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=17';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=20';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=21';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=8';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
@@ -24,7 +24,7 @@ import { createPeople } from './people.js?v=3';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
 import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=3';
-import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill } from './holder.js?v=2';
+import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose } from './holder.js?v=3';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -209,12 +209,13 @@ function nextUnchecked() {
   const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile));
   return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
 }
+function startCap(c, skip) { S.cap = { c, samples: [], skip, still: S.mode === 'holder' && createStill() }; c.userData.ballMat.color.set(0xff3b30); if (S.cap.still) msg('Keep it pressed on and still…'); }      // the corner piece is measured once it rests
 function voiceMark() {
   const c = toucher();
   if (S.mode === 'tip' && c && !S.pivot) { startPivot(c); return; }                          // "mark" starts the tip calibration too
   if (!TOUCH.includes(S.mode) || S.cap) return;      // a stray "mark" does nothing
   if (!c) return;
-  S.cap = { c, samples: [], skip: 4 }; c.userData.ballMat.color.set(0xff3b30);
+  startCap(c, 4);
 }
 // is a tip at a top corner of the design (within 6 cm)? Then "check" itself is the touch
 const nearCorner = w => { const p = toR(w.clone().applyMatrix4(model.matrix.clone().invert())); if (fwOn()) return nearestPoint(FORM, S.fw, p)?.mm < 60; return data.tiles.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06)); };
@@ -646,9 +647,9 @@ function act(id) {
       S.mode = 'align'; S.tmp = []; S.finger = false; dwell.reset(); msg('ALIGN (1/4): ' + PROMPT.A + (bare() ? ' Rest your right index fingertip on it for a second.' : ' Hold the tip still and pull the trigger.')); break;
     case 'holderSetup':
       if (!S.inXR) { msg('Enter AR first.'); break; }
-      if (bare() || !byHand('left') || !byHand('right')) { msg('Corner piece: hold both controllers. The right one has the corner piece, the left one has the pencil.'); break; }
-      if (!settings.tipBy?.left) { msg('First tape a pencil to the LEFT controller, press Real tip setup, and pull the LEFT trigger. Then come back here.'); break; }
-      S.holder = false; S.mode = 'holder'; S.tmp = []; clearFix(); applyRows(); msg('CORNER PIECE (1/4): press it onto the corner of a full 28 cm tile and keep it there. Then ' + HOLDER_PROMPT[0]); break;
+      if (!byHand('right') || isHand(byHand('right'))) { msg('Corner piece: pick up the right controller, with the corner piece on it.'); break; }
+      S.holder = false; S.mode = 'holder'; S.tmp = []; S.cap = null; clearFix(); applyRows(); msg(`CORNER PIECE (1/4): stand a full 28 × 14 cm tile, ${S.setupMM} mm thick, upright on its long side and wedge it so it cannot move. ` + HOLDER_PROMPT[0]); break;
+    case 'holderThick': S.setupMM = S.setupMM >= 20 ? 8 : S.setupMM + 1; msg(`Setup tile: ${S.setupMM} mm thick.`); break;
     case 'holder':
       if (S.holder) { S.holder = false; applyRows(); msg('Corner piece off.'); break; }
       if (!holder) { msg('Do the Corner setup once first.'); break; }
@@ -675,7 +676,7 @@ function act(id) {
     case 'tip':
       if (bare()) { msg('The real tip is a pencil taped to a controller. Pick up the controller, then press this again.'); break; }
       S.mode = 'tip';
-      msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller (the LEFT one if you use the corner piece) so its point sticks out 5–10 cm in front. ' +
+      msg('REAL TIP SETUP: tape a pencil (or pen, skewer) to the RIGHT controller so its point sticks out 5–10 cm in front. ' +
         'Press the point into a fixed spot (a tile corner, a dent, a tape cross), pull the trigger or say "mark", then slowly tilt the controller in a circle around the point for 6 s – the point must not slide.');
       break;
     case 'record': toggleRecord(); break;
@@ -759,17 +760,19 @@ function autoPlace() {
   cam.getWorldPosition(p); cam.getWorldDirection(dir); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1); dir.normalize();
   placeAt(p.add(dir.multiplyScalar(1.8)).setY(S.floorY ?? 0), 'automatically, 1.8 m in front of you');
 }
+// setup of the corner piece: the right controller rested at one of the four places
+function holderPose(m) {
+  const at = x => new THREE.Vector3().setFromMatrixPosition(x);
+  if (S.tmp.some(o => at(o).distanceTo(at(m)) < 0.04)) { msg(`That is the same place as before. CORNER PIECE (${S.tmp.length + 1}/4): ` + HOLDER_PROMPT[S.tmp.length]); speak(['sorry']); return; }
+  S.tmp.push(m); const n = S.tmp.length;
+  if (n < 4) { msg(`CORNER PIECE (${n + 1}/4): ` + HOLDER_PROMPT[n]); speak(['ok']); return; }
+  const fit = solveHolder(S.tmp, S.setupMM / 1000); S.mode = 'idle'; S.tmp = [];
+  if (fit.rmsMM > SETUP_MAX_MM) { msg(`Those four places do not fit together${fit.M ? ` (${fit.rmsMM.toFixed(0)} mm off)` : ''}. Go in the order right, left, then right, left from behind. The tile must not move, and the piece must lie flat with both edges touching. Press Corner setup to try again.`); speak(['sorry']); return; }
+  holder = { M: fit.M.toArray(), rmsMM: +fit.rmsMM.toFixed(1) }; localStorage.setItem(K_HOLDER, JSON.stringify(holder)); drawMenu(); speak(['ok']);
+  msg(`Corner piece ready (±${fit.rmsMM.toFixed(1)} mm). ` + (S.locked && S.fit ? 'Press Corner piece: off to turn the live colours on.' : 'Now place and lock the vault, then turn the corner piece on.') + ' Do this setup again if the controller moves in the corner piece.');
+}
 // called with an averaged tip position (world space)
 function capture(p, spread = 0) {
-  if (S.mode === 'holder') {
-    S.tmp.push(p.clone()); const n = S.tmp.length;
-    if (n < 4) { msg(`CORNER PIECE (${n + 1}/4): ` + HOLDER_PROMPT[n]); speak(['ok']); return; }
-    const fit = solveHolder(S.tmp); S.mode = 'idle'; S.tmp = [];
-    if (fit.rmsMM > SETUP_MAX_MM) { msg(`Those four touches do not fit together (${fit.rmsMM.toFixed(0)} mm off). Use a full 28 cm tile, touch 1, 2, 3, 4 in that order, keep the corner piece pressed on, and press Corner setup again.`); speak(['sorry']); return; }
-    holder = { M: fit.M.toArray(), rmsMM: +fit.rmsMM.toFixed(1) }; localStorage.setItem(K_HOLDER, JSON.stringify(holder)); drawMenu(); speak(['ok']);
-    msg(`Corner piece ready (±${fit.rmsMM.toFixed(1)} mm). ` + (S.locked && S.fit ? 'Press Corner piece: off to turn the live colours on.' : 'Now place and lock the vault, then turn the corner piece on.') + ' Do this setup again if the controller moves in the corner piece.');
-    return;
-  }
   if (S.mode === 'place') { S.floorY = p.y; placeAt(p.clone(), 'where you touched the floor'); return; }
   if (S.mode === 'floor') {
     S.floorY = p.y; S.mode = 'idle'; S.tmp = []; setBase(false);
@@ -829,7 +832,8 @@ function quality() {
   };
 }
 // ---------- tile holder: the held tile is measured all the time (holder.js) ----------
-const K_HOLDER = 'vaultAR.holder', HOLDER_PROMPT = ['put the pencil point in dimple 1 and pull the left trigger (or say "mark").', 'now dimple 2.', 'now the far corner of the tile, on the side without a lip.', 'last one: the other far corner, on the side with the lip.'];
+const K_HOLDER = 'vaultAR.holder', HOLDER_PROMPT = ['Rest the piece on the top RIGHT corner of the front, flat and against both edges. Pull the trigger (or say "mark") and keep still for a second.', 'Now the top LEFT corner of the front. Do not move the tile.', 'Now go behind the tile: its top RIGHT corner, seen from there.', 'Last one: the top LEFT corner, still from behind.'];
+S.setupMM = data.tile_mm;
 let holder = JSON.parse(localStorage.getItem(K_HOLDER) || 'null');
 const byHand = h => controllers.find(c => c.userData.hand === h);
 const HOLD = { group: new THREE.Group(), now: new THREE.Group(), P: null, Q: new THREE.Quaternion(), still: createStill(), slot: null, d: null, text: '', textAt: 0, last: 0, wasOK: false }; model.add(HOLD.group);
@@ -871,7 +875,7 @@ function updateHolder(now) {
 function holderPaint(colour, near) { HOLD.edge.material.color.set(colour); HOLD.fill.material.color.set(colour); HOLD.now.visible = near; }
 function holderSave(auto) {                                     // the tile rested here: this is its result, until it rests somewhere else
   const d = HOLD.d; if (!d) return false;
-  const r = evaluateCheck(data, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, settings.tipRMS ?? 3) });
+  const r = evaluateCheck(data, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, 3) });
   if (r.error || r.tile !== d.tile.name) return false;
   const was = results.find(x => x.tile === r.tile)?.status; if (auto && was === 'OK' && r.status !== 'OK') return false; r.by = 'holder'; r.uncNotes.push('measured with the corner piece (controller tracking assumed ±3 mm), only right if it lay flat against the tile');
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
@@ -1005,7 +1009,7 @@ const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['materi
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
-const MENU_ICON = { form: 'layers', record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', spotify: 'music',
+const MENU_ICON = { form: 'layers', record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', holderThick: 'layers', spotify: 'music',
   auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus', jointPrev: 'left', jointNext: 'right', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus', tolDown: 'minus', tolUp: 'plus',
   move: 'move', toAB: 'left', toCD: 'right', toBD: 'up', toAC: 'down', turnL: 'ccw', turnR: 'cw' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
@@ -1019,7 +1023,7 @@ const PAGES = {
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
-    [btn('holder', S.holder ? 'Corner piece: on' : 'Corner piece: off'), btn('holderSetup', S.mode === 'holder' ? `Corner setup (${S.tmp.length}/4)` : 'Corner setup')],
+    [S.mode === 'holder' ? btn('holderThick', `Tile: ${S.setupMM} mm thick`) : btn('holder', S.holder ? 'Corner piece: on' : 'Corner piece: off'), btn('holderSetup', S.mode === 'holder' ? `Corner setup (${S.tmp.length}/4)` : 'Corner setup')],
     [btn('record', recorder.on ? 'Stop recording' : 'Record movement'), btn('people', people.on ? 'People: on' : 'People: off')],
     [btn('form', S.fw ? 'Formwork: on' : 'Formwork: off'), btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify')],
   ],
@@ -1294,7 +1298,7 @@ const controllers = [0, 1].map(i => {
     if (S.mode === 'idle' && c.userData.hand === 'right' && people.hover) { if (people.play(people.hover)) buzz(c, 0.35, 40); return; }
     if (isHand(c)) return;                                                                    // a pinch moves the fingertip: hands touch by holding still (updateTouch)
     if (S.mode === 'tip') { if (!S.pivot) startPivot(c); return; }
-    if (TOUCH.includes(S.mode) && !S.cap && (S.mode !== 'holder' || c.userData.hand === 'left')) { S.cap = { c, samples: [], skip: 8 }; c.userData.ballMat.color.set(0xff3b30); }
+    if (TOUCH.includes(S.mode) && !S.cap && (S.mode !== 'holder' || c.userData.hand === 'right')) startCap(c, 8);
   });
   scene.add(c);
   return c;
@@ -1313,11 +1317,11 @@ const tipWorld = c => {
 
 // ---------- bare hands: the headset swaps by itself between controllers and hands, whichever it sees ----------
 function toucher() {                                                    // what is touching: the hand that is at the place asked for, else the right one
-  return seenHands().find(atTarget) || controllers.find(c => c.userData.hand === (S.holder || S.mode === 'holder' ? 'left' : 'right')) || controllers.find(c => c.userData.hand);
+  return seenHands().find(atTarget) || controllers.find(c => c.userData.hand === (S.holder ? 'left' : 'right')) || controllers.find(c => c.userData.hand);
 }
 function atTarget(c) {                                                  // could this fingertip be on what is asked for? Keeps a resting hand from counting as a touch
   const p = tipWorld(c);
-  if (S.mode === 'holder') return false;                                 // the pencil on the left controller touches, never a finger
+  if (S.mode === 'holder') return false;                                 // the right controller rests on the tile, never a finger
   if (S.mode === 'check') return nearCorner(p);
   if (S.mode === 'drift') return SETOUT_KEYS.some(k => p.distanceTo(mS[k].clone().applyMatrix4(model.matrix)) < 0.15);
   if (c.userData.hand !== 'right' || Math.abs(p.y - (S.floorY ?? 0)) > 0.1) return false;   // on the floor only the right hand counts: you may lean on the left one
@@ -1364,11 +1368,15 @@ function startPivot(c) {
 function updateCapture() {
   if (S.cap) {
     const cap = S.cap;
-    const held = S.mode === 'holder' && byHand('right');                                      // the holder is measured from the right controller, so both hands may move
-    if (S.mode === 'holder' && (!held || held.userData.lost || cap.c.userData.lost)) {
-      S.cap = null; cap.c.userData.ballMat.color.set(0xffe600); msg('The headset lost sight of a controller. Turn so it sees both, and touch that point again.'); return;
+    if (cap.still) {
+      const c = cap.c, now = performance.now(), end = () => { S.cap = null; c.userData.ballMat.color.set(0xffe600); };
+      if (c.userData.lost || isHand(c)) { end(); msg('The headset lost sight of the controller. Look at it, then pull the trigger again at the same corner.'); return; }
+      if (cap.skip > 0) { cap.skip--; return; }
+      c.updateMatrixWorld(); cap.samples.push([now, c.matrixWorld.clone()]); while (now - cap.samples[0][0] > 800) cap.samples.shift();
+      if (cap.still.step(new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), new THREE.Quaternion().setFromRotationMatrix(c.matrixWorld), now)) { end(); holderPose(meanPose(cap.samples.map(x => x[1]))); }
+      return;
     }
-    if (cap.skip > 0) cap.skip--; else cap.samples.push(held ? tipWorld(cap.c).applyMatrix4(held.matrixWorld.clone().invert()) : tipWorld(cap.c));
+    if (cap.skip > 0) cap.skip--; else cap.samples.push(tipWorld(cap.c));
     if (cap.samples.length >= settings.captureFrames) {
       S.cap = null; cap.c.userData.ballMat.color.set(0xffe600);
       const mean = cap.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / cap.samples.length);

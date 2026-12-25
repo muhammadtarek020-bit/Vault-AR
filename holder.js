@@ -4,11 +4,27 @@ import * as THREE from 'three';
 import { rigidFit, tileInfo, faceTilt, axisTilt, toV } from './core.js?v=8';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// touched once with the pencil: the two dimples in the plate (3 mm above the tile), then the two far corners of a 280 mm tile
-export const SETUP = [V(-0.06, 0.012, 0.003), V(0.015, 0.085, 0.003), V(0.07, 0.28, 0), V(-0.07, 0.28, 0)];
-export const SETUP_MAX_MM = 4;
-// pts: those four points as seen from the right controller. M takes tile coordinates to controller coordinates
-export function solveHolder(pts) { const { M, rms } = rigidFit(SETUP, pts); return { M, rmsMM: rms * 1000 }; }
+// Setup without a pencil: a full tile stands upright on its long side and the piece rests on its two top corners, first in front, then behind.
+// Corner of the standing tile: x to the left, y down, z towards you, from the top right corner of the front. Each place: where the corner is, and where the piece's own x and y point.
+const LONG = 0.28, places = t => [[V(0, 0, 0), V(1, 0, 0), V(0, 1, 0)], [V(LONG, 0, 0), V(0, 1, 0), V(-1, 0, 0)], [V(LONG, 0, -t), V(-1, 0, 0), V(0, 1, 0)], [V(0, 0, -t), V(0, 1, 0), V(1, 0, 0)]]
+  .map(([o, x, y]) => new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)).setPosition(o.clone().addScaledVector(x, 0.07)));
+const PROBE = [V(-0.07, 0, 0), V(0.07, 0, 0), V(-0.07, 0.14, 0), V(0, 0.07, 0.1)];          // points on the piece that are compared
+export const SETUP_MAX_MM = 6;
+// poses: the right controller at the four places. M takes tile coordinates to controller coordinates. t: thickness of that tile, metres
+export function solveHolder(poses, t) {
+  const B = places(t), inv = poses.map(p => p.clone().invert()), to = (M, p) => p.clone().applyMatrix4(M); let best = null;
+  for (const turn of [[0, 0, 0], [Math.PI, 0, 0], [0, Math.PI, 0], [0, 0, Math.PI], [1.6, 0, 0], [0, 1.6, 0], [0, 0, 1.6]]) {      // several starts, so it cannot settle on a wrong answer
+    let M = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)), rms = 1;
+    for (let n = 0; n < 400; n++) {                                                      // in turns: where is the tile, then where is the piece on the controller
+      const Y = rigidFit(B.flatMap(b => PROBE.map(p => to(b, p))), poses.flatMap(w => PROBE.map(p => to(w, to(M, p))))).M;
+      const f = rigidFit(B.flatMap(() => PROBE), B.flatMap((b, k) => PROBE.map(p => to(inv[k], to(Y, to(b, p)))))); M = f.M;
+      if (Math.abs(rms - f.rms) < 1e-9) { rms = f.rms; break; } rms = f.rms;
+    }
+    const above = new THREE.Vector3().applyMatrix4(M.clone().invert()).z > 0;            // left and right mixed up also fits, but with the controller inside the tile's side of the plate
+    if (above && (!best || rms < best.rms)) best = { M, rms };
+  }
+  return best ? { M: best.M, rmsMM: best.rms * 1000 } : { M: null, rmsMM: Infinity };
+}
 
 // the design place of a tile as a frame, for the corner piece on either end of it
 export function slotFrames(t) {
@@ -53,5 +69,11 @@ export function createStill({ ms = 1000, mm = 2, deg = 0.6 } = {}) {
     },
     reset() { at = null; told = false; },
   };
+}
+// the middle of several controller poses, held still
+export function meanPose(list) {
+  const p = V(0, 0, 0), q = new THREE.Quaternion(0, 0, 0, 0), a = V(0, 0, 0), r = new THREE.Quaternion(), s = V(1, 1, 1); let first = null;
+  for (const m of list) { m.decompose(a, r, s); first ||= r.clone(); const k = first.dot(r) < 0 ? -1 : 1; p.add(a); q.set(q.x + k * r.x, q.y + k * r.y, q.z + k * r.z, q.w + k * r.w); }
+  return new THREE.Matrix4().compose(p.multiplyScalar(1 / list.length), q.normalize(), V(1, 1, 1));
 }
 export const corners3 = d => tileInfo(d.tile).c.slice(0, 3).map(p => p.applyMatrix4(d.M));      // three corners, so the check does not claim that the tile's flatness was measured
