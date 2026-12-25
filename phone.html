@@ -11,10 +11,9 @@
 html, body { height: auto; min-height: 100%; overflow: auto; }
 main { max-width: 640px; margin: 16px auto; padding: 24px; border-radius: 24px; position: relative; }
 main ol { font-size: 16px; line-height: 24px; padding-left: 24px; } main input { width: 88px; font-size: 16px; } main a { color: inherit; }
-main.on { display: flex; flex-direction: column; margin-top: 0; padding: 16px; } main.on > :not(#live, #say, progress, #bar) { display: none; } main.on #say { order: -1; margin: 0 0 12px; } main:not(.on) :is(progress, #bar) { display: none; }
+main.on { display: flex; flex-direction: column; margin-top: 0; padding: 16px; } main.on > :not(#live, #say, #bar) { display: none; } main.on #say { order: -1; margin: 0 0 12px; } main:not(.on) #bar { display: none; }
 #say { font-size: 18px; line-height: 26px; margin: 16px 0 0; min-height: 78px; white-space: pre-line; } #report { white-space: pre-wrap; font: 400 13px/20px var(--mono); margin: 16px 0 0; user-select: all; }
 #live { position: relative; align-self: center; max-width: 100%; } #live video, #live canvas { display: block; width: 100%; border-radius: 16px; } #live canvas { position: absolute; inset: 0; height: 100%; } #live video { width: auto; max-width: 100%; max-height: calc(100vh - 170px); max-height: calc(100svh - 170px); }
-progress { width: 100%; height: 8px; margin-top: 16px; accent-color: #f7f4f0; }
 
 main h3 { margin: 32px 0 8px; } main p { font-size: 16px; line-height: 24px; } main select { font-size: 16px; } #code { width: 120px; } #bar { display: flex; gap: 8px; margin: 0 0 12px; order: -1; } #big { font: 500 40px/48px var(--mono); }
 main.on #say { font-size: 20px; line-height: 28px; }
@@ -25,33 +24,26 @@ main.on #say { font-size: 20px; line-height: 28px; }
 <body>
 <main class="glass">
   <h2>Phone camera</h2>
-  <p>This phone checks the tiles without anyone touching them. Hold it <b>upright</b>, the normal way, in all three steps.</p>
-  <h3>1. Teach the lens</h3>
-  <p id="lensInfo"></p>
-  <p>Once for each phone. Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % and tape it flat to a table in good light.</p>
+  <p>This phone checks the tiles without anyone touching them. Hold it <b>upright</b>, the normal way, in both steps.</p>
+  <h3>1. Table test</h3>
+  <p>Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % and tape it flat to a table in good light. Print page 1 of <a href="tile-codes.pdf">the tile codes</a>, stick one on a flat tile and lay it beside the sheet. Put the phone on a tripod, 1.5 to 2.5 m away, looking down at both.</p>
   <p><label>Width of one black square: <input id="mm" type="number" inputmode="decimal" min="40" max="120" step="0.5" value="80"> mm</label></p>
-  <button id="teach" class="primary">Teach the lens</button>
-  <h3>2. Table test</h3>
-  <p>Keep the test sheet on the table. Print page 1 of <a href="tile-codes.pdf">the tile codes</a>, stick one on a flat tile and lay it beside the sheet. Put the phone on a tripod, 1.5 to 2.5 m away, looking down at both.</p>
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
-  <button id="table">Start the table test</button>
-  <h3>3. Watch the vault</h3>
+  <button id="table" class="primary">Start the table test</button>
+  <h3>2. Watch the vault</h3>
   <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat, its top edge exactly below the edge of the wooden base, its two ticks at the corners. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <button id="watch">Watch the vault</button>
   <div id="live" hidden><video muted playsinline></video><canvas></canvas></div>
-  <progress max="1" value="0" aria-label="Progress"></progress>
   <div id="bar"><button id="stop">Stop</button><button id="zero" hidden>Set zero here</button></div>
   <p id="say" role="status"></p>
 </main>
 <script type="module">
-import { SHEET, square, sharpen, poseOf, inverse, lensOf, project, apply } from './vision.js?v=2';
-import { createWatch, readTile, strip, surfaceOf, TILE_CODE } from './camera.js?v=2';
+import { SHEET, square, sharpen, inverse, project, apply } from './vision.js?v=3';
+import { createWatch, readTile, strip, surfaceOf, TILE_CODE } from './camera.js?v=3';
 import { join } from './sync.js?v=7';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
-const KEY = 'vault-phone-lens', NEAR = 12, saved = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
-const info = () => { const l = saved(); $('#lensInfo').textContent = l ? `Done for this phone (${l.w} × ${l.h}).` : 'Not done yet. Do this first.'; $('#table').disabled = $('#watch').disabled = !l; }; info();
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });
 const reader = new AR.Detector({ dictionaryName: SHEET.dictionary, maxHammingDistance: 3 });
 // the part of the picture that holds these points, with room for a bump of the phone
@@ -59,7 +51,7 @@ function around(r, w, h, pts) {
   const q = pts.map(p => project(r.K, apply(r.cam, p))), x = q.map(p => p[0]), y = q.map(p => p[1]), m = 0.05 * w, cut = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)));
   return [cut(Math.min(...x) - m, 0, w - 64), cut(Math.min(...y) - m, 0, h - 64), cut(Math.max(...x) + m, 64, w), cut(Math.max(...y) + m, 64, h)];
 }
-let on = false, link = null, lock = null, zero = null, last = null;
+let on = false, run = 0, link = null, lock = null, zero = null, last = null;
 
 // one picture: the codes are found in a copy where even a tile code 3 m away is big enough for the reader (long side 3840), and their corners measured in the real one.
 // box: only this part is searched [x0, y0, x1, y1], which is several times faster
@@ -74,60 +66,44 @@ function picture(want, colour = () => '#ffd36b', box, long = 3840) {
   return { w, h, found };
 }
 
-// 1: the lens
-const WAYS = ['from the front', 'from the left', 'from the right', 'from above', 'from further left', 'from further right', 'from lower down'];
-function teacher() {
-  const scale = +$('#mm').value / 1000 / SHEET.size, looks = []; let before = null;
-  return () => {
-    const p = picture(id => SHEET.codes.some(c => c.id === id), undefined, null, 1280); if (!p) return; const { w, h, found } = p, head = `${looks.length} of ${NEAR}`, way = WAYS[looks.length % WAYS.length]; $('progress').value = looks.length / NEAR;
-    if (looks.length && looks[0].w !== w) looks.length = 0; const was = before;      // the phone was turned: start again
-    before = found; if (found.length < 5) return say(`${head}\nI can read ${found.length} of 6 codes. Get the whole sheet in view.`);
-    const pts = found.flatMap(f => { const c = SHEET.codes.find(c => c.id === f.id); return square(SHEET.size * scale, c.x * scale, c.y * scale); }), px = found.flatMap(f => f.px), rough = poseOf({ f: 0.8 * Math.max(w, h), cx: w / 2, cy: h / 2, k1: 0, k2: 0 }, pts, px)[0]; if (!rough) return;
-    const from = inverse(rough).t, dist = Math.hypot(...from); if (dist > 0.9) return say(`${head}\nCome closer, about 50 cm from the sheet.`);
-    if (looks.some(l => Math.hypot(...l.from.map((v, i) => v - from[i])) < 0.18 * dist)) return say(`${head}\nGot it. Now move and look ${way}.`);
-    if (!was || !found.every(f => was.find(o => o.id === f.id)?.px.every((q, i) => Math.hypot(q[0] - f.px[i][0], q[1] - f.px[i][1]) < 0.003 * Math.max(w, h)))) return say(`${head}\nLook ${way}, then hold the phone still.`);
-    looks.push({ from, pts, px, w, h }); if (looks.length < NEAR) return;
-    const l = lensOf(looks, w, h); if (!l || l.px > 1.5) { looks.length = 0; return say('The pictures do not fit together. Is the sheet flat and the square measured? Starting again.'); }
-    localStorage.setItem(KEY, JSON.stringify({ K: l.K, w, h, px: l.px })); stop(); info(); say(`Lens learned (${l.px.toFixed(2)} px left over, ${w} × ${h}).`);
-  };
-}
-const eye = (p, l) => p.w === l.w && p.h === l.h ? '' : `Turn the phone the other way, as when you taught the lens (${l.w} × ${l.h}, now ${p.w} × ${p.h}).`;
+// a new start when the phone is turned, because the picture then has another shape
+const watcher = base => { let w, size; return (p, only) => { if (size !== p.w + 'x' + p.h) { size = p.w + 'x' + p.h; w = createWatch({ base, width: p.w, height: p.h }); } return w.step(p.found, only); }; };
 
-// 2: one tile on a table. Slide it by a known distance and compare
+// 1: one tile on a table. Slide it by a known distance and compare
 function tableTest() {
-  const l = saved(), scale = +$('#mm').value / 1000 / SHEET.size, up = +$('#thick').value / 1000, base = { codes: new Map(SHEET.codes.map(c => [c.id, square(SHEET.size * scale, c.x * scale, c.y * scale)])), z: 0 }, w = createWatch({ base, lens: l.K, width: l.w, height: l.h });
+  const scale = +$('#mm').value / 1000 / SHEET.size, up = +$('#thick').value / 1000, base = { codes: new Map(SHEET.codes.map(c => [c.id, square(SHEET.size * scale, c.x * scale, c.y * scale)])), z: 0 }, w = watcher(base);
   const f = { o: [0, 0, -up], a: [1, 0, 0], b: [0, 1, 0], n: [0, 0, -1], half: [0.14, 0.07], c: [] }; zero = last = null; $('#zero').hidden = false;
   return () => {
-    const t0 = performance.now(), p = picture(id => base.codes.has(id) || id < 104), took = (performance.now() - t0) / 1000; if (!p) return; const bad = eye(p, l); if (bad) return say(bad);
-    const r = w.step(p.found), id = p.found.find(q => q.id < 104)?.id; if (!r.ready) return say(`I can read ${r.count} of 6 codes on the sheet. Keep the phone still.`);
+    const t0 = performance.now(), p = picture(id => base.codes.has(id) || id < 104, undefined, null, 1920), took = (performance.now() - t0) / 1000; if (!p) return;
+    const r = w(p), id = p.found.find(q => q.id < 104)?.id; if (!r.ready) return say(`I can read ${r.count} of 6 codes on the sheet. Keep the phone still.`);
     if (id == null) return say('Lay the tile with its code beside the sheet.'); const px = r.still.get(id); if (!px) return say('Hands off the tile. Waiting until nothing moves …');
     const t = readTile(r, id, { ...f, c: [] }, TILE_CODE * scale); if (t.state === 'side') return say('The phone looks too flat along the table. Put it higher.'); last = t; zero ||= t; const d = Math.hypot(...inverse(r.cam).t);
     say(`Moved ${(Math.hypot(t.x - zero.x, t.y - zero.y) * 1000).toFixed(1)} mm, turned ${((t.turn - zero.turn) * 180 / Math.PI).toFixed(1)}°\n${t.state === 'lifted' ? 'The code looks ' + (t.scale > 1 ? 'too big' : 'too small') + ': check the tile thickness and the width of the square.' : `Phone ${d.toFixed(1)} m away, ${took.toFixed(1)} s per picture. Slide the tile 10 mm along a ruler, then take your hands away.`}`);
   };
 }
 
-// 3: the vault. Every tile that comes to rest is sent to the headset
+// 2: the vault. Every tile that comes to rest is sent to the headset
 async function vault() {
-  const l = saved(), [data, form] = await Promise.all(['vault_guides.json?v=2', 'formwork.json?v=2'].map(u => fetch(u).then(r => { if (!r.ok) throw Error('the design could not be loaded'); return r.json(); })));
-  const base = strip(+$('#side').value, -form.raise / 1000), w = createWatch({ base, lens: l.K, width: l.w, height: l.h }), faces = data.tiles.map(surfaceOf), sent = new Map(), state = new Map(); let net = 'connecting', begun = 0, box = null;
+  const [data, form] = await Promise.all(['vault_guides.json?v=2', 'formwork.json?v=2'].map(u => fetch(u).then(r => { if (!r.ok) throw Error('the design could not be loaded'); return r.json(); })));
+  const base = strip(+$('#side').value, -form.raise / 1000), w = watcher(base), faces = data.tiles.map(surfaceOf), sent = new Map(), state = new Map(); let net = 'connecting', begun = 0, box = null;
   const half = +$('#side').value, all = [...[...base.codes.values()].flat().map(p => [p[0], p[1], base.z]), ...data.tiles.filter(t => half ? t.row >= 7 : t.row <= 7).flatMap(t => t.c.slice(0, 4))];
   const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) throw Error('type the 6 numbers shown on the laptop'); localStorage.setItem('vault-phone-code', code);
-  link = await join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone');
+  const mine = run; join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while
   let act = null, was = new Map(), whole = 0, beat = 0;                              // act: the tile that is being moved. Only the part around it is searched, so it is read several times a second; the whole vault about once a second
   const MM = [111, 220, 151, 255, 214, 10, 255, 96, 80], tone = id => { const m = state.get(id); if (m == null) return '#ffd36b'; const t = Math.min(1.999, m / 7.5), i = Math.floor(t) * 3, k = t % 1; return `rgb(${[0, 1, 2].map(j => Math.round(MM[i + j] + (MM[i + 3 + j] - MM[i + j]) * k))})`; };      // green, yellow, red
   const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...more }); };
   const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? 'not lying on the wood' : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
   return () => {
     const now = performance.now(); if (act && now > act.until) act = null; const near = act && !act.lost && now - whole < 1000 ? act : null;
-    const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return; const bad = eye(p, l); if (bad) return say(bad);
-    const r = w.step(p.found, near?.id); if (!near) { whole = performance.now(); box = r.ready && r.count >= 4 ? around(r, p.w, p.h, all) : null; }
+    const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return;
+    const r = w(p, near?.id); if (!near) { whole = performance.now(); box = r.ready && r.count >= 4 ? around(r, p.w, p.h, all) : null; }
     if (net === 'connected' && now - beat > 2000) { beat = now; link.send({ type: 'camera', beat: true, ready: r.ready }); }
-    const where = net === 'connected' ? 'Connected' : 'Not connected yet: open the laptop page and the headset'; if (!r.ready) { state.clear(); was.clear(); act = null; begun = 0; return say(`I can read ${r.count} of 8 floor codes (4 needed). Keep the phone still.\n${where}.`); }
+    const where = net === 'connected' ? 'Connected' : net === 'error' ? 'No internet. Reload this page' : 'Not connected yet: open the laptop page and the headset'; if (!r.ready) { state.clear(); was.clear(); act = null; begun = 0; return say(`I can read ${r.count} of 8 floor codes (4 needed). Keep the phone still.\n${where}.`); }
     begun ||= now; const first = now - begun < 3000;                                // tiles that are there from the start are not new
     if (near && !p.found.length) near.lost = true;
     let line = last ? words(...last) : '';
     for (const { id, px } of p.found) {                                             // tiles that are moving now
-      if (id >= faces.length) continue; const old = was.get(id), moves = !first && (!old || Math.max(...px.map((q, i) => Math.hypot(q[0] - old[i][0], q[1] - old[i][1]))) > 2); if (moves || !old) was.set(id, px);
+      if (id >= faces.length) continue; const old = was.get(id), moves = !first && (!old || Math.max(...px.map((q, i) => Math.hypot(q[0] - old[i][0], q[1] - old[i][1]))) > 2 * Math.max(p.w, p.h) / 1920); if (moves || !old) was.set(id, px);
       if (moves && (!act || act.id === id || !act.lost && now > act.until - 1500)) act = { id, until: now + 2500 }; if (act?.id !== id) continue;
       const x = px.map(q => q[0]), y = px.map(q => q[1]), m = 1.2 * Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y), 30); act.box = [Math.max(0, Math.floor(Math.min(...x) - m)), Math.max(0, Math.floor(Math.min(...y) - m)), Math.min(p.w, Math.ceil(Math.max(...x) + m)), Math.min(p.h, Math.ceil(Math.max(...y) + m))]; act.lost = false;
       if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], TILE_CODE, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); line = words(id, t); last = [id, t];
@@ -139,17 +115,17 @@ async function vault() {
   };
 }
 
-function stop() { on = false; video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
+function stop() { on = false; run++; video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
 async function start(make) {
   if (on) return; const mm = +$('#mm').value; if (!(mm >= 40 && mm <= 120)) return say('Type the measured width of one black square, for example 80.'); say('Starting …'); last = null;
   try {
     if (!navigator.mediaDevices) throw Error('this page needs https'); on = true; const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
-    video.srcObject = s; await video.play(); const step = await make(); $('main').classList.add('on'); $('#live').hidden = false; $('progress').hidden = make !== teacher; scrollTo(0, 0); lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    video.srcObject = s; await video.play(); const step = await make(); $('main').classList.add('on'); $('#live').hidden = false; scrollTo(0, 0); lock = await navigator.wakeLock?.request('screen').catch(() => null);
     s.getVideoTracks()[0].onended = () => { if (on) { stop(); say('The camera stopped. Start again.'); } };
     while (on) { step(); await new Promise(r => setTimeout(r, 20)); }
   } catch (e) { stop(); say(e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser’s settings, then reload this page.' : `Stopped: ${e.message}.`); }
 }
-$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#teach').onclick = () => start(teacher); $('#table').onclick = () => start(tableTest); $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => { zero = last; };
+$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#table').onclick = () => start(tableTest); $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => { zero = last; };
 window.__phone = { get say() { return $('#say').textContent; }, get last() { return last; } };
 </script>
 </body>

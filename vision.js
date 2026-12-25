@@ -71,13 +71,13 @@ export function setUp(looks, width, height) {
   }
   return best;
 }
-// the lens of a camera that does not know where it is (a phone): from looks at the same flat sheet. With `from`, only the focus is fitted again, because it changes with distance
+// the lens of a camera that does not know where it is (a phone): from looks at the same flat sheet. With `from` (a usual lens), one look is enough: the numbers are fitted, but held near that lens
 export function lensOf(looks, width, height, from) {
-  let best = null; const n = from ? 1 : 5, long = Math.max(width, height);
+  let best = null; const n = 5, long = Math.max(width, height);
   for (const f of from ? [from.f] : [0.65, 0.8, 1]) {
     const K = from || { f: f * long, cx: width / 2, cy: height / 2, k1: 0, k2: 0 }, at = looks.map(l => poseOf(K, l.pts, l.px)[0]); if (at.some(p => !p)) continue;
-    const lens = v => from ? { ...K, f: K.f + v[0] } : { f: K.f + v[0], cx: K.cx + v[1], cy: K.cy + v[2], k1: v[3], k2: v[4] };
-    const o = fit(v => { const k = lens(v); return looks.flatMap((l, i) => miss(k, nudge(at[i], v, n + 6 * i), l.pts, l.px)); }, n + 6 * looks.length, [0.01, 0.01, 0.01, 1e-5, 1e-5].slice(0, n).concat(looks.flatMap(() => [1e-5, 1e-5, 1e-5, 1e-6, 1e-6, 1e-6])));
+    const lens = v => ({ f: K.f + v[0], cx: K.cx + v[1], cy: K.cy + v[2], k1: K.k1 + v[3], k2: K.k2 + v[4] }), usual = from ? [0.06 * long, 0.006 * long, 0.006 * long, 0.06, 0.06] : [];      // how far lenses differ from the usual one
+    const o = fit(v => { const k = lens(v); return looks.flatMap((l, i) => miss(k, nudge(at[i], v, n + 6 * i), l.pts, l.px)).concat(usual.map((s, i) => v[i] / s * long / 2800)); }, n + 6 * looks.length, [0.01, 0.01, 0.01, 1e-5, 1e-5].concat(looks.flatMap(() => [1e-5, 1e-5, 1e-5, 1e-6, 1e-6, 1e-6])));
     const r = { K: lens(o.x), px: rms(o.r), at: looks.map((_, i) => nudge(at[i], o.x, n + 6 * i)) }; if (!best || r.px < best.px) best = r;
   }
   return best;
