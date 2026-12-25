@@ -25,7 +25,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
 <body>
 <main class="glass">
   <h2>Phone camera</h2>
-  <p>This phone checks the tiles without anyone touching them. Always hold it <b>sideways</b>.</p>
+  <p>This phone checks the tiles without anyone touching them. Hold it <b>upright</b>, the normal way, in all three steps.</p>
   <h3>1. Teach the lens</h3>
   <p id="lensInfo"></p>
   <p>Once for each phone. Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % and tape it flat to a table in good light.</p>
@@ -80,17 +80,18 @@ function teacher() {
   const scale = +$('#mm').value / 1000 / SHEET.size, looks = []; let before = null;
   return () => {
     const p = picture(id => SHEET.codes.some(c => c.id === id), undefined, null, 1280); if (!p) return; const { w, h, found } = p, head = `${looks.length} of ${NEAR}`, way = WAYS[looks.length % WAYS.length]; $('progress').value = looks.length / NEAR;
-    if (h > w) return say('Turn the phone sideways.'); const was = before; before = found; if (found.length < 5) return say(`${head}\nI can read ${found.length} of 6 codes. Get the whole sheet in view.`);
-    const pts = found.flatMap(f => { const c = SHEET.codes.find(c => c.id === f.id); return square(SHEET.size * scale, c.x * scale, c.y * scale); }), px = found.flatMap(f => f.px), rough = poseOf({ f: 0.8 * w, cx: w / 2, cy: h / 2, k1: 0, k2: 0 }, pts, px)[0]; if (!rough) return;
+    if (looks.length && looks[0].w !== w) looks.length = 0; const was = before;      // the phone was turned: start again
+    before = found; if (found.length < 5) return say(`${head}\nI can read ${found.length} of 6 codes. Get the whole sheet in view.`);
+    const pts = found.flatMap(f => { const c = SHEET.codes.find(c => c.id === f.id); return square(SHEET.size * scale, c.x * scale, c.y * scale); }), px = found.flatMap(f => f.px), rough = poseOf({ f: 0.8 * Math.max(w, h), cx: w / 2, cy: h / 2, k1: 0, k2: 0 }, pts, px)[0]; if (!rough) return;
     const from = inverse(rough).t, dist = Math.hypot(...from); if (dist > 0.9) return say(`${head}\nCome closer, about 50 cm from the sheet.`);
     if (looks.some(l => Math.hypot(...l.from.map((v, i) => v - from[i])) < 0.18 * dist)) return say(`${head}\nGot it. Now move and look ${way}.`);
-    if (!was || !found.every(f => was.find(o => o.id === f.id)?.px.every((q, i) => Math.hypot(q[0] - f.px[i][0], q[1] - f.px[i][1]) < 0.003 * w))) return say(`${head}\nLook ${way}, then hold the phone still.`);
+    if (!was || !found.every(f => was.find(o => o.id === f.id)?.px.every((q, i) => Math.hypot(q[0] - f.px[i][0], q[1] - f.px[i][1]) < 0.003 * Math.max(w, h)))) return say(`${head}\nLook ${way}, then hold the phone still.`);
     looks.push({ from, pts, px, w, h }); if (looks.length < NEAR) return;
     const l = lensOf(looks, w, h); if (!l || l.px > 1.5) { looks.length = 0; return say('The pictures do not fit together. Is the sheet flat and the square measured? Starting again.'); }
     localStorage.setItem(KEY, JSON.stringify({ K: l.K, w, h, px: l.px })); stop(); info(); say(`Lens learned (${l.px.toFixed(2)} px left over, ${w} × ${h}).`);
   };
 }
-const eye = (p, l) => p.w === l.w && p.h === l.h ? '' : `Hold the phone sideways, as when you taught the lens (${l.w} × ${l.h}, now ${p.w} × ${p.h}).`;
+const eye = (p, l) => p.w === l.w && p.h === l.h ? '' : `Turn the phone the other way, as when you taught the lens (${l.w} × ${l.h}, now ${p.w} × ${p.h}).`;
 
 // 2: one tile on a table. Slide it by a known distance and compare
 function tableTest() {
