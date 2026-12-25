@@ -33,8 +33,9 @@ export function slotFrames(t) {
     new THREE.Matrix4().makeBasis(y.clone().cross(n), y, n).setPosition(a.clone().add(b).multiplyScalar(0.5)));
 }
 // how far the held tile is from place t. M moves the design tile to where the tile is now (vault coordinates)
-export function deviation(t, H, frame, s) {
-  const M = H.clone().multiply(frame.clone().invert()), i = tileInfo(t), R = new THREE.Matrix3().setFromMatrix4(M), turn = v => v.clone().applyMatrix3(R).normalize();
+export const deviation = (t, H, frame, s) => judgeMove(t, H.clone().multiply(frame.clone().invert()), s);
+export function judgeMove(t, M, s) {
+  const i = tileInfo(t), R = new THREE.Matrix3().setFromMatrix4(M), turn = v => v.clone().applyMatrix3(R).normalize();
   const mm = Math.max(...i.c.slice(0, 4).map(p => p.distanceTo(p.clone().applyMatrix4(M)))) * 1000;                    // the worst point of a flat tile is always a corner
   const ang = Math.max(Math.abs(faceTilt(turn(i.n)) - faceTilt(i.n)), Math.abs(axisTilt(turn(i.eW)) - axisTilt(i.eW)));
   return { tile: t, M, mm, ang, status: mm <= s.okMM && ang <= s.okDeg ? 'OK' : mm <= s.warnMM && ang <= s.warnDeg ? 'CHECK' : 'FIX' };

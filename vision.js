@@ -71,6 +71,23 @@ export function setUp(looks, width, height) {
   }
   return best;
 }
+// the lens of a camera that does not know where it is (a phone): from looks at the same flat sheet. With `from`, only the focus is fitted again, because it changes with distance
+export function lensOf(looks, width, height, from) {
+  let best = null; const n = from ? 1 : 5, long = Math.max(width, height);
+  for (const f of from ? [from.f] : [0.65, 0.8, 1]) {
+    const K = from || { f: f * long, cx: width / 2, cy: height / 2, k1: 0, k2: 0 }, at = looks.map(l => poseOf(K, l.pts, l.px)[0]); if (at.some(p => !p)) continue;
+    const lens = v => from ? { ...K, f: K.f + v[0] } : { f: K.f + v[0], cx: K.cx + v[1], cy: K.cy + v[2], k1: v[3], k2: v[4] };
+    const o = fit(v => { const k = lens(v); return looks.flatMap((l, i) => miss(k, nudge(at[i], v, n + 6 * i), l.pts, l.px)); }, n + 6 * looks.length, [0.01, 0.01, 0.01, 1e-5, 1e-5].slice(0, n).concat(looks.flatMap(() => [1e-5, 1e-5, 1e-5, 1e-6, 1e-6, 1e-6])));
+    const r = { K: lens(o.x), px: rms(o.r), at: looks.map((_, i) => nudge(at[i], o.x, n + 6 * i)) }; if (!best || r.px < best.px) best = r;
+  }
+  return best;
+}
+// one code read alone, as a tile sticker would be, while the other codes of the sheet say where the camera is, as fixed codes on the base would. looks: [{ codes: [{ c, px }] }]; returns its place on the sheet
+export function readAlone(K, c, looks, scale = 1) {
+  const size = SHEET.size * scale, spot = c => square(size, c.x * scale, c.y * scale), real = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [c.x * scale, c.y * scale, 0] };
+  const seen = looks.map(l => { const rest = l.codes.filter(k => k.c !== c), p = poseOf(K, rest.flatMap(k => spot(k.c)), rest.flatMap(k => k.px))[0]; return p && { head: inverse(p), px: l.codes.find(k => k.c === c).px }; }); if (seen.some(x => !x)) return null;
+  const got = placeOf({ K, eye: { R: real.R, t: [0, 0, 0] } }, square(size), seen, real); return got && { mm: tileError(real, got), deg: angleOf(got.R) };
+}
 // the reader finds corners to the nearest pixel. This fits a line to each edge of the code and crosses them: about a tenth of a pixel
 export function sharpen(corners, img) {
   const { width: w, height: h, data: d } = img, at = (x, y) => { const i = Math.floor(x), j = Math.floor(y); if (i < 0 || j < 0 || i >= w - 1 || j >= h - 1) return null; const a = x - i, b = y - j, g = k => d[k * 4] * 0.299 + d[k * 4 + 1] * 0.587 + d[k * 4 + 2] * 0.114, o = j * w + i; return (g(o) * (1 - a) + g(o + 1) * a) * (1 - b) + (g(o + w) * (1 - a) + g(o + w + 1) * a) * b; };

@@ -9,12 +9,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
-  solvePivot, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
-import { join } from './sync.js?v=6';
+  solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
+import { join } from './sync.js?v=7';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=17';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=21';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=22';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=8';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
@@ -24,7 +24,7 @@ import { createPeople } from './people.js?v=3';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
 import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=3';
-import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose } from './holder.js?v=3';
+import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose, judgeMove } from './holder.js?v=4';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
@@ -227,6 +227,7 @@ function voiceCommand(id) {
   switch (id) {
     case 'check':
       if (!S.fit) return speak(['align_first']);
+      { const a = camAnswer(); if (a) { msg(a + '.'); return CAM.last.way ? coach(CAM.last.way, CAM.d ? moveKeys(CAM.d) : ['st_check'], true) : speak([...tileKeys(CAM.last.tile), 'st_ok']); } }
       act('measure'); return S.cap ? undefined : speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
     case 'align': act('align'); return speak(S.locked ? ['locked_first'] : ['aligning']);
     case 'mark': return voiceMark();
@@ -339,6 +340,7 @@ How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
 - Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
 - Tile check: after laying a tile, "check the tile", let go of the tile, then touch two top corners on the same side of it, the lower one and the upper one. With the tip already on a corner, saying "check" (or pressing B) takes that touch, so it is: tip on the lower corner, "check", tip on the upper corner, "check". Two are enough because the size of every tile is known. They give position and angle, not a tilt to the side. Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
+- Phone camera: a phone on a tripod can check the tiles without anyone touching them (page phone.html, same 6 numbers as the laptop). Every tile has a printed code and a strip of codes lies on the floor against the wooden base. While a tile is moved, its place changes colour (red, yellow, green), an arrow shows the way, and you say the direction. When it rests for a moment the result is saved by itself. If the user asks how the tile is or which way to move it, use the phone camera line of the app state (directions are from where the user stands) and do not ask for touches. It measures slide and turn, about 2 mm in the lower rows and less exact at the top (row 6 and 8 about 5 mm). The top row, row 7, can hardly be read: check it by touch. It cannot measure a tile that is lifted off the wood.
 - Without controllers: everything also works with bare hands, the headset switches by itself. The menu opens beside the open left palm when it is held up to the face; press it with the right index finger. A touch is an index fingertip resting on the point for one second (no trigger, no pinch). To move the vault: menu, Move, Move with my hands, then pinch and hold. While both hands hold a tile, use your voice. A fingertip is only good to about one centimetre, so finger checks are a quick look: alignment and the final check of each tile need the controller.
 - Formwork: the wooden formwork is built first, with the same guidelines and in the same placement as the vault. Steps (next row and previous row also step through them; formwork_step jumps): ${STEPS.map((x, i) => x && `${i} ${x.name}: ${x.say}`).filter(Boolean).join(' ')} Checking a piece is one touch: the tip on the real corner at a dot, then "check". Each dot gives its own distance and direction. Never call the formwork or the vault safe: someone qualified must decide that, above all before the frame comes out.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
@@ -369,7 +371,7 @@ You are the voice inside a Meta Quest headset, helping a student build a Catalan
 - A bare "mark", "check" or "finish" is for the app, which has already handled it: say nothing.
 
 # Messages that start with [APP]
-They come from the app, not from the user. Tell the user the important part in one short sentence: for a tile check whether it is fine or which way to move it and by how many millimetres. Never read them out word for word.
+They come from the app, not from the user. Tell the user the important part in one short sentence: for a tile check whether it is fine or which way to move it and by how many millimetres. Never read them out word for word, except a "Direction for the tile": say exactly that and nothing else, because the user is moving the tile while you speak.
 
 # What you can do
 - Facts from the outside world: use Google Search for anything recent or anything you are not sure of, then give the answer, not a list of sources.
@@ -394,6 +396,7 @@ function stateText() {
     `current row: ${S.row} of ${NROWS}; show all rows: ${allOn()}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
     `formwork: ${!S.fw ? 'off' : `step ${S.fw} of 8, ${STEPS[S.fw].name}; ${S.onBase ? 'aligned on the base plate' : 'aligned on the floor marks, not yet on the base plate'}; ${progressText(FORM, S.fw, formChecks) || 'nothing to check in this step'}`}`,
     `mode: ${S.mode}${S.mode === 'check' && !fwOn() ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
+    `phone camera: ${!camOn() ? 'not connected' : !CAM.ready ? 'connected, but it cannot see the floor codes' : 'watching'}${CAM.last ? `; last tile seen ${Math.round((performance.now() - CAM.last.at) / 1000)} s ago: ${CAM.last.tile}, ${CAM.last.way || 'in place'}` : ''}`,
     `on-screen message: ${S.msg}`,
     `movement recording: ${recorder.on ? 'running' : 'off'}; saved recordings: ${recorder.list.length}`,
     `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
@@ -480,6 +483,7 @@ function runTool(name, input) {
   switch (input.action) {
     case 'check_tile':
       if (!S.fit) return 'Not possible: the vault is not aligned yet. The user must align (touch A, B, C, D) first.';
+      { const a = camAnswer(); if (a) return `The phone camera has already measured it, no touch is needed: ${a}. Tell the user this.`; }
       act('measure'); break;
     case 'align': if (S.locked) return 'Not possible: placement is locked. Unlock first.'; act('align'); break;
     case 'next_row': act('rowNext'); break;
@@ -856,6 +860,7 @@ function holderSign(text, colour, now) {
 }
 const TO_R = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1), TO_V = TO_R.clone().invert();          // three.js axes to vault axes, and back
 function updateHolder(now) {
+  if (updateCamera(now)) return;
   const on = S.holder && !fwOn() && S.fit && S.mode === 'idle' && SCALES[S.scaleIdx] === 1, c = on && byHand('right'), dt = now - HOLD.last; HOLD.last = now; HOLD.d = null;
   HOLD.group.visible = !!on;
   if (!c || isHand(c)) { if (HOLD.slot) holderSlot(null); HOLD.P = null; return; }
@@ -882,6 +887,75 @@ function holderSave(auto) {                                     // the tile rest
   msg(r.status === 'OK' ? `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}). Lift the corner piece straight off.${r.next ? ' Next: ' + r.next + '.' : ''}` : `${r.tile} saved at ${r.maxMM} mm off. Move it until it turns green.`);
   if (r.status === 'OK' && was !== 'OK') speak(resultKeys(r));
   return true;
+}
+// ---------- phone camera (phone.html): it reads the code on every tile, so nobody touches the tile ----------
+const CAM_ROW = [0, 2, 2, 2, 2, 2.5, 5, 9], CAM_BASE = 2;                 // mm: how well the phone reads each row, 1 at the foot to 7 at the top (from tests/camera.test.mjs, no real phone yet) · how well the floor strip lies (assumed)
+const CAM = { t: null, d: null, until: 0, M: null, arrow: null, seen: -1e9, ready: false, last: null, said: '', saidAt: -1e9, home: null };       // t: the tile that is moving now, d: how far it is (null: far away)
+const camOn = () => performance.now() - CAM.seen < 6000, camWay = d => advice(d, model.matrix, S.inXR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld) || `${d.mm.toFixed(0)} mm off`;
+function camLive(t, c) {                                        // several times a second while a tile is moved
+  if (S.mode !== 'idle' || SCALES[S.scaleIdx] !== 1) return;
+  if (CAM.t !== t) {
+    clearFix(); if (results.some(r => r.tile === t.name && r.by === 'phone')) { results = results.filter(r => r.tile !== t.name); saveResults(); } holderSlot(t); CAM.t = t; CAM.M = null;
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false }), shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.07, 12), mat), head = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.03, 20), mat);
+    shaft.position.y = 0.035; head.position.y = 0.085; shaft.renderOrder = head.renderOrder = 31; CAM.arrow = new THREE.Group(); CAM.arrow.add(shaft, head); CAM.arrow.visible = false; HOLD.group.add(CAM.arrow);
+  }
+  CAM.until = performance.now() + 1500; CAM.d = c && judgeMove(t, rigidFit(tileInfo(t).c.slice(0, 3), c.map(p => new THREE.Vector3(...p))).M, settings);
+  if (CAM.d) CAM.last = { tile: t.name, way: CAM.d.status === 'OK' ? '' : camWay(CAM.d), mm: CAM.d.mm, at: performance.now() };
+  if (!CAM.d) { if (CAM.home !== t.name) { CAM.home = t.name; coach(`${t.name} goes in row ${t.row}, column ${t.col}`, tileKeys(t.name)); } }
+  else if (CAM.d.status !== 'OK') coach(CAM.last.way, moveKeys(CAM.d));                   // on green she waits until the tile rests, then says it once
+}
+function updateCamera(now) {                                    // every frame: the place of the moving tile in colour, its outline, and one arrow. True: the corner piece has to wait
+  if (!CAM.t) return false;
+  if (performance.now() > CAM.until || S.mode !== 'idle' || SCALES[S.scaleIdx] !== 1) { CAM.t = CAM.d = null; holderSlot(null); return false; }
+  const d = CAM.d, dt = now - HOLD.last; HOLD.last = now; HOLD.group.visible = true;
+  if (!d) { holderPaint(HOLD_BLUE, false); CAM.M = null; CAM.arrow.visible = false; holderSign(`${CAM.t.name} goes here`, HOLD_BLUE, now); return true; }
+  const colour = heatColor(d.mm, settings).getHex(); holderPaint(colour, true); holderSign(d.status === 'OK' ? `${CAM.t.name} · OK · ${d.mm.toFixed(0)} mm` : CAM.last.way, colour, now);
+  if (!CAM.M) CAM.M = d.M.clone(); else { const k = 1 - Math.exp(-Math.min(dt, 200) / 90); CAM.M.elements.forEach((v, i, e) => { e[i] = v + (d.M.elements[i] - v) * k; }); }            // glides between two readings
+  HOLD.now.matrix.copy(TO_V).multiply(CAM.M).multiply(TO_R); HOLD.now.matrixWorldNeedsUpdate = true;
+  const i = tileInfo(CAM.t), mid = i.c.slice(0, 4).reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25), from = mid.clone().applyMatrix4(CAM.M), go = mid.clone().sub(from), mm = go.length() * 1000;
+  CAM.arrow.visible = d.status !== 'OK' && mm > 1.5;
+  if (CAM.arrow.visible) { CAM.arrow.position.copy(toV(from.addScaledVector(i.n, 0.03).toArray())); CAM.arrow.quaternion.setFromUnitVectors(UP, toV(go.normalize().toArray())); CAM.arrow.scale.setScalar(THREE.MathUtils.clamp(0.7 + mm / 60, 0.7, 1.6)); }      // a longer arrow for a longer way
+  return true;
+}
+// the same direction for the recorded voice, which only knows the two feet, the two sides, raise and lower
+function moveKeys(d) {
+  const o = tileInfo(d.tile).outC, v = o.clone().applyMatrix4(d.M).sub(o).multiplyScalar(1000), [x, y, z] = [v.x, v.y, v.z].map(Math.abs), n = numberKeys(Math.max(x, y, z));
+  if (Math.max(x, y, z) < 1.5) return ['worst', ...numberKeys(d.mm), 'mm_mid', 'off'];
+  return z >= x && z >= y ? [v.z > 0 ? 'lower' : 'raise', ...n, 'mm'] : ['move', ...n, 'mm_mid', x > y ? (v.x > 0 ? 'toward_ab' : 'toward_cd') : v.y > 0 ? 'toward_ac' : 'toward_bd'];
+}
+// spoken directions while a tile is moved: Google's voice in a running conversation, else the laptop's, else the recorded one. Short, never two at a time, and not the same thing again and again
+function coach(way, keys, now) {
+  const t = performance.now(); if (!voice.on || voice.quiet && !live.usable) return;
+  if (!now && (talking || speaker.speaking || t - CAM.saidAt < 2500 || way === CAM.said && t - CAM.saidAt < 6000)) return;
+  CAM.said = way; CAM.saidAt = t; const text = way.split(' · ').map(p => p.replace(/^(\d+) mm turn (.*)/, 'turn it a little $2').replace(/ mm\b/, ' millimetres')).join(', then ');
+  if (live.usable && live.awake) live.tell(`[APP] Direction for the tile in the user's hands. Say only this, at once, nothing before or after: ${text}.`);
+  else if (speaker.active === 'laptop' && getLiveLang() === 'en') { if (now) speaker.stop(); voice.said(text); speaker.say(text); } else voice.say(keys);
+}
+// "check" while the phone is watching: the answer is already there. False: nothing fresh from the phone, so the tile is checked by touch
+function camAnswer() {
+  const l = CAM.last; if (!camOn() || fwOn() || S.mode !== 'idle' || !l || performance.now() - l.at > 20000 || tipAtTile()) return '';
+  return l.way ? `${l.tile}: ${l.way}` : `${l.tile} is in place, ${l.mm.toFixed(0)} mm off`;
+}
+function onCamera(m) {
+  CAM.seen = performance.now(); if (m.beat) { if (CAM.ready && !m.ready) { msg('The phone cannot see the floor codes. Is something in front of it, or was it moved?'); } CAM.ready = !!m.ready; return; }
+  if (m.hello) { msg('The phone camera is connected. It follows every tile you move.'); return; }
+  const t = data.byName[m.tile]; if (!t) return; const good = Array.isArray(m.c) && m.c.length === 3 && m.c.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
+  if (m.live) { camLive(t, good ? m.c : null); return; }
+  if (CAM.t === t) { CAM.t = CAM.d = CAM.home = null; holderSlot(null); }                      // it rests: the result below replaces the live colours
+  const idle = S.mode === 'idle', old = results.find(x => x.tile === t.name);
+  if (m.state !== 'ok' || !good) {
+    if (old?.by === 'phone') { results = results.filter(x => x !== old); if (fixTile === t.name) clearFix(); saveResults(); }                             // its last result is no longer true
+    if (idle && !m.quiet) msg(m.state === 'lifted' ? `${t.name} is not lying flat on the wood. Press it down and take your hands away.` : `${t.name} is far from its place. Is it the right tile?`); return;
+  }
+  const r = evaluateCheck({ ...data, tiles: [t] }, m.c.map(p => new THREE.Vector3(...p)), settings, results, { touchMM: [CAM_ROW[Math.min(t.row, NROWS + 1 - t.row)]], tipMM: 0, alignMM: CAM_BASE, driftMM: 0 }); if (r.error) return;
+  const i = data.tiles.indexOf(t), done = new Set(results.filter(x => x.status === 'OK').map(x => x.tile)); r.next = r.status === 'OK' ? data.tiles.slice(i + 1).find(x => !done.has(x.name))?.name ?? null : null;
+  r.by = 'phone'; r.uncNotes.push('read by the phone camera: slide and turn only, a tile that does not lie on the wood is not measured');
+  results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
+  if (m.quiet || !idle) return;
+  const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
+  drawFix(r, way); link?.send({ type: 'check', result: r });
+  msg(way ? `${r.tile}: ${way}. Move it until it turns green.` : `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}).${r.next ? ' Next: ' + r.next + '.' : ''}`);
+  if (way) coach(way, moveKeys(d), way !== CAM.said); else { speaker.stop(); speak(resultKeys(r)); }
 }
 function finishCheck() {
   const r = evaluateCheck(data, S.tmp, settings, results, quality());
@@ -958,7 +1032,7 @@ function arrowTo(fromR, toR, color) {
   return { g, start };
 }
 let fixTile = null;                                          // the tile whose arrows are shown (its heat map is hidden meanwhile)
-function drawFix(r) {
+function drawFix(r, way) {
   clearFix(); fixTile = r.status === 'OK' ? null : r.tile; drawHeat();
   const t = data.byName[r.tile]; if (!t) return;
   const info = tileInfo(t), M = new THREE.Matrix4().fromArray(r.M);
@@ -983,7 +1057,7 @@ function drawFix(r) {
     fixGroup.add(sp);
   });
   const c = design.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25).addScaledVector(up, 0.075);
-  const head = label(`${r.tile}: move each corner to its arrow tip`, '#ffffff', 0.022); head.position.copy(toV(c.toArray())); fixGroup.add(head);
+  const head = label(way ? `${r.tile}: ${way}` : `${r.tile}: move each corner to its arrow tip`, '#ffffff', way ? 0.032 : 0.022); head.position.copy(toV(c.toArray())); fixGroup.add(head);
   dirty = true;
 }
 function renderTable() {
@@ -1560,6 +1634,7 @@ function state() {
 function onLinkMessage(m) {
   switch (m.type) {
     case 'hello': link.send({ type: 'state', state: state() }); link.send({ type: 'results', results }); link.send({ type: 'formChecks', checks: formChecks }); break;
+    case 'camera': onCamera(m); break;
     case 'form': setStep(m.step); break;
     case 'formClear': formChecks = []; saveForm(); clearFix(); break;
     case 'act': act(m.id); break;
@@ -1660,7 +1735,7 @@ renderer.setAnimationLoop((t, frame) => {
     if (frameNo % 90 === 1) drawRoom(frame);
   }
   studio.update(t);
-  updatePlacement(); if (session) updateHolder(t);
+  updatePlacement(); if (session || CAM.t) updateHolder(t);
   const right = session && hover < 0 && controllers.find(c => c.userData.hand === 'right');          // the pointing ray was set in updatePointer
   people.update(t, camera, { hands: session ? controllers.map(c => c.userData.hand && tipWorld(c)) : [], ray: right ? raycaster : null, row: S.row, quiet: S.mode !== 'idle' });
   renderer.render(scene, camera);
@@ -1671,5 +1746,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]); if (calm) { opening = false; appl
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { CAM, camAnswer, voice, HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
-import { host } from './sync.js?v=6';
+import { host } from './sync.js?v=7';
 import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=8';
@@ -55,6 +55,7 @@ try {
     onStatus: linkStatus,
     onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); try { c.send({ type: 'struct', struct: STRUCT }); } catch (e) { } }, 300); },
     onMessage: m => {
+      if (m.type === 'camera') { link.send(m); if (m.hello) toast('The phone camera is connected.'); return; }                       // the phone camera talks to the headset through this page
       if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } if (!hs.recording) bodyRec?.stop(); renderState(); }
       if (m.type === 'formChecks') { formChecks = m.checks; saveForm(); }
       if (m.type === 'recClock') bodyRec?.clock(m.id, m.t);

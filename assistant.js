@@ -24,7 +24,7 @@ export const ACTIONS = ['check_tile', 'align', 'next_row', 'previous_row', 'go_t
 export const TOOLS = [
   {
     name: 'app_action',
-    description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). ' +
+    description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). When the phone camera is watching, it answers at once and no touch is needed. ' +
       'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
       'start_recording and stop_recording save the movement of the head and both hands while building, for the robot arm (not sound, not video). ' +
       'show_people and hide_people: three life-size figures beside the vault that show its size (an adult of 1.75 m, a child who reaches the top, a builder with a tile); they react when you come close and touch them. ' +
