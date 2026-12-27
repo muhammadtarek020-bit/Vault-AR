@@ -40,8 +40,8 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p id="say" role="status"></p>
 </main>
 <script type="module">
-import { SHEET, square, sharpen, inverse, project, apply } from './vision.js?v=3';
-import { createWatch, readTile, strip, surfaceOf, TILE_CODE } from './camera.js?v=4';
+import { SHEET, square, sharpen, inverse, project, apply, poseOf } from './vision.js?v=3';
+import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=4';
 import { join } from './sync.js?v=7';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });
@@ -74,17 +74,23 @@ function tableTest() {
   const scale = +$('#mm').value / 1000 / SHEET.size, up = +$('#thick').value / 1000, base = { codes: new Map(SHEET.codes.map(c => [c.id, square(SHEET.size * scale, c.x * scale, c.y * scale)])), z: 0 }, w = watcher(base);
   const f = { o: [0, 0, -up], a: [1, 0, 0], b: [0, 1, 0], n: [0, 0, -1], half: [0.14, 0.07], c: [] }; last = null; $('#zero').hidden = false;
   // list: the last readings while nothing moves, averaged. from: where the tile lay before; a new resting place more than 3 mm away is a slide. since: when it came to rest
-  let list = [], from = null, lens = null, since = 0, slides = []; const middle = () => Object.fromEntries(['x', 'y', 'turn'].map(k => [k, list.reduce((s, t) => s + t[k], 0) / list.length]));
-  const show = t => say(`${slides.length ? slides.map((v, i) => `Slide ${i + 1}: ${v.toFixed(1)} mm`).join('\n') + '\n' : ''}${t}`); askZero = () => { list = []; from = null; slides = []; };
+  let list = [], from = null, before = null, lens = null, since = 0, slides = []; const middle = () => Object.fromEntries(['x', 'y', 'turn'].map(k => [k, list.reduce((s, t) => s + t[k], 0) / list.length]));
+  // the phone's own error: every code of the sheet is measured from the other five, as if it were a tile. Where it really is, is printed
+  const ownError = r => Object.fromEntries([...base.codes].filter(([i]) => r.still.has(i)).map(([i, pts]) => {
+    const rest = [...base.codes].filter(([j]) => j !== i && r.still.has(j)); if (rest.length < 4) return null; const cam = poseOf(r.K, rest.flatMap(q => q[1]), rest.flatMap(q => r.still.get(q[0])))[0]; if (!cam) return null;
+    const o = onSurface(r.K, cam, { o: [(pts[0][0] + pts[2][0]) / 2, (pts[0][1] + pts[2][1]) / 2, 0], a: [1, 0, 0], b: [0, 1, 0], n: [0, 0, -1] }, SHEET.size * scale, r.still.get(i)); return [i, [o.x, o.y]];
+  }).filter(Boolean));
+  const own = () => Math.max(0, ...[...base.codes.keys()].map(i => { const l = list.map(t => t.own[i]).filter(Boolean); return l.length ? Math.hypot(...[0, 1].map(k => l.reduce((s, v) => s + v[k], 0) / l.length)) * 1000 : 0; }));
+  const show = t => say(`${slides.length ? slides.map((v, i) => `Slide ${i + 1}: ${v.toFixed(1)} mm`).join('\n') + '\n' : ''}${t}`); askZero = () => { list = []; from = before = null; slides = []; };
   return () => {
     const t0 = performance.now(), p = picture(id => base.codes.has(id) || id < 104, undefined, null, 1920), took = (performance.now() - t0) / 1000; if (!p) return;
     const r = w(p, undefined, !!from), id = p.found.find(q => q.id < 104)?.id; if (!r.ready) { list = []; return say(`I can read ${r.count} of 6 codes on the sheet. Keep the phone still.`); }
-    if (r.K !== lens) { lens = r.K; list = []; from = null; }
+    if (r.K !== lens) { lens = r.K; list = []; from = before = null; }
     if (id == null) { list = []; return show('I cannot see the tile’s code.'); } const px = r.still.get(id); if (!px) { list = []; return show('Moving …'); }
-    const t = readTile(r, id, { ...f, c: [] }, TILE_CODE * scale); if (t.state === 'side') return say('The phone looks too flat along the table. Put it higher.'); last = t; if (!list.length) since = performance.now(); list.push(t); if (list.length > 12) list.shift();
+    const t = readTile(r, id, { ...f, c: [] }, TILE_CODE * scale); if (t.state === 'side') return say('The phone looks too flat along the table. Put it higher.'); last = t; if (!list.length) since = performance.now(); list.push({ ...t, own: ownError(r) }); if (list.length > 40) list.shift();
     if (list.length < 8 || performance.now() - since < 2000) return show('Hands off. Measuring …');
-    const m = middle(); from ||= m; const mm = Math.hypot(m.x - from.x, m.y - from.y) * 1000, d = Math.hypot(...inverse(r.cam).t); if (mm > 3) { slides = [...slides, mm].slice(-5); from = m; }
-    show(t.state === 'lifted' ? 'The code looks ' + (t.scale > 1 ? 'too big' : 'too small') + ': check the tile thickness and the width of the square.' : `Ready: slide the tile 10 mm. (Still: ${mm > 3 ? '0.0' : mm.toFixed(1)} mm. Phone ${d.toFixed(1)} m away, ${took.toFixed(1)} s per picture)`);
+    const m = middle(); from ||= m; const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * 1000, mm = gap(m, from), d = Math.hypot(...inverse(r.cam).t); if (mm > 3) { slides = [...slides, mm].slice(-6); before = from; from = m; } else if (before && list.length < 40) { slides[slides.length - 1] = gap(m, before); from = m; }      // the last slide gets better while more pictures are averaged
+    show(t.state === 'lifted' ? 'The code looks ' + (t.scale > 1 ? 'too big' : 'too small') + ': check the tile thickness and the width of the square.' : `${list.length < 40 ? `Hands off. Averaging ${list.length} of 40 …` : 'Ready: slide the tile.'}\nPhone’s own error, no hands: ${own().toFixed(1)} mm\n${d.toFixed(1)} m away, picture ${p.w} × ${p.h}, ${took.toFixed(1)} s`);
   };
 }
 
