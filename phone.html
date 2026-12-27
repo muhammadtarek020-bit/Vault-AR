@@ -26,7 +26,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <h2>Phone camera</h2>
   <p>This phone checks the tiles without anyone touching them. Hold it <b>upright</b>, the normal way, in both steps.</p>
   <h3>1. Table test</h3>
-  <p>Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % and tape it flat to a table in good light. Print page 1 of <a href="tile-codes.pdf">the tile codes</a>, stick one on a flat tile and lay it beside the sheet. Put the phone on a tripod, 1.5 to 2.5 m away, looking down at both. Then you need no hands: say <b>“zero”</b>, slide the tile, and the phone says how far it moved.</p>
+  <p>Print <a href="test-sheet.pdf">the test sheet</a> on A4 at 100 % and tape it flat to a table in good light. Print page 1 of <a href="tile-codes.pdf">the tile codes</a>, stick one on a flat tile and lay it beside the sheet. Put the phone on a tripod, 1.5 to 2.5 m away, looking down at both. Then do not touch the phone again: slide the tile, take your hands away, and every slide is measured by itself.</p>
   <p><label>Width of one black square: <input id="mm" type="number" inputmode="decimal" min="40" max="120" step="0.5" value="80"> mm</label></p>
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
   <button id="table" class="primary">Start the table test</button>
@@ -36,7 +36,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <button id="watch">Watch the vault</button>
   <div id="live" hidden><video muted playsinline></video><canvas></canvas></div>
-  <div id="bar"><button id="stop">Stop</button><button id="zero" hidden>Set zero here</button></div>
+  <div id="bar"><button id="stop">Stop</button><button id="zero" hidden>Clear the list</button></div>
   <p id="say" role="status"></p>
 </main>
 <script type="module">
@@ -73,31 +73,19 @@ const watcher = base => { let w, size; return (p, only, keep) => { if (size !== 
 function tableTest() {
   const scale = +$('#mm').value / 1000 / SHEET.size, up = +$('#thick').value / 1000, base = { codes: new Map(SHEET.codes.map(c => [c.id, square(SHEET.size * scale, c.x * scale, c.y * scale)])), z: 0 }, w = watcher(base);
   const f = { o: [0, 0, -up], a: [1, 0, 0], b: [0, 1, 0], n: [0, 0, -1], half: [0.14, 0.07], c: [] }; last = null; $('#zero').hidden = false;
-  // list: the last readings while nothing moves, averaged. want: when the next zero may be taken, a moment after the tap or the word, so that the phone is still again
-  let list = [], from = null, want = 1, lens = null, told = 0; const middle = () => Object.fromEntries(['x', 'y', 'turn'].map(k => [k, list.reduce((s, t) => s + t[k], 0) / list.length]));
-  askZero = () => { list = []; want = performance.now() + 1500; say('Setting zero. Hands off …'); }; listen();
+  // list: the last readings while nothing moves, averaged. from: where the tile lay before; a new resting place more than 3 mm away is a slide. since: when it came to rest
+  let list = [], from = null, lens = null, since = 0, slides = []; const middle = () => Object.fromEntries(['x', 'y', 'turn'].map(k => [k, list.reduce((s, t) => s + t[k], 0) / list.length]));
+  const show = t => say(`${slides.length ? slides.map((v, i) => `Slide ${i + 1}: ${v.toFixed(1)} mm`).join('\n') + '\n' : ''}${t}`); askZero = () => { list = []; from = null; slides = []; };
   return () => {
     const t0 = performance.now(), p = picture(id => base.codes.has(id) || id < 104, undefined, null, 1920), took = (performance.now() - t0) / 1000; if (!p) return;
     const r = w(p, undefined, !!from), id = p.found.find(q => q.id < 104)?.id; if (!r.ready) { list = []; return say(`I can read ${r.count} of 6 codes on the sheet. Keep the phone still.`); }
-    if (r.K !== lens) { lens = r.K; list = []; if (from) { from = null; want = 1; } }
-    if (id == null) { list = []; return say('Lay the tile with its code beside the sheet.'); } const px = r.still.get(id); if (!px) { list = []; return say('Hands off the tile. Waiting until nothing moves …'); }
-    const t = readTile(r, id, { ...f, c: [] }, TILE_CODE * scale); if (t.state === 'side') return say('The phone looks too flat along the table. Put it higher.'); last = t; if (performance.now() < want) return; list.push(t); if (list.length > 12) list.shift();
-    if (list.length < 8) return say(want ? 'Setting zero. Hands off …' : 'Measuring. Hands off …');
-    const m = middle(); if (want) { from = m; want = told = 0; speak('Ready. Slide the tile.'); }
-    const mm = Math.hypot(m.x - from.x, m.y - from.y) * 1000, d = Math.hypot(...inverse(r.cam).t); if (Math.abs(mm - told) > 1.5) { told = mm; speak(`Moved ${mm.toFixed(1)} millimetres.`); }
-    say(`Moved ${mm.toFixed(1)} mm, turned ${((m.turn - from.turn) * 180 / Math.PI).toFixed(1)}°\n${t.state === 'lifted' ? 'The code looks ' + (t.scale > 1 ? 'too big' : 'too small') + ': check the tile thickness and the width of the square.' : `Phone ${d.toFixed(1)} m away, ${took.toFixed(1)} s per picture. ${ear ? 'Say “zero” to start again from here.' : 'Voice is off: tap “Set zero here”. It waits until the phone is still.'}`}`);
+    if (r.K !== lens) { lens = r.K; list = []; from = null; }
+    if (id == null) { list = []; return show('I cannot see the tile’s code.'); } const px = r.still.get(id); if (!px) { list = []; return show('Moving …'); }
+    const t = readTile(r, id, { ...f, c: [] }, TILE_CODE * scale); if (t.state === 'side') return say('The phone looks too flat along the table. Put it higher.'); last = t; if (!list.length) since = performance.now(); list.push(t); if (list.length > 12) list.shift();
+    if (list.length < 8 || performance.now() - since < 2000) return show('Hands off. Measuring …');
+    const m = middle(); from ||= m; const mm = Math.hypot(m.x - from.x, m.y - from.y) * 1000, d = Math.hypot(...inverse(r.cam).t); if (mm > 3) { slides = [...slides, mm].slice(-5); from = m; }
+    show(t.state === 'lifted' ? 'The code looks ' + (t.scale > 1 ? 'too big' : 'too small') + ': check the tile thickness and the width of the square.' : `Ready: slide the tile 10 mm. (Still: ${mm > 3 ? '0.0' : mm.toFixed(1)} mm. Phone ${d.toFixed(1)} m away, ${took.toFixed(1)} s per picture)`);
   };
-}
-
-// hands free: the phone's own speech recognition hears "zero", its own voice says the result
-let ear = null, talking = 0;
-function speak(t) { if (!window.speechSynthesis) return; talking = performance.now() + 4000; const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.onend = () => { talking = performance.now() + 400; }; speechSynthesis.cancel(); speechSynthesis.speak(u); }
-function listen() {
-  const Ear = window.SpeechRecognition || window.webkitSpeechRecognition; if (!Ear) return; const e = ear = new Ear(), mine = run; let begun = 0, short = 0; e.lang = 'en-US'; e.continuous = e.interimResults = true;
-  e.onresult = v => { if (performance.now() < talking || !askZero) return; if (/\b(zero|0)\b/i.test([...v.results].slice(v.resultIndex).map(r => r[0].transcript).join(' '))) { askZero(); e.abort(); } };      // abort: it starts again with an empty page, so one "zero" counts once
-  e.onerror = v => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(v.error)) ear = null; };
-  e.onend = () => { if (ear !== e || mine !== run) return; short = performance.now() - begun < 1000 ? short + 1 : 0; if (short > 5) { ear = null; return; } setTimeout(go, 300); };      // the phone ends it now and then
-  const go = () => { if (ear !== e || mine !== run) return; begun = performance.now(); try { e.start(); } catch { ear = null; } }; go();
 }
 
 // 2: the vault. Every tile that comes to rest is sent to the headset
@@ -133,18 +121,21 @@ async function vault() {
   };
 }
 
-function stop() { on = false; run++; const e = ear; ear = askZero = null; e?.abort(); window.speechSynthesis?.cancel(); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
+function stop() { on = false; run++; askZero = null; video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
+async function openCamera() { const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); if (!on) return s.getTracks().forEach(t => t.stop()); video.srcObject = s; await video.play(); }
 async function start(make) {
   if (on) return; const mm = +$('#mm').value; if (!(mm >= 40 && mm <= 120)) return say('Type the measured width of one black square, for example 80.'); say('Starting …'); last = null;
   try {
-    if (!navigator.mediaDevices) throw Error('this page needs https'); on = true; const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
-    video.srcObject = s; await video.play(); const step = await make(); $('main').classList.add('on'); $('#live').hidden = false; scrollTo(0, 0); lock = await navigator.wakeLock?.request('screen').catch(() => null);
-    s.getVideoTracks()[0].onmute = () => { const e = ear; ear = null; e?.abort(); };      // the picture matters more than the voice
-    s.getVideoTracks()[0].onended = () => { if (on) { stop(); say('The camera stopped. Start again.'); } };
-    while (on) { step(); await new Promise(r => setTimeout(r, 20)); }
+    if (!navigator.mediaDevices) throw Error('this page needs https'); on = true; await openCamera(); const step = await make(); $('main').classList.add('on'); $('#live').hidden = false; scrollTo(0, 0); lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    let time = -1, moving = performance.now();
+    while (on) {
+      const now = performance.now(), track = video.srcObject.getVideoTracks()[0]; if (video.paused) video.play().catch(() => { }); if (video.currentTime !== time && !track.muted && track.readyState === 'live') { time = video.currentTime; moving = now; }
+      if (now - moving > 2000) { say('The picture froze. Starting the camera again …'); track.stop(); await openCamera(); moving = performance.now(); continue; }      // never measure an old picture
+      step(); await new Promise(r => setTimeout(r, 20));
+    }
   } catch (e) { stop(); say(e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser’s settings, then reload this page.' : `Stopped: ${e.message}.`); }
 }
-$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#table').onclick = () => { window.speechSynthesis?.speak(new SpeechSynthesisUtterance('')); start(tableTest); }; $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => askZero?.();
+$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#table').onclick = () => start(tableTest); $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => askZero?.();
 window.__phone = { get say() { return $('#say').textContent; }, get last() { return last; } };
 </script>
 </body>
