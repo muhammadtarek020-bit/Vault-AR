@@ -1,6 +1,6 @@
 // The no-touch check: one phone that stands still reads the printed codes. Pure maths (phone.html uses it, tests/camera.test.mjs checks it).
 // The floor codes say where the camera is. A tile lies on the formwork, so its surface is known, and one picture shows how far it has slid and turned.
-import { square, poseOf, lensOf, inverse, rot, apply } from './vision.js?v=3';
+import { square, poseOf, lensOf, inverse, rot, apply, mul, angleOf } from './vision.js?v=3';
 const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), len = a => Math.hypot(...a), unit = a => a.map(x => x / len(a)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const TILE_CODE = 0.08, FAR_MM = 60;                              // printed size of a tile code (m) · further off than this is not lying in its place
 
@@ -37,23 +37,26 @@ export const FRAMES = 5;
 // the lens needs no teaching: a usual phone lens is assumed and the real one is worked out from the floor codes. Pixel limits grow with the sharpness of the picture
 export function createWatch({ base, width, height }) {
   const long = Math.max(width, height), still = 1.5 * long / 1920, lens = { f: 0.76 * long, cx: width / 2, cy: height / 2, k1: 0, k2: 0 };
-  const seen = new Map(); let cam = null, K = null, held = null;
+  const seen = new Map(); let cam = null, K = null, held = null, most = 0;
   const mean = l => l[0].map((_, i) => [0, 1].map(k => l.reduce((s, c) => s + c[i][k], 0) / l.length)), far = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
   return {
-    // found: [{ id, px: four corners }] of one picture. only: the one code that was searched for, when the rest of the picture was skipped. Returns what is known: { ready, count, px, K, cam, still: Map id -> averaged corners }
-    step(found, only) {
+    // found: [{ id, px: four corners }] of one picture. only: the one code that was searched for, when the rest of the picture was skipped. keep: the lens found so far stays, so that readings can be compared. Returns what is known: { ready, count, px, K, cam, still: Map id -> averaged corners }
+    step(found, only, keep) {
       for (const [id, s] of seen) if (only == null || only === id) s.missed++;
       for (const { id, px } of found) { const s = seen.get(id); if (s && far(mean(s.list), px) < still) { s.list.push(px); if (s.list.length > FRAMES) s.list.shift(); s.missed = 0; } else seen.set(id, { list: [px], missed: 0 }); }
       for (const [id, s] of seen) if (s.missed > 3) seen.delete(id);                                  // covered by a hand, or gone
       const calm = new Map([...seen].filter(([, s]) => s.list.length >= FRAMES).map(([id, s]) => [id, mean(s.list)])), b = [...calm].filter(([id]) => base.codes.has(id)), visible = found.filter(f => base.codes.has(f.id)).length;
-      if (held && found.some(f => held.has(f.id)) && found.filter(f => held.has(f.id)).every(f => far(held.get(f.id), f.px) > 2 * still)) { cam = K = held = null; }         // every floor code jumped: the phone was moved
-      if (b.length >= 4 && (!held || b.length > held.size)) {
-        const pts = b.flatMap(([id]) => base.codes.get(id)), px = b.flatMap(([, c]) => c), l = lensOf([{ pts, px }], width, height, lens), p = l && poseOf(l.K, pts, px)[0];
-        if (p && p.px < 4 * long / 1920) { K = flat(l.K); cam = { R: p.R, t: apply(p, [0, 0, -(base.z || 0)]), px: p.px }; held = new Map(b); }
+      if (held && found.some(f => held.has(f.id)) && found.filter(f => held.has(f.id)).every(f => far(held.get(f.id), f.px) > 2 * still)) { cam = held = null; most = 0; }         // every floor code jumped: the phone was moved
+      if (b.length >= 4 && only == null) {
+        const pts = b.flatMap(([id]) => base.codes.get(id)), px = b.flatMap(([, c]) => c);
+        if (!K || !keep && b.length > most) { const l = lensOf([{ pts, px }], width, height, lens); if (l && l.px < 4 * long / 1920) { K = flat(l.K); most = b.length; } }
+        // where the phone is, again in every picture: a tripod settles and a phone focuses again, and that must not look like a tile that moves
+        const both = K ? poseOf(K, pts, px) : [], turned = p => angleOf(mul(inverse(cam).R, p.R)), p = cam ? both.sort((m, n) => turned(m) - turned(n))[0] : both[0];
+        if (p && p.px < 4 * long / 1920) { cam = { R: p.R, t: apply(p, [0, 0, -(base.z || 0)]), px: p.px }; held = new Map(b); }
       }
       return { ready: !!cam, count: visible, px: cam?.px, K, cam, still: calm };
     },
-    reset() { seen.clear(); cam = K = held = null; },
+    reset() { seen.clear(); cam = K = held = null; most = 0; },
   };
 }
 // one tile: null while it moves. With px (its corners in the latest picture) it is read while it moves: a little less exact
