@@ -18,7 +18,7 @@ import { createPeople } from './people.js?v=3';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=2';
-import { STEPS, TILES, OUT, placing, stepOn, loadForm, liftOf, progressText, formCSV, createForm } from './formwork.js?v=3';
+import { STEPS, TILES, OUT, placing, stepOn, loadForm, progressText, formCSV, createForm } from './formwork.js?v=4';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -179,13 +179,13 @@ const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 // the wooden formwork, in the same place as the vault (formwork.js)
 const FORM = await loadForm().catch(e => { console.warn(e); return null; }), form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
-let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form') || '[]'), localFw = FORM ? +localStorage.getItem('vaultAR.desk.fw') || 0 : 0;
+let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form2') || '[]'), localFw = FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.desk.fw') || 0) : 0;
 let opening = true; addEventListener('opening-over', () => { opening = false; colorTiles(); });      // the opening shows the vault alone
 const fwNow = () => FORM && studio.demo === null ? hs?.fw ?? localFw : 0;
 function setForm(fw, row) {
   if (connected() && hs) send({ type: 'form', step: fw }); else { localFw = fw; localStorage.setItem('vaultAR.desk.fw', fw); if (row) localRow = row; studio.demo = null; renderState(); }
 }
-function saveForm() { localStorage.setItem('vaultAR.desk.form', JSON.stringify(formChecks)); renderForm(); }
+function saveForm() { localStorage.setItem('vaultAR.desk.form2', JSON.stringify(formChecks)); renderForm(); }
 function renderForm() {
   form?.results(formChecks); $('nForm').textContent = formChecks.length; $('formCard').hidden = !fwNow() && !formChecks.length;
   $('formNow').textContent = placing(fwNow()) ? `${STEPS[fwNow()].name}: ${progressText(FORM, fwNow(), formChecks) || 'nothing to check in this step'}` : 'Off = distance from the design in mm.';
@@ -205,7 +205,7 @@ function colorTiles() {
   const row = studio.demo ?? hs?.row ?? localRow;
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
-  const wood = shown === 'accuracy' && !replay && !opening ? fwNow() : 0, hideTiles = placing(wood); form?.show(wood); studio.group.position.y = -liftOf(FORM, wood, false);      // the floor is under the rails
+  const wood = shown === 'accuracy' && !replay && !opening ? fwNow() : 0, hideTiles = placing(wood); form?.show(wood);
   const structural = shown === 'strength', see = film ? 1 : 0.2, comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
   studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing && !hideTiles; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
@@ -775,7 +775,7 @@ function renderState() {
   const row = studio.demo === null ? hs?.row ?? localRow : Math.max(1, studio.demo);
   const fw = fwNow(); $('rowLabel').textContent = placing(fw) || fw === OUT ? STEPS[fw].name : `Row ${row} / ${data.rows}`;
   if (document.activeElement !== $('formPick')) $('formPick').value = fw;
-  $('formSay').textContent = fw ? STEPS[fw].say + (fw > 3 && fw < TILES && on && !hs.onBase ? ' Not aligned on the base plate yet: do step 3 first.' : '') : 'Shows the formwork here and in the headset, in the same place as the vault.'; renderForm();
+  $('formSay').textContent = fw ? STEPS[fw].say : 'Shows the formwork here and in the headset, in the same place as the vault.'; renderForm();
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
   colorTiles();
 }

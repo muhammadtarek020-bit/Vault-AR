@@ -31,7 +31,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
   <button id="table" class="primary">Start the table test</button>
   <h3>2. Watch the vault</h3>
-  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat, its top edge exactly below the edge of the wooden base, its two ticks at the corners. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
+  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge exactly on the line between the two floor marks, its two ticks on the marks (A and B, or C and D). The bottom row of tiles stands on this edge. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <button id="watch">Watch the vault</button>
@@ -41,7 +41,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
 </main>
 <script type="module">
 import { SHEET, square, sharpen, inverse, project, apply, poseOf } from './vision.js?v=3';
-import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=4';
+import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=5';
 import { join } from './sync.js?v=7';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });
@@ -100,8 +100,8 @@ async function tableTest() {
 
 // 2: the vault. Every tile that comes to rest is sent to the headset
 async function vault() {
-  const [data, form] = await Promise.all(['vault_guides.json?v=2', 'formwork.json?v=2'].map(u => fetch(u).then(r => { if (!r.ok) throw Error('the design could not be loaded'); return r.json(); })));
-  const base = strip(+$('#side').value, -form.raise / 1000), w = watcher(base), faces = data.tiles.map(surfaceOf), sent = new Map(), state = new Map(); let net = 'connecting', begun = 0, box = null;
+  const data = await fetch('vault_guides.json?v=2').then(r => { if (!r.ok) throw Error('the design could not be loaded'); return r.json(); });
+  const base = strip(+$('#side').value), w = watcher(base), faces = data.tiles.map(surfaceOf), sent = new Map(), state = new Map(); let net = 'connecting', begun = 0, box = null;
   const half = +$('#side').value, all = [...[...base.codes.values()].flat().map(p => [p[0], p[1], base.z]), ...data.tiles.filter(t => half ? t.row >= 7 : t.row <= 7).flatMap(t => t.c.slice(0, 4))];
   const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) throw Error('type the 6 numbers shown on the laptop'); localStorage.setItem('vault-phone-code', code);
   const mine = run; join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while

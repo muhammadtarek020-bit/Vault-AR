@@ -4,12 +4,12 @@ import { square, poseOf, lensOf, inverse, rot, apply, mul, angleOf } from './vis
 const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), len = a => Math.hypot(...a), unit = a => a.map(x => x / len(a)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const TILE_CODE = 0.08, FAR_MM = 60;                              // printed size of a tile code (m) · further off than this is not lying in its place
 
-// floor strips, vault axes (metres): 8 codes of 150 mm outside each foot, the strip's inner edge along the edge of the wooden base
-export const BASE = { edge: 1.21, y0: -0.01, y1: 1.2, size: 0.15, out: [0.1, 0.31], ys: [-0.05, 0.38, 0.81, 1.24], wide: 0.42, from: -0.155, long: 1.5 };
-export function strip(side, floor) {                                      // side 0: A-B, 1: C-D. floor: height of the floor (m). Codes 200-207 and 208-215
+// floor strips, vault axes (metres): 8 codes of 150 mm outside each foot, the strip's inner edge on the line A-B (or C-D)
+export const BASE = { edge: 1.116, y0: 0, y1: 1.19, size: 0.15, out: [0.1, 0.31], ys: [-0.05, 0.38, 0.81, 1.24], wide: 0.42, from: -0.155, long: 1.5 };
+export function strip(side) {                                             // side 0: A-B, 1: C-D. Codes 200-207 and 208-215
   const s = side ? 1 : -1, codes = new Map(); let id = side ? 208 : 200;
   for (const o of BASE.out) for (const y of BASE.ys) codes.set(id++, square(BASE.size).map(([a, b]) => [s * (BASE.edge + o) + s * b, y + s * a, 0]));      // paper up points to the vault
-  return { codes, z: floor };
+  return { codes, z: 0 };
 }
 // the outer face of a tile in its place: middle, two directions along its edges, and out
 export function surfaceOf(tile) {

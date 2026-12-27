@@ -14,7 +14,7 @@ import { join } from './sync.js?v=7';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=17';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=22';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=23';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=8';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
@@ -23,7 +23,7 @@ import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=3';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
-import { STEPS, TILES, OUT, MARKS, placing, stepTitle, stepOn, loadForm, nearestPoint, liftOf, judge, progressText, createForm } from './formwork.js?v=3';
+import { STEPS, TILES, OUT, placing, stepTitle, stepOn, loadForm, nearestPoint, judge, progressText, createForm } from './formwork.js?v=4';
 import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose, judgeMove } from './holder.js?v=4';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
@@ -135,7 +135,7 @@ for (let r = 1; r <= NROWS; r++) {
 }
 // the wooden formwork: build steps in the same placement as the tiles (formwork.js)
 const FORM = await loadForm().catch(e => { console.warn(e); return null; }), form = FORM && createForm(FORM, { rods, label }); if (form) model.add(form.group);
-let formChecks = JSON.parse(localStorage.getItem('vaultAR.form.v1') || '[]'); form?.results(formChecks);
+let formChecks = JSON.parse(localStorage.getItem('vaultAR.form.v2') || '[]'); form?.results(formChecks);
 const heatGroup = new THREE.Group(); model.add(heatGroup);
 const people = createPeople(data, { calm, dim: 0.34 }); model.add(people.group);        // darker between the slices: they stand in a real, bright room
 people.onTouch = i => buzz(controllers[i], 0.35, 40); people.onError = () => { msg('The people could not be loaded. Check the internet and press People again.'); drawMenu(); dirty = true; };
@@ -163,7 +163,7 @@ const S = {
   showAll: false, vault: true, labels: true, grid: true, stepIdx: 1,
   scaleIdx: Math.max(0, SCALES.indexOf(+localStorage.getItem(K.scale) || 1)),
   locked: localStorage.getItem(K.locked) === '1',
-  fw: FORM ? +localStorage.getItem('vaultAR.fw') || 0 : 0, onBase: localStorage.getItem('vaultAR.onBase') === '1',      // formwork step (formwork.js), and whether the marks touched were those on its base plate
+  fw: FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.fw') || 0) : 0,      // formwork step (formwork.js)
   mode: 'idle', tmp: [], world: {}, fit: null, tracked: 0, inXR: false,
   cap: null, pivot: null, msg: 'Preview. Enter AR on the Quest to place the vault in your room.', link: 'off',
 };
@@ -394,7 +394,7 @@ function stateText() {
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
     `current row: ${S.row} of ${NROWS}; show all rows: ${allOn()}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
-    `formwork: ${!S.fw ? 'off' : `step ${S.fw} of 8, ${STEPS[S.fw].name}; ${S.onBase ? 'aligned on the base plate' : 'aligned on the floor marks, not yet on the base plate'}; ${progressText(FORM, S.fw, formChecks) || 'nothing to check in this step'}`}`,
+    `formwork: ${!S.fw ? 'off' : `step ${S.fw} of ${OUT}, ${STEPS[S.fw].name}; ${progressText(FORM, S.fw, formChecks) || 'nothing to check in this step'}`}`,
     `mode: ${S.mode}${S.mode === 'check' && !fwOn() ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `phone camera: ${!camOn() ? 'not connected' : !CAM.ready ? 'connected, but it cannot see the floor codes' : 'watching'}${CAM.last ? `; last tile seen ${Math.round((performance.now() - CAM.last.at) / 1000)} s ago: ${CAM.last.tile}, ${CAM.last.way || 'in place'}` : ''}`,
     `on-screen message: ${S.msg}`,
@@ -491,7 +491,7 @@ function runTool(name, input) {
     case 'go_to_row': setStep(S.fw && TILES, Math.min(NROWS, Math.max(1, input.row))); break;
     case 'formwork_on': if (!S.fw) act('form'); break;
     case 'formwork_off': if (S.fw) act('form'); break;
-    case 'formwork_step': if (!(input.row >= 1 && input.row <= OUT)) return 'Formwork steps go from 1 to 8.'; setStep(input.row); break;
+    case 'formwork_step': if (!(input.row >= 1 && input.row <= OUT)) return `Formwork steps go from 1 to ${OUT}.`; setStep(input.row); break;
     case 'lock': if (!S.fit) return 'Not possible: align first.'; if (!S.locked) act('lock'); break;
     case 'unlock': if (S.locked) act('lock'); break;
     case 'show_all_rows': if (!allOn()) act('all'); break;
@@ -595,11 +595,9 @@ function scaleMat() {
     .multiply(new THREE.Matrix4().makeTranslation(-mMid.x, -mMid.y, -mMid.z));
 }
 let opening = true; addEventListener('opening-over', () => { opening = false; applyRows(); });      // the opening shows the vault alone
-const formLift = () => liftOf(FORM, S.fw, S.onBase);                  // the base plate stands on rails: the vault on it is that much above the floor marks
-const placed = () => new THREE.Matrix4().makeTranslation(0, formLift(), 0).multiply(S.fit.M).multiply(adjust);
-function setBase(on) { S.onBase = on; localStorage.setItem('vaultAR.onBase', on ? '1' : '0'); }
+const placed = () => S.fit.M.clone().multiply(adjust);
 function updatePlacement() {
-  if (!S.inXR) { model.matrix.copy(scaleMat()); studio.group.position.y = opening ? 0 : -liftOf(FORM, S.fw, false); model.visible = true; }
+  if (!S.inXR) { model.matrix.copy(scaleMat()); model.visible = true; }
   else if (S.fit) {
     model.matrix.copy(placed().multiply(scaleMat())); model.visible = true;
     const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); S.fit.M.decompose(p, q, s);
@@ -640,7 +638,7 @@ function setStep(fw, row = S.row) {                              // 0 = no formw
   applyRows();
   if (was === S.fw) return;
   if (!S.fw) msg('Formwork off. Only the tiles are shown.');
-  else msg((S.fw < TILES ? stepTitle(S.fw).toUpperCase() : STEPS[S.fw].name.toUpperCase()) + ': ' + (S.fw > MARKS && !S.onBase ? 'You have not aligned on the base plate yet: do step 3 first, or this can be a few mm off. ' : '') + STEPS[S.fw].say);
+  else msg((S.fw < TILES ? stepTitle(S.fw).toUpperCase() : STEPS[S.fw].name.toUpperCase()) + ': ' + STEPS[S.fw].say);
 }
 const blockedIfLocked = () => { if (S.locked) { msg('Placement is LOCKED. Unlock it first (menu or laptop).'); return true; } return false; };
 
@@ -668,7 +666,7 @@ function act(id) {
       if (!S.fit) { msg('Align first (A, B, C, D), then check tiles.'); break; }
       if (SCALES[S.scaleIdx] !== 1) { msg('Checks only work at scale 1:1.'); break; }
       if (S.cap) break;
-      if (S.fw === MARKS || S.fw === OUT) { msg(STEPS[S.fw].say); break; }
+      if (S.fw === OUT) { msg(STEPS[S.fw].say); break; }
       if (S.mode !== 'check' || !tipAtTile()) { S.mode = 'check'; checkFrom = recorder.now(); S.tmp = []; S.tmpSpread = []; S.finger = false; dwell.reset(); clearFix(); }
       if (tipAtTile()) { voiceMark(); break; }                                        // the tip is on a corner: this is the touch
       if (fwOn()) { msg(`CHECK ${STEPS[S.fw].name.toUpperCase()}: ${bare() ? 'rest an index fingertip on the corner at any dot for a second.' : 'put the tip on the real corner at any dot and say "check" (or press B, or pull the trigger).'} One touch is one result.`); break; }
@@ -753,7 +751,7 @@ function placeAt(centre, how) {
   for (const k of SETOUT_KEYS) { const v = mS[k].clone().sub(mMid).applyMatrix4(R).add(centre); v.y = centre.y; S.world[k] = v; }
   refit();
   for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
-  anchors = {}; adjust.identity(); saveAdjust(); setBase(false); S.alignErr = null; S.placedBy = 'free'; S.drift = null;
+  anchors = {}; adjust.identity(); saveAdjust(); S.alignErr = null; S.placedBy = 'free'; S.drift = null;
   S.mode = 'idle'; S.tmp = []; pendingAnchors = { ...S.world };
   msg(`Placed ${how}. Turn and move it with the laptop if needed, then Lock. For building, align to the 4 taped marks.`);
   speak(['aligned']);
@@ -779,7 +777,7 @@ function holderPose(m) {
 function capture(p, spread = 0) {
   if (S.mode === 'place') { S.floorY = p.y; placeAt(p.clone(), 'where you touched the floor'); return; }
   if (S.mode === 'floor') {
-    S.floorY = p.y; S.mode = 'idle'; S.tmp = []; setBase(false);
+    S.floorY = p.y; S.mode = 'idle'; S.tmp = [];
     if (S.fit) { adjust.elements[13] = p.y - S.fit.floorY; saveAdjust(); }
     msg(`Floor level set to the point you touched${S.fit ? ' – the vault now stands on it' : ''}.`); speak(['ok']); dirty = true; return;
   }
@@ -792,7 +790,7 @@ function capture(p, spread = 0) {
     SETOUT_KEYS.forEach((k, i) => { S.world[k] = new THREE.Vector3(S.tmp[i].x, fit.floorY, S.tmp[i].z); });   // flat, level floor
     refit();
     for (const k of SETOUT_KEYS) anchors[k]?.anchor?.delete?.();
-    anchors = {}; adjust.identity(); saveAdjust(); setBase(S.fw >= MARKS);              // from step 3 on, the marks are the ones on the base plate
+    anchors = {}; adjust.identity(); saveAdjust();
     S.mode = 'idle'; S.tmp = [];
     pendingAnchors = { ...S.world };
     const res = fit.residuals.map((r, i) => `${SETOUT_KEYS[i]} ${r.xy.toFixed(0)}`).join(', ');
@@ -800,14 +798,14 @@ function capture(p, spread = 0) {
     S.alignErr = +Math.sqrt(fit.residuals.reduce((a, r) => a + r.xy * r.xy + r.dz * r.dz, 0) / fit.residuals.length).toFixed(1); S.placedBy = 'marks'; S.drift = null;
     if (S.finger) S.alignErr = Math.max(S.alignErr, FINGER_MM);
     msg(`Aligned on 4 marks. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
-      (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : (S.finger ? ' A fingertip is only good to about 1 cm: before real building, align once with the controller.' : '') + (S.fw ? (S.onBase ? ' On the base plate: lock it, then next step.' : ' On the floor marks: the formwork stands on them.') : '') + ' Saving 4 anchors…'));
+      (worst > 15 ? ' LARGE ERROR – check the tape marks / which mark is which, and align again.' : (S.finger ? ' A fingertip is only good to about 1 cm: before real building, align once with the controller.' : '') + ' Saving 4 anchors…'));
     speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
     return;
   }
   if (S.mode === 'drift') {
     const local = toR(p.clone().applyMatrix4(model.matrix.clone().invert()));
     const k = SETOUT_KEYS.reduce((a, k) => (Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) < Math.hypot(local.x - data.setout[a][0], local.y - data.setout[a][1]) ? k : a));
-    const sideMM = Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) * 1000, upMM = (local.z + formLift() - data.setout[k][2]) * 1000;
+    const sideMM = Math.hypot(local.x - data.setout[k][0], local.y - data.setout[k][1]) * 1000, upMM = (local.z - data.setout[k][2]) * 1000;
     const d = { mm: +Math.hypot(sideMM, upMM).toFixed(1), sideMM: +sideMM.toFixed(1), upMM: +upMM.toFixed(1), mark: k, t: Date.now() }; if (!S.finger) S.drift = d;      // a finger is too rough to be counted
     S.mode = 'idle'; S.tmp = [];
     const big = d.mm > (S.finger ? 5 + FINGER_MM : 5);
@@ -987,7 +985,7 @@ function finishForm(p, spread) {
   msg(`${r.id}: ${r.status}, ${r.maxMM} mm off (±${r.uncMM}). ${r.status === 'OK' ? 'Good.' : (r.advice || 'move it a little').replace(/^./, c => c.toUpperCase()) + ', then touch it again.'}${r.sure ? '' : ' Borderline: touch it again to be sure.'}${kept ? ' The controller result is kept.' : ''} ${progressText(FORM, S.fw, formChecks)}.`);
   speak(resultKeys(r)); dirty = true;
 }
-function saveForm() { localStorage.setItem('vaultAR.form.v1', JSON.stringify(formChecks)); form?.results(formChecks); link?.send({ type: 'formChecks', checks: formChecks }); }
+function saveForm() { localStorage.setItem('vaultAR.form.v2', JSON.stringify(formChecks)); form?.results(formChecks); link?.send({ type: 'formChecks', checks: formChecks }); }
 function saveResults() {
   localStorage.setItem(K.results, JSON.stringify(results));
   drawHeat(); renderTable(); link?.send({ type: 'results', results });
@@ -1625,7 +1623,7 @@ function drawRoom(frame) {
 // ---------- laptop link ----------
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
-    anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, fw: S.fw, onBase: S.onBase, nrows: NROWS,
+    anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, fw: S.fw, nrows: NROWS,
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: allOn(), labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',

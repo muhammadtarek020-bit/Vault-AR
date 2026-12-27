@@ -1,21 +1,19 @@
 // The wooden formwork as AR build steps, in the same coordinates as the vault, so both are built from one placement.
-// formwork.json is written by tools/make-formwork.mjs together with the cutting files: millimetres, Rhino axes, z = 0 on top of the base plate.
+// formwork.json is written by tools/make-simple-formwork.mjs together with the cutting files: millimetres, Rhino axes, z = 0 on the floor.
 import * as THREE from 'three';
 import { toV, uncertainty } from './core.js?v=8';
 
 const SEE = 'Then touch any white dot to check it.';
 // step number = place in this list; 0 = the formwork is not shown
 export const STEPS = [null,
-  { name: 'Rails', kinds: ['rail'], say: `Put the 5 rails on the floor, on their coloured places. The 2 with keys go at the outside. ${SEE}` },
-  { name: 'Base plate', kinds: ['base'], say: `Lower the base plate over the keys. ${SEE}` },
-  { name: 'Align on the base', kinds: [], say: 'Now align again, on the A, B, C, D corners engraved in the base plate (unlock first). Lock it, then go to the next step.' },
-  { name: 'Heels', kinds: ['heel'], say: `Drop the 16 heels into their slots and slide them outward until they stop. ${SEE}` },
-  { name: 'Frame', kinds: ['wedge', 'arch', 'brace', 'pin'], say: `Join the arch halves flat on the floor, fit the 3 boards and the pins between the arches, then stand the frame on the wedges, over the keys. ${SEE}` },
-  { name: 'Slats', kinds: ['slat'], say: `Drop the 23 slats into the arches, S1 at the A–B foot to S23 at the C–D foot. S9 and S15 are the deep ones. ${SEE}` },
-  { name: 'Tiles', kinds: [], say: 'The formwork stands. Lay the tiles on it, row by row.' },
-  { name: 'Take the frame out', kinds: ['wedge'], say: 'Only when the joints are fully hard and someone qualified agrees: knock out the wedges, the frame drops, then slide it out sideways.' },
+  { name: 'Foot blocks', kinds: ['pad'], say: `Make 8 foot blocks, 14 mm high, from offcuts: foam board with two pieces of MDF. Tape them to the floor on their coloured places. ${SEE}` },
+  { name: 'Arches', kinds: ['arch', 'patch', 'tie', 'plate'], say: `Glue each arch flat on the floor, with a patch over every joint and the long bar between its feet. When the glue is dry, stand the 4 arches on the blocks and hold them until the wide strips are in. ${SEE}` },
+  { name: 'Wide strips', kinds: ['wide'], say: `Drop the 4 wide strips into the arches, with a little wood glue in every slot. They stop the frame from swaying. ${SEE}` },
+  { name: 'Thin strips', kinds: ['strip'], say: `Drop in the other 23 strips, S1 at the A–B foot to S27 at the C–D foot, with a little glue in every slot. Then put clear tape on all top edges, so the tiles do not stick. ${SEE}` },
+  { name: 'Tiles', kinds: [], say: 'The formwork stands. Lay the tiles on it gently, row by row. Do not lean on it.' },
+  { name: 'Take the frame out', kinds: ['pad'], say: 'Only when the joints are fully hard, both feet are blocked so they cannot slide outward, and someone qualified agrees: pull out the foot blocks, the frame drops 12 mm, then slide it out sideways.' },
 ];
-export const TILES = 7, OUT = 8, MARKS = 3;
+export const TILES = 5, OUT = 6;
 export const placing = fw => fw > 0 && fw < TILES;                          // building the formwork: the tiles wait
 export const stepTitle = fw => `Step ${fw} of ${TILES - 1}: ${STEPS[fw].name}`;
 // one line of work: formwork steps, then the tile rows, then taking the frame out
@@ -26,16 +24,13 @@ export function stepOn(fw, row, d, rows) {
   return fw + d === TILES ? { fw: TILES, row: 1 } : { fw: Math.max(1, fw + d), row };
 }
 
-export async function loadForm(url = 'formwork.json?v=2') {
+export async function loadForm(url = 'formwork.json?v=3') {
   const r = await fetch(url); if (!r.ok) throw new Error('formwork.json ' + r.status);
   return r.json();
 }
 const stepOf = kind => STEPS.findIndex(s => s?.kinds.includes(kind));
 export const pointsOf = (F, fw) => placing(fw) ? F.points.filter(p => stepOf(p.kind) === fw) : [];
 export const nearestPoint = (F, fw, p) => pointsOf(F, fw).map(q => ({ q, mm: Math.hypot(p.x * 1000 - q.at[0], p.y * 1000 - q.at[1], p.z * 1000 - q.at[2]) })).sort((a, b) => a.mm - b.mm)[0];
-// where the vault sits above the marks: on the floor marks it must be lifted by the rails and the base plate, on the marks of the base plate it must not
-export const liftOf = (F, fw, onBase) => fw && F && !onBase ? F.raise / 1000 : 0;
-
 // one touch on one known corner. p: metres, vault coordinates; q: measurement quality (core.js, uncertainty)
 export function judge(point, p, s, q) {
   const d = [p.x, p.y, p.z].map((v, i) => +(v * 1000 - point.at[i]).toFixed(1)), mm = +Math.hypot(...d).toFixed(1), u = uncertainty(0, q);
@@ -82,7 +77,7 @@ export function createForm(F, { rods, label, solid = false }) {
       now.add(body(parts, wood(NOW)), solid || !rods ? lines(parts, 0x3a2a1c, 0.7) : rods(edges(parts), 0.0012, NOW));
       if (solid) done.add(body(parts, wood(WOOD)), lines(parts, 0x3a2a1c, 0.45)); else done.add(rods ? rods(edges(parts), 0.0007, WOOD, 0.6) : lines(parts, WOOD, 0.6));
     }
-    if (fw === OUT) { const g = new THREE.Group(); g.add(lines(F.parts.filter(p => ['arch', 'brace', 'pin', 'slat'].includes(p.kind)), NOW, 0.9)); g.position.y = -F.drop / 1000; now.add(g); }
+    if (fw === OUT) { const g = new THREE.Group(); g.add(lines(F.parts.filter(p => p.kind !== 'pad'), NOW, 0.9)); g.position.y = -F.drop / 1000; now.add(g); }
     const dots = pts.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(solid ? 0.011 : 0.006, 12, 8), new THREE.MeshBasicMaterial({ depthTest: solid }), pts.length) : null;
     pts.forEach((p, i) => { dots.setMatrixAt(i, new THREE.Matrix4().setPosition(mm(p.at))); dots.setColorAt(i, new THREE.Color(0xffffff)); });
     if (dots) { dots.renderOrder = 29; dots.frustumCulled = false; now.add(dots); }
@@ -96,7 +91,7 @@ export function createForm(F, { rods, label, solid = false }) {
     group,
     show(fw, names = true) {
       for (let i = 1; i < STEPS.length; i++) {
-        const now = fw === i, done = i < TILES && (fw === TILES || (placing(fw) && i < fw) || (fw === OUT && i < 5)); if (!now && !done && !steps[i]) continue;
+        const now = fw === i, done = i < TILES && (fw === TILES || (placing(fw) && i < fw) || (fw === OUT && i > 1)); if (!now && !done && !steps[i]) continue;
         const st = build(i); st.now.visible = now; st.done.visible = done; st.names.visible = now && names; if (now) paint(st);
       }
       group.visible = fw > 0;
