@@ -22,7 +22,7 @@ import { STEPS, TILES, OUT, placing, stepOn, loadForm, progressText, formCSV, cr
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
-const data = await loadData('vault_guides.json?v=2');
+const data = await loadData('vault_guides.json?v=2'), FORM = await loadForm().catch(e => { console.warn(e); return null; });      // both before the link: nothing below may wait, or a message from the headset finds the page half ready
 let settings = loadSettings();
 let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 let hs = null, selected = null, localRow = 1, gotSettings = false;
@@ -178,7 +178,7 @@ studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) re
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 // the wooden formwork, in the same place as the vault (formwork.js)
-const FORM = await loadForm().catch(e => { console.warn(e); return null; }), form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
+const form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
 let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form2') || '[]'), localFw = FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.desk.fw') || 0) : 0;
 let opening = true; addEventListener('opening-over', () => { opening = false; colorTiles(); });      // the opening shows the vault alone
 const fwNow = () => FORM && studio.demo === null ? hs?.fw ?? localFw : 0;
