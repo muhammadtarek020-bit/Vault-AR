@@ -127,7 +127,7 @@ export function createPeople(data, { calm = false, dim = 0.1, url = 'people.bin?
   api.show = on => { if (on === want) return loading || Promise.resolve(); want = on; if (on) { showT = 0; tour = 0; } return on ? load() : Promise.resolve(); };
   api.play = name => { const m = people[name]; if (!m || !want || m.t >= 0) return false; m.t = 0; tour = 9; if (name === 'builder') aimTile(m); return true; };   // touching one ends the opening tour
   let row = 1;
-  function aimTile(m) { const free = data.tiles.filter(t => t.row === row), places = (free.length ? free : data.tiles).map(tilePlace); m.place = places.sort((a, b) => a.pos.distanceToSquared(m.node.position) - b.pos.distanceToSquared(m.node.position))[0]; }
+  function aimTile(m) { const free = data.tiles.filter(t => t.col === row), places = (free.length ? free : data.tiles).map(tilePlace); m.place = places.sort((a, b) => a.pos.distanceToSquared(m.node.position) - b.pos.distanceToSquared(m.node.position))[0]; }
 
   // eye: where you look from, hands: points in the room, ray: what you point with, quiet: step aside (a check is running)
   const eye = V(), look = V(), box = V(), P = V(), pole = V(), shoulder = V(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), inv = new THREE.Matrix4(), HOLD = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, Math.PI / 2));

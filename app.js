@@ -11,22 +11,22 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=7';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=17';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=18';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=23';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=27';
 import { createMedia } from './media.js?v=12';
 import * as AN from './analysis.js?v=8';
-import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=13';
+import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=15';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 import { openStore, createRecorder } from './motion.js?v=3';
-import { createPeople } from './people.js?v=3';
+import { createPeople } from './people.js?v=4';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
-import { STEPS, TILES, OUT, placing, stepTitle, stepOn, loadForm, nearestPoint, judge, progressText, createForm } from './formwork.js?v=4';
+import { STEPS, TILES, OUT, placing, stepTitle, stepOn, layOrder, archName, heldBy, nextTile, loadForm, nearestPoint, judge, progressText, createForm } from './formwork.js?v=8';
 import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose, judgeMove } from './holder.js?v=4';
 
-const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.row', locked: 'vaultAR.locked',
+const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.arch', locked: 'vaultAR.locked',
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
 const STEPS_MM = [1, 5, 10];
 const SCALES = [1, 2, 5, 10];
@@ -45,7 +45,7 @@ if (params.has('emulate')) {
   const dev = new XRDevice(metaQuest3); dev.installRuntime({ forceInstall: true }); window.__xrDevice = dev;
 }
 const data = await loadData('vault_guides.json?v=2');
-const NROWS = data.rows;
+const NROWS = data.rows, ORDER = layOrder(data), NARCH = ORDER.length, layOf = r => ORDER.indexOf(r) + 1;
 const mS = data.setoutV;                                   // model set-out marks (three space)
 const mMid = SETOUT_KEYS.reduce((a, k) => a.add(mS[k]), new THREE.Vector3()).multiplyScalar(0.25);
 const dist = (a, b) => (mS[a].distanceTo(mS[b]) * 1000).toFixed(1);
@@ -100,10 +100,10 @@ function label(text, color = '#ffffff', h = 0.035) {
 }
 const v3 = p => new THREE.Vector3(p.x, p.y, p.z);
 
-// ---------- tile rows ----------
+// ---------- the arches of tiles, one guide step each (S.row is the column number) ----------
 const rows = [];
-for (let r = 1; r <= NROWS; r++) {
-  const tiles = data.tiles.filter(t => t.row === r);
+for (let r = 1; r <= NARCH; r++) {
+  const tiles = data.tiles.filter(t => t.col === r);
   const segs = [], fillPos = [], labels = new THREE.Group();
   for (const t of tiles) {
     const p = t.c.map(toV);
@@ -133,9 +133,9 @@ for (let r = 1; r <= NROWS; r++) {
   marks.add(rods(segs, 0.002, 0xff3b30));
   for (const [k, p] of Object.entries(mS)) { const sp = label(k, '#ff6b60', 0.05); sp.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); marks.add(sp); }
 }
-// the wooden formwork: build steps in the same placement as the tiles (formwork.js)
+// the cardboard formwork: build steps in the same placement as the tiles (formwork.js)
 const FORM = await loadForm().catch(e => { console.warn(e); return null; }), form = FORM && createForm(FORM, { rods, label }); if (form) model.add(form.group);
-let formChecks = JSON.parse(localStorage.getItem('vaultAR.form.v2') || '[]'); form?.results(formChecks);
+let formChecks = JSON.parse(localStorage.getItem('vaultAR.form.v6') || '[]'); form?.results(formChecks);
 const heatGroup = new THREE.Group(); model.add(heatGroup);
 const people = createPeople(data, { calm, dim: 0.34 }); model.add(people.group);        // darker between the slices: they stand in a real, bright room
 people.onTouch = i => buzz(controllers[i], 0.35, 40); people.onError = () => { msg('The people could not be loaded. Check the internet and press People again.'); drawMenu(); dirty = true; };
@@ -159,7 +159,7 @@ for (const k of SETOUT_KEYS) {
 // ---------- state ----------
 let settings = loadSettings();
 const S = {
-  row: Math.min(NROWS, Math.max(1, +localStorage.getItem(K.row) || 1)),
+  row: Math.min(NARCH, Math.max(1, +localStorage.getItem(K.row) || ORDER[0])),
   showAll: false, vault: true, labels: true, grid: true, stepIdx: 1,
   scaleIdx: Math.max(0, SCALES.indexOf(+localStorage.getItem(K.scale) || 1)),
   locked: localStorage.getItem(K.locked) === '1',
@@ -207,7 +207,7 @@ const speak = keys => {
 };
 function nextUnchecked() {
   const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile));
-  return data.tiles.find(t => t.row >= S.row && !done.has(t.name))?.name ?? null;
+  return data.laying.find(t => t.lay >= layOf(S.row) && !done.has(t.name))?.name ?? null;
 }
 function startCap(c, skip) { S.cap = { c, samples: [], skip, still: S.mode === 'holder' && createStill() }; c.userData.ballMat.color.set(0xff3b30); if (S.cap.still) msg('Keep it pressed on and still…'); }      // the corner piece is measured once it rests
 function voiceMark() {
@@ -232,7 +232,7 @@ function voiceCommand(id) {
     case 'align': act('align'); return speak(S.locked ? ['locked_first'] : ['aligning']);
     case 'mark': return voiceMark();
     case 'drift': if (!S.fit) return speak(['align_first']); act('drift'); return speak(['ok']);
-    case 'rowNext': case 'rowPrev': act(id); return speak(fwOn() || S.fw === OUT ? ['ok'] : ['row', ...numberKeys(S.row)]);
+    case 'rowNext': case 'rowPrev': act(id); return speak(fwOn() || S.fw === OUT ? ['ok'] : ['column', ...numberKeys(S.row)]);
     case 'lock':
       if (!S.locked && !S.fit) return speak(['align_first']);
       if (!S.locked) act('lock'); return speak(['locked']);
@@ -330,7 +330,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
-- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × ${data.tile_mm} mm with about 10 mm mortar joints, ${NROWS} rows laid from the feet upwards. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
+- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × ${data.tile_mm} mm with about 10 mm mortar joints, ${NROWS} rows, numbered from the A–B foot (row 1) over the crown (row 7) to the C–D foot (row 13). They are laid arch by arch: an arch is one column of tiles from foot to foot, 13 tiles. The first two are columns ${ORDER[0]} (A–C side) and ${ORDER[1]} (B–D side), each on its own cardboard arch, then the others from both sides to the middle, in this order: ${ORDER.slice(2).join(", ")}; the last one fits between its two neighbours. In every arch the tiles go up from both feet and meet at the crown, row 7. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
 - Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
 `A–B ${dist('A', 'B')} mm, C–D ${dist('C', 'D')} mm, A–C ${dist('A', 'C')} mm, B–D ${dist('B', 'D')} mm, diagonals ${dist('A', 'D')} mm (if both diagonals match, the rectangle is square).
 - Coordinates (mm, Rhino): X along A–B, Y from the A–B foot towards the C–D foot, Z up.
@@ -338,18 +338,18 @@ ${rowLines.join('\n')}
 
 How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
-- Guidelines: the current row is shown in colour, laid rows in green, the next ones faintly. Right stick changes row. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
+- Guidelines: the current arch is shown in colour, laid arches in green, the next ones faintly. Right stick changes the arch. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
 - Tile check: after laying a tile, "check the tile", let go of the tile, then touch two top corners on the same side of it, the lower one and the upper one. With the tip already on a corner, saying "check" (or pressing B) takes that touch, so it is: tip on the lower corner, "check", tip on the upper corner, "check". Two are enough because the size of every tile is known. They give position and angle, not a tilt to the side. Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
-- Phone camera: a phone on a tripod can check the tiles without anyone touching them (page phone.html, same 6 numbers as the laptop). Every tile has a printed code and a strip of codes lies on the floor against the wooden base. While a tile is moved, its place changes colour (red, yellow, green), an arrow shows the way, and you say the direction. When it rests for a moment the result is saved by itself. If the user asks how the tile is or which way to move it, use the phone camera line of the app state (directions are from where the user stands) and do not ask for touches. It measures slide and turn, about 2 mm in the lower rows and less exact at the top (row 6 and 8 about 5 mm). The top row, row 7, can hardly be read: check it by touch. It cannot measure a tile that is lifted off the wood.
+- Phone camera: a phone on a tripod can check the tiles without anyone touching them (page phone.html, same 6 numbers as the laptop). Every tile has a printed code and a strip of codes lies on the floor against the end of the base. While a tile is moved, its place changes colour (red, yellow, green), an arrow shows the way, and you say the direction. When it rests for a moment the result is saved by itself. If the user asks how the tile is or which way to move it, use the phone camera line of the app state (directions are from where the user stands) and do not ask for touches. It measures slide and turn, about 2 mm in the lower rows and less exact at the top (row 6 and 8 about 5 mm). The top row, row 7, can hardly be read: check it by touch. It cannot see how far a tile is pushed in or out of the curved surface. Only the arches C08 and C01 lie on the cardboard, so for the other tiles check that with a touch.
 - Without controllers: everything also works with bare hands, the headset switches by itself. The menu opens beside the open left palm when it is held up to the face; press it with the right index finger. A touch is an index fingertip resting on the point for one second (no trigger, no pinch). To move the vault: menu, Move, Move with my hands, then pinch and hold. While both hands hold a tile, use your voice. A fingertip is only good to about one centimetre, so finger checks are a quick look: alignment and the final check of each tile need the controller.
-- Formwork: the wooden formwork is built first, with the same guidelines and in the same placement as the vault. Steps (next row and previous row also step through them; formwork_step jumps): ${STEPS.map((x, i) => x && `${i} ${x.name}: ${x.say}`).filter(Boolean).join(' ')} Checking a piece is one touch: the tip on the real corner at a dot, then "check". Each dot gives its own distance and direction. Never call the formwork or the vault safe: someone qualified must decide that, above all before the frame comes out.
+- Formwork: the cardboard formwork is built first, with the same guidelines and in the same placement as the vault. Steps (next arch and previous arch also step through them; formwork_step jumps): ${STEPS.map((x, i) => x && `${i} ${x.name}: ${x.say}`).filter(Boolean).join(' ')} Checking a piece is one touch: the tip on the real corner at a dot, then "check". Each dot gives its own distance and direction. Never call the formwork or the vault safe: someone qualified must decide that, above all before the frame comes out.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
-- Voice: plain commands (check the tile, mark, next row, previous row, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you. While you are talking, the user can cut you off with "Oculus …", "stop", "wait", "hold on" or "enough".
+- Voice: plain commands (check the tile, mark, next arch, previous arch, lock, unlock, show all, hide rows, labels on, labels off, repeat, what's next, cancel, stop) work offline; everything else comes to you. While you are talking, the user can cut you off with "Oculus …", "stop", "wait", "hold on" or "enough".
 
 Procedures you can walk the user through:
-- Setting out and aligning the four anchor points: tape four crosses on a flat, level floor; A and B ${dist('A', 'B')} mm apart for the first foot line, then C opposite A and D opposite B, ${dist('A', 'C')} mm from A and B, with C to D also ${dist('C', 'D')} mm. Check both diagonals are ${dist('A', 'D')} mm; if they differ, slide C and D sideways until they match, then the rectangle is square. In the headset, say "Oculus, align" (or press align), then touch the centre of cross A with the tip of the right controller and pull the trigger or say "mark", then B, then C, then D, in that order, holding the controller still for a moment each time. The vault snaps onto the four marks and the four anchors are saved, so it stays in place next time. Look at the fit error: under about 5 mm per mark is good; over 15 mm means a cross was touched wrongly or a tape moved, so check the tape and align again. Then say "lock" so it cannot move by accident. Fine adjustment is possible with the left stick before locking (1, 5 or 10 mm steps).
-- Laying a tile: go to the row (start with row 1 at the feet), wet the tile, put fast-setting plaster on the edges that touch the neighbours and the support, press it into the coloured guideline of its slot so its top face matches the guide, hold it a few seconds until the plaster grabs, then say "check the tile" and touch the lower and then the upper top corner on one side, saying "check" at each. Follow the advice (move, raise, lower, steeper, flatter) while the plaster is still soft, or carry on if it says OK.
-- Row by row: finish a row, check it, then say "next row". Work symmetrically from both feet towards the crown.
+- Setting out and aligning the four anchor points (when the formwork is used, the crosses A, B, C and D are drawn on its base: no tape needed, align on those): tape four crosses on a flat, level floor; A and B ${dist('A', 'B')} mm apart for the first foot line, then C opposite A and D opposite B, ${dist('A', 'C')} mm from A and B, with C to D also ${dist('C', 'D')} mm. Check both diagonals are ${dist('A', 'D')} mm; if they differ, slide C and D sideways until they match, then the rectangle is square. In the headset, say "Oculus, align" (or press align), then touch the centre of cross A with the tip of the right controller and pull the trigger or say "mark", then B, then C, then D, in that order, holding the controller still for a moment each time. The vault snaps onto the four marks and the four anchors are saved, so it stays in place next time. Look at the fit error: under about 5 mm per mark is good; over 15 mm means a cross was touched wrongly or a tape moved, so check the tape and align again. Then say "lock" so it cannot move by accident. Fine adjustment is possible with the left stick before locking (1, 5 or 10 mm steps).
+- Laying a tile: go to the arch (start with C08, then C01, on the cardboard arches, at both feet), wet the tile, put fast-setting plaster on the edges that touch the neighbours and the support, press it into the coloured guideline of its slot so its top face matches the guide, hold it a few seconds until the plaster grabs, then say "check the tile" and touch the lower and then the upper top corner on one side, saying "check" at each. Follow the advice (move, raise, lower, steeper, flatter) while the plaster is still soft, or carry on if it says OK.
+- Arch by arch: finish an arch, check it, let it get hard, then say "next arch". Work evenly from both feet towards the crown.
 Catalan vault practice you can advise on: first layer laid with fast-setting gypsum (plaster) so each tile holds after a few seconds, pressing the tile against its neighbours along the guide; later layers with cement or lime mortar and staggered joints; wet the tiles before laying; keep joints about 10 mm; work symmetrically from both feet towards the crown; check each tile against the guideline before the plaster sets.`;
 })();
 
@@ -393,7 +393,7 @@ function stateText() {
     `headset battery: ${battery ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' (charging)' : ' (not charging)') : 'not reported by the browser'}`,
     `in AR: ${S.inXR}; scale: 1:${SCALES[S.scaleIdx]}`,
     `aligned: ${!!S.fit}${S.fit ? ` (fit error per mark mm: ${S.fit.residuals.map((r, i) => (S.fit.keys?.[i] ?? SETOUT_KEYS[i]) + ' ' + r.xy.toFixed(1)).join(', ')})` : ''}; anchors saved: ${SETOUT_KEYS.filter(k => anchors[k]).length}/4, tracked: ${S.tracked}; locked: ${S.locked}`,
-    `current row: ${S.row} of ${NROWS}; show all rows: ${allOn()}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
+    `current arch: ${archName(S.row)} (column ${S.row}), number ${layOf(S.row)} of ${NARCH}; show all arches: ${allOn()}; labels: ${S.labels}; nudge step: ${STEPS_MM[S.stepIdx]} mm`,
     `formwork: ${!S.fw ? 'off' : `step ${S.fw} of ${OUT}, ${STEPS[S.fw].name}; ${progressText(FORM, S.fw, formChecks) || 'nothing to check in this step'}`}`,
     `mode: ${S.mode}${S.mode === 'check' && !fwOn() ? ` (corners touched ${S.tmp.length}/2)` : S.mode === 'align' ? ` (marks touched ${S.tmp.length}/4)` : ''}`,
     `phone camera: ${!camOn() ? 'not connected' : !CAM.ready ? 'connected, but it cannot see the floor codes' : 'watching'}${CAM.last ? `; last tile seen ${Math.round((performance.now() - CAM.last.at) / 1000)} s ago: ${CAM.last.tile}, ${CAM.last.way || 'in place'}` : ''}`,
@@ -488,7 +488,7 @@ function runTool(name, input) {
     case 'align': if (S.locked) return 'Not possible: placement is locked. Unlock first.'; act('align'); break;
     case 'next_row': act('rowNext'); break;
     case 'previous_row': act('rowPrev'); break;
-    case 'go_to_row': setStep(S.fw && TILES, Math.min(NROWS, Math.max(1, input.row))); break;
+    case 'go_to_row': setStep(S.fw && TILES, Math.min(NARCH, Math.max(1, input.row))); break;
     case 'formwork_on': if (!S.fw) act('form'); break;
     case 'formwork_off': if (S.fw) act('form'); break;
     case 'formwork_step': if (!(input.row >= 1 && input.row <= OUT)) return `Formwork steps go from 1 to ${OUT}.`; setStep(input.row); break;
@@ -508,7 +508,7 @@ function runTool(name, input) {
     case 'tile_holder_setup': act('holderSetup'); break;
     case 'repeat_last_result': if (fwOn()) { const r = formChecks.at(-1); return r ? `Last formwork check: ${r.id} ${r.status}, ${r.maxMM} mm off. Advice: ${r.advice}` : 'No formwork checks yet.'; } { const r = results.at(-1); return r ? `Last check: ${r.tile} ${r.status}, X ${r.dx} Y ${r.dy} Z ${r.dz} mm, angle diff ${r.dAngle}°, worst ${r.maxMM} mm. Advice: ${r.advice}` : 'No checks yet.'; }
   }
-  return `Done. ${S.fw ? `Formwork step ${S.fw} (${STEPS[S.fw].name}), ` : ''}row now ${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
+  return `Done. ${S.fw ? `Formwork step ${S.fw} (${STEPS[S.fw].name}), ` : ''}arch now C0${S.row}, mode ${S.mode}, locked ${S.locked}. App message: ${S.msg !== before ? S.msg : '(unchanged)'}`;
 }
 function strengthText() {                          // what each row can carry, same calculation as the laptop's Strength tab
   if (!AR) runAnalysis();
@@ -618,13 +618,13 @@ function applyRows() {
     const r = i + 1;
     const col = S.holder ? HOLD_BLUE : g.color; g.current.children[0].material.color.set(col); g.current.children[1].material.uniforms.uColor.value.set(col);      // with the tile holder green only means "right"
     const now = S.inXR && r === S.row && (!S.fw || S.fw === TILES), wait = fwOn(); g.current.visible = now; g.labels.visible = now && S.labels;
-    g.done.visible = S.inXR && (wait ? S.vault : r < S.row || S.fw === OUT); g.ghost.visible = S.inXR && !wait && r > S.row && allOn() && S.fw !== OUT; g.ghost.material.opacity = S.fw ? 0.4 : 0.18;      // with the formwork on, the tiles are always seen on the wood
+    g.done.visible = S.inXR && (wait ? S.vault : layOf(r) < layOf(S.row) || S.fw === OUT); g.ghost.visible = S.inXR && !wait && layOf(r) > layOf(S.row) && allOn() && S.fw !== OUT; g.ghost.material.opacity = S.fw ? 0.4 : 0.18;      // with the formwork on, the tiles are always seen on the formwork
   });
   const fwSeen = S.inXR || (!opening && studio.demo === null) ? S.fw : 0; form?.show(fwSeen, S.labels && S.inXR); studio.group.visible = !S.inXR; preview.visible = !S.inXR && !placing(fwSeen); renderer.shadowMap.enabled = !S.inXR;
-  if (S.inXR) studio.demo = null; studio.paint(studio.demo ?? S.row);
+  if (S.inXR) studio.demo = null; studio.paint(studio.demo ?? layOf(S.row));
   localStorage.setItem(K.row, S.row);
-  document.getElementById('rowLabel').textContent = placing(fwSeen) || fwSeen === OUT ? STEPS[S.fw].name : `Row ${studio.demo || S.row} / ${NROWS}`;
-  document.getElementById('all').textContent = S.inXR && withForm() ? (S.vault ? 'Hide tiles' : 'Show tiles') : (S.inXR ? S.showAll : !studio.building) ? 'Hide later rows' : 'Show all';
+  document.getElementById('rowLabel').textContent = placing(fwSeen) || fwSeen === OUT ? STEPS[S.fw].name : archName(studio.demo ? ORDER[studio.demo - 1] : S.row);
+  document.getElementById('all').textContent = S.inXR && withForm() ? (S.vault ? 'Hide tiles' : 'Show tiles') : (S.inXR ? S.showAll : !studio.building) ? 'Hide later arches' : 'Show all';
   document.getElementById('scaleBtn').textContent = `Scale 1:${SCALES[S.scaleIdx]}`;
   drawMenu(); dirty = true;
 }
@@ -632,11 +632,11 @@ function msg(t) { S.msg = t; document.getElementById('status').textContent = t; 
 const fwOn = () => placing(S.fw), withForm = () => S.fw > 0 && S.fw < OUT, allOn = () => withForm() ? S.vault : S.showAll;
 function setStep(fw, row = S.row) {                              // 0 = no formwork, then its steps, the tiles, and taking the frame out
   if (fw && !FORM) { msg('The formwork could not be loaded. Check the internet and open the page again.'); return; }
-  const was = S.fw; S.fw = Math.max(0, Math.min(OUT, Math.round(fw) || 0)); S.row = row; studio.demo = null;
+  const was = S.fw, from = S.row; S.fw = Math.max(0, Math.min(OUT, Math.round(fw) || 0)); S.row = row; studio.demo = null;
   localStorage.setItem('vaultAR.fw', S.fw); if (S.fw) localStorage.setItem('vaultAR.fwLast', S.fw);
   if (was !== S.fw) { if (S.mode === 'check') { S.mode = 'idle'; S.tmp = []; S.cap = null; } clearFix(); }
   applyRows();
-  if (was === S.fw) return;
+  if (was === S.fw) { if (S.fw === TILES && from !== row) msg(`${archName(row).toUpperCase()}, ${heldBy(ORDER, row)}: start at both feet and meet at the top.`); return; }
   if (!S.fw) msg('Formwork off. Only the tiles are shown.');
   else msg((S.fw < TILES ? stepTitle(S.fw).toUpperCase() : STEPS[S.fw].name.toUpperCase()) + ': ' + STEPS[S.fw].say);
 }
@@ -709,7 +709,7 @@ function act(id) {
       S.scaleIdx = (S.scaleIdx + 1) % SCALES.length; localStorage.setItem(K.scale, SCALES[S.scaleIdx]);
       msg(SCALES[S.scaleIdx] === 1 ? 'Scale 1:1 – real size, for building.' : `PREVIEW 1:${SCALES[S.scaleIdx]} – not for building or checking.`);
       applyRows(); break;
-    case 'rowPrev': case 'rowNext': { const n = stepOn(S.fw, S.row, id === 'rowNext' ? 1 : -1, NROWS); setStep(n.fw, n.row); break; }
+    case 'rowPrev': case 'rowNext': { const n = stepOn(S.fw, S.row, id === 'rowNext' ? 1 : -1, ORDER); setStep(n.fw, n.row); break; }
     case 'form': setStep(S.fw ? 0 : +localStorage.getItem('vaultAR.fwLast') || 1); break;
     case 'all': if (S.inXR) { if (withForm()) S.vault = !S.vault; else S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
     case 'labels': S.labels = !S.labels; applyRows(); break;
@@ -866,7 +866,7 @@ function updateHolder(now) {
   const H = model.matrix.clone().invert().multiply(c.matrixWorld).multiply(new THREE.Matrix4().fromArray(holder.M)), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1); H.decompose(p, q, new THREE.Vector3());
   if (!HOLD.P) { HOLD.P = p.clone(); HOLD.Q.copy(q); } else { const k = 1 - Math.exp(-dt / 120); HOLD.P.lerp(p, k); HOLD.Q.slerp(q, k); }              // takes the shake out, 0.1 s behind the hand
   H.compose(HOLD.P, HOLD.Q, s).premultiply(TO_R);
-  const d = nearest(data.tiles.filter(t => t.row === S.row), H, settings), near = d.mm < HOLD_NEAR;
+  const d = nearest(data.tiles.filter(t => t.col === S.row), H, settings), near = d.mm < HOLD_NEAR;
   if (d.tile !== HOLD.slot) holderSlot(d.tile);
   HOLD.now.visible = near; HOLD.now.matrix.copy(TO_V).multiply(d.M).multiply(TO_R); HOLD.now.matrixWorldNeedsUpdate = true;
   const colour = near ? HOLD_COLOR[d.status] : HOLD_BLUE; holderPaint(colour, near);
@@ -881,6 +881,7 @@ function holderSave(auto) {                                     // the tile rest
   const r = evaluateCheck(data, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, 3) });
   if (r.error || r.tile !== d.tile.name) return false;
   const was = results.find(x => x.tile === r.tile)?.status; if (auto && was === 'OK' && r.status !== 'OK') return false; r.by = 'holder'; r.uncNotes.push('measured with the corner piece (controller tracking assumed ±3 mm), only right if it lay flat against the tile');
+  if (r.status === 'OK') r.next = nextTile(data, r.tile, results);
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
   msg(r.status === 'OK' ? `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}). Lift the corner piece straight off.${r.next ? ' Next: ' + r.next + '.' : ''}` : `${r.tile} saved at ${r.maxMM} mm off. Move it until it turns green.`);
   if (r.status === 'OK' && was !== 'OK') speak(resultKeys(r));
@@ -943,11 +944,11 @@ function onCamera(m) {
   const idle = S.mode === 'idle', old = results.find(x => x.tile === t.name);
   if (m.state !== 'ok' || !good) {
     if (old?.by === 'phone') { results = results.filter(x => x !== old); if (fixTile === t.name) clearFix(); saveResults(); }                             // its last result is no longer true
-    if (idle && !m.quiet) msg(m.state === 'lifted' ? `${t.name} is not lying flat on the wood. Press it down and take your hands away.` : `${t.name} is far from its place. Is it the right tile?`); return;
+    if (idle && !m.quiet) msg(m.state === 'lifted' ? `${t.name} is not in the curved surface. Bring it to the guide and take your hands away.` : `${t.name} is far from its place. Is it the right tile?`); return;
   }
   const r = evaluateCheck({ ...data, tiles: [t] }, m.c.map(p => new THREE.Vector3(...p)), settings, results, { touchMM: [CAM_ROW[Math.min(t.row, NROWS + 1 - t.row)]], tipMM: 0, alignMM: CAM_BASE, driftMM: 0 }); if (r.error) return;
-  const i = data.tiles.indexOf(t), done = new Set(results.filter(x => x.status === 'OK').map(x => x.tile)); r.next = r.status === 'OK' ? data.tiles.slice(i + 1).find(x => !done.has(x.name))?.name ?? null : null;
-  r.by = 'phone'; r.uncNotes.push('read by the phone camera: slide and turn only, a tile that does not lie on the wood is not measured');
+  r.next = r.status === 'OK' ? nextTile(data, t.name, results) : null;
+  r.by = 'phone'; r.uncNotes.push('read by the phone camera: slide and turn only, how far a tile is pushed in or out is not measured');
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
   if (m.quiet || !idle) return;
   const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
@@ -959,6 +960,7 @@ function finishCheck() {
   const r = evaluateCheck(data, S.tmp, settings, results, quality());
   S.mode = 'idle'; S.tmp = []; S.tmpSpread = [];
   if (r.error) { msg(r.error); speak(['no_tile']); return; }
+  if (r.status === 'OK') r.next = nextTile(data, r.tile, results);
   if (S.finger) { r.by = 'finger'; r.uncNotes.push(`touched with a finger (about ±${FINGER_MM} mm): use the controller for a real measurement`); }
   speak(resultKeys(r));
   const kept = r.by && results.some(x => x.tile === r.tile && x.by !== 'finger');                      // a quick look never replaces a real measurement
@@ -985,7 +987,7 @@ function finishForm(p, spread) {
   msg(`${r.id}: ${r.status}, ${r.maxMM} mm off (±${r.uncMM}). ${r.status === 'OK' ? 'Good.' : (r.advice || 'move it a little').replace(/^./, c => c.toUpperCase()) + ', then touch it again.'}${r.sure ? '' : ' Borderline: touch it again to be sure.'}${kept ? ' The controller result is kept.' : ''} ${progressText(FORM, S.fw, formChecks)}.`);
   speak(resultKeys(r)); dirty = true;
 }
-function saveForm() { localStorage.setItem('vaultAR.form.v2', JSON.stringify(formChecks)); form?.results(formChecks); link?.send({ type: 'formChecks', checks: formChecks }); }
+function saveForm() { localStorage.setItem('vaultAR.form.v6', JSON.stringify(formChecks)); form?.results(formChecks); link?.send({ type: 'formChecks', checks: formChecks }); }
 function saveResults() {
   localStorage.setItem(K.results, JSON.stringify(results));
   drawHeat(); renderTable(); link?.send({ type: 'results', results });
@@ -1090,8 +1092,8 @@ const stepMM = () => STEPS_MM[S.stepIdx];
 const PAGES = {
   build: () => [
     [btn('measure', fwOn() ? 'Check a point' : S.mode === 'check' ? `Check tile (${S.tmp.length}/2)` : 'Check tile'), btn(S.mode !== 'idle' ? 'cancel' : 'undo', S.mode !== 'idle' ? 'Cancel' : 'Delete last check')],
-    S.fw ? [btn('rowPrev', 'Previous step'), btn('rowNext', 'Next step')] : [btn('rowPrev', 'Previous row'), btn('rowNext', 'Next row')],
-    [btn('all', withForm() ? (S.vault ? 'Tiles: shown' : 'Tiles: hidden') : S.showAll ? 'Hide later rows' : 'Show all rows'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
+    S.fw ? [btn('rowPrev', 'Previous step'), btn('rowNext', 'Next step')] : [btn('rowPrev', 'Previous arch'), btn('rowNext', 'Next arch')],
+    [btn('all', withForm() ? (S.vault ? 'Tiles: shown' : 'Tiles: hidden') : S.showAll ? 'Hide later arches' : 'Show all arches'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
     [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
@@ -1165,8 +1167,8 @@ function drawMenu() {
   g.clearRect(0, 0, MW, MH); menuRects = [];
   box(g, 1, 1, MW - 2, MH - 2, 44, 'rgba(48,43,39,.86)', 'rgba(255,255,255,.34)');
   // title: the row being laid, and whether the vault is locked
-  g.fillStyle = WHITE; g.font = FONT(600, 34); const head = fwOn() || S.fw === OUT ? STEPS[S.fw].name : `Row ${S.row}`; fitFont(g, head, 250, 34); g.fillText(head, 30, 54);
-  const tw = g.measureText(head).width; g.font = FONT(400, 22); g.fillStyle = '#d6cfc8'; g.fillText(S.fw && head !== `Row ${S.row}` ? (fwOn() ? `${S.fw} of ${TILES - 1}` : '') : `of ${NROWS} · 1:${SCALES[S.scaleIdx]}`, 40 + tw, 54);
+  g.fillStyle = WHITE; g.font = FONT(600, 34); const head = fwOn() || S.fw === OUT ? STEPS[S.fw].name : archName(S.row); fitFont(g, head, 250, 34); g.fillText(head, 30, 54);
+  const tw = g.measureText(head).width; g.font = FONT(400, 22); g.fillStyle = '#d6cfc8'; g.fillText(S.fw && head !== archName(S.row) ? (fwOn() ? `${S.fw} of ${TILES - 1}` : '') : `${layOf(S.row)} of ${NARCH} · 1:${SCALES[S.scaleIdx]}`, 40 + tw, 54);
   const lock = S.locked ? 'Locked' : 'Unlocked'; g.font = FONT(600, 18); const lw = g.measureText(lock).width + 54;
   box(g, MW - 26 - lw, 27, lw, 38, 19, S.locked ? WHITE : 'rgba(255,255,255,.12)');
   menuGlyph(g, S.locked ? 'lock' : 'unlock', MW - 12 - lw, 36, 20, S.locked ? INK : WHITE); g.fillStyle = S.locked ? INK : WHITE; g.fillText(lock, MW - 42 - lw + 56, 52);
@@ -1623,7 +1625,7 @@ function drawRoom(frame) {
 // ---------- laptop link ----------
 function state() {
   return { version: VERSION, inXR: S.inXR, aligned: !!S.fit, locked: S.locked, tracked: S.tracked,
-    anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, fw: S.fw, nrows: NROWS,
+    anchors: SETOUT_KEYS.filter(k => anchors[k]).length, mode: S.mode, msg: S.msg, row: S.row, fw: S.fw, nrows: NARCH,
     scale: SCALES[S.scaleIdx], height: heightMM(), alignErr: S.alignErr ?? null, placedBy: S.placedBy || null, drift: S.drift || null, tipRMS: settings.tipRMS ?? null, showAll: allOn(), labels: S.labels, grid: S.grid, people: people.on, holder: !!S.holder, step: STEPS_MM[S.stepIdx],
     residuals: S.fit?.residuals?.map(r => +r.xy.toFixed(1)) ?? null, fitKeys: S.fit?.keys ?? null, settings,
     voice: voice.on ? 'on' : 'off', voiceStatus: S.voice || 'off', heard: S.heard || '',
@@ -1637,7 +1639,7 @@ function onLinkMessage(m) {
     case 'formClear': formChecks = []; saveForm(); clearFix(); break;
     case 'act': act(m.id); break;
     case 'people': if (!!m.on !== people.on) act('people'); break;
-    case 'row': setStep(S.fw && TILES, Math.min(NROWS, Math.max(1, m.row))); break;
+    case 'row': setStep(S.fw && TILES, Math.min(NARCH, Math.max(1, m.row))); break;
     case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0, (m.dy || 0) / 1000); break;
     case 'setScale': { const i = SCALES.indexOf(+m.scale); if (i >= 0 && i !== S.scaleIdx) { S.scaleIdx = (i - 1 + SCALES.length) % SCALES.length; act('scale'); } break; }
     case 'resetHeight': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;

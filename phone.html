@@ -31,7 +31,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
   <button id="table" class="primary">Start the table test</button>
   <h3>2. Watch the vault</h3>
-  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge exactly on the line between the two floor marks, its two ticks on the marks (A and B, or C and D). The bottom row of tiles stands on this edge. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
+  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge against the end of the cardboard base, its two ticks at the two corners of the base. Tape it down. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <button id="watch">Watch the vault</button>
@@ -41,7 +41,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
 </main>
 <script type="module">
 import { SHEET, square, sharpen, inverse, project, apply, poseOf } from './vision.js?v=3';
-import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=5';
+import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=9';
 import { join } from './sync.js?v=7';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });
@@ -108,7 +108,7 @@ async function vault() {
   let act = null, was = new Map(), whole = 0, beat = 0;                              // act: the tile that is being moved. Only the part around it is searched, so it is read several times a second; the whole vault about once a second
   const MM = [111, 220, 151, 255, 214, 10, 255, 96, 80], tone = id => { const m = state.get(id); if (m == null) return '#ffd36b'; const t = Math.min(1.999, m / 7.5), i = Math.floor(t) * 3, k = t % 1; return `rgb(${[0, 1, 2].map(j => Math.round(MM[i + j] + (MM[i + 3 + j] - MM[i + j]) * k))})`; };      // green, yellow, red
   const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...more }); };
-  const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? 'not lying on the wood' : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
+  const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? 'not in the curved surface' : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
   return () => {
     const now = performance.now(); if (act && now > act.until) act = null; const near = act && !act.lost && now - whole < 1000 ? act : null;
     const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return;

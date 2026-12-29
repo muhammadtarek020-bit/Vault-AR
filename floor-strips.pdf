@@ -3,7 +3,7 @@
 2 0 obj<</Type/Pages/Kids[4 0 R 6 0 R]/Count 2>>endobj
 3 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>endobj
 4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 4251.969 1190.551]/Resources<</Font<</F 3 0 R>>>>/Contents 5 0 R>>endobj
-5 0 obj<</Length 5420>>stream
+5 0 obj<</Length 5442>>stream
 0 g 0 G 0.4 w
 3741.732 694.488 425.197 425.197 re
 3794.882 1013.386 53.15 53.15 re
@@ -172,14 +172,14 @@ f*
 297.638 152.362 53.15 53.15 re
 f*
 3812.598 1190.551 m 3812.598 1128.189 l S
-BT /F 28 Tf 3821.102 1139.528 Td (floor mark A) Tj ET
+BT /F 28 Tf 3821.102 1139.528 Td (corner A of the base) Tj ET
 439.37 1190.551 m 439.37 1128.189 l S
-BT /F 28 Tf 447.874 1139.528 Td (floor mark B) Tj ET
+BT /F 28 Tf 447.874 1139.528 Td (corner B of the base) Tj ET
 BT /F 28 Tf 1587.402 14.173 Td (A-B side. Print at 100 %. Each black square = 150 mm.) Tj ET
-BT /F 28 Tf 1828.346 1142.362 Td (this edge on the line A-B) Tj ET
+BT /F 28 Tf 1828.346 1142.362 Td (this edge against the base, A-B) Tj ET
 endstreamendobj
 6 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 4251.969 1190.551]/Resources<</Font<</F 3 0 R>>>>/Contents 7 0 R>>endobj
-7 0 obj<</Length 4938>>stream
+7 0 obj<</Length 4960>>stream
 0 g 0 G 0.4 w
 85.039 694.488 425.197 425.197 re
 403.937 1013.386 53.15 53.15 re
@@ -333,11 +333,11 @@ f*
 4060.63 152.362 53.15 53.15 re
 f*
 439.37 1190.551 m 439.37 1128.189 l S
-BT /F 28 Tf 447.874 1139.528 Td (floor mark C) Tj ET
+BT /F 28 Tf 447.874 1139.528 Td (corner C of the base) Tj ET
 3812.598 1190.551 m 3812.598 1128.189 l S
-BT /F 28 Tf 3821.102 1139.528 Td (floor mark D) Tj ET
+BT /F 28 Tf 3821.102 1139.528 Td (corner D of the base) Tj ET
 BT /F 28 Tf 1587.402 14.173 Td (C-D side. Print at 100 %. Each black square = 150 mm.) Tj ET
-BT /F 28 Tf 1828.346 1142.362 Td (this edge on the line C-D) Tj ET
+BT /F 28 Tf 1828.346 1142.362 Td (this edge against the base, C-D) Tj ET
 endstreamendobj
 xref
 0 8
@@ -347,9 +347,9 @@ xref
 0000000147 00000 n 
 0000000233 00000 n 
 0000000352 00000 n 
-0000005819 00000 n 
-0000005938 00000 n 
+0000005841 00000 n 
+0000005960 00000 n 
 trailer<</Size 8/Root 1 0 R>>
 startxref
-10923
+10967
 %%EOF

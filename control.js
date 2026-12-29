@@ -10,22 +10,22 @@ import { host } from './sync.js?v=7';
 import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=8';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=13';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=15';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
-import { createPeople } from './people.js?v=3';
+import { createPeople } from './people.js?v=4';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
-import { createGhost } from './ghost.js?v=2';
-import { STEPS, TILES, OUT, placing, stepOn, loadForm, progressText, formCSV, createForm } from './formwork.js?v=4';
+import { createGhost } from './ghost.js?v=3';
+import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, loadForm, progressText, formCSV, createForm } from './formwork.js?v=8';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
 const data = await loadData('vault_guides.json?v=2'), FORM = await loadForm().catch(e => { console.warn(e); return null; });      // both before the link: nothing below may wait, or a message from the headset finds the page half ready
 let settings = loadSettings();
 let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
-let hs = null, selected = null, localRow = 1, gotSettings = false;
+layOrder(data); let hs = null, selected = null, localRow = 8, gotSettings = false;
 const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const geo = AN.geometry(data);                                   // unrolled surface + arch section
 let bodyRec = null;                                              // the camera's side of a recording (body.js)
@@ -177,15 +177,15 @@ studio.tiles = [...tileMeshes.values()]; studio.dims = dimensions(data); scene.a
 studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) return; if (shown !== 'strength') select(name); else if (name) changeLoad(touched, { row: data.byName[name].row }); };   // Strength: a click puts the load there
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
-// the wooden formwork, in the same place as the vault (formwork.js)
+// the cardboard formwork, in the same place as the vault (formwork.js)
 const form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
-let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form2') || '[]'), localFw = FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.desk.fw') || 0) : 0;
+let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form6') || '[]'), localFw = FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.desk.fw') || 0) : 0;
 let opening = true; addEventListener('opening-over', () => { opening = false; colorTiles(); });      // the opening shows the vault alone
 const fwNow = () => FORM && studio.demo === null ? hs?.fw ?? localFw : 0;
 function setForm(fw, row) {
   if (connected() && hs) send({ type: 'form', step: fw }); else { localFw = fw; localStorage.setItem('vaultAR.desk.fw', fw); if (row) localRow = row; studio.demo = null; renderState(); }
 }
-function saveForm() { localStorage.setItem('vaultAR.desk.form2', JSON.stringify(formChecks)); renderForm(); }
+function saveForm() { localStorage.setItem('vaultAR.desk.form6', JSON.stringify(formChecks)); renderForm(); }
 function renderForm() {
   form?.results(formChecks); $('nForm').textContent = formChecks.length; $('formCard').hidden = !fwNow() && !formChecks.length;
   $('formNow').textContent = placing(fwNow()) ? `${STEPS[fwNow()].name}: ${progressText(FORM, fwNow(), formChecks) || 'nothing to check in this step'}` : 'Off = distance from the design in mm.';
@@ -202,7 +202,7 @@ const exact = () => results.filter(r => r.by !== 'finger');          // finger c
 let vaults = null, hand = null;                                  // the three vaults side by side (compare.js)
 let tintTiles = localStorage.getItem('vaultAR.desk.tint') !== '0';
 function colorTiles() {
-  const row = studio.demo ?? hs?.row ?? localRow;
+  const row = studio.demo ?? data.order.indexOf(hs?.row ?? localRow) + 1;      // its turn in the building order
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
   const wood = shown === 'accuracy' && !replay && !opening ? fwNow() : 0, hideTiles = placing(wood); form?.show(wood);
@@ -229,7 +229,7 @@ function colorTiles() {
     : comparing ? `${scaleKey()}${vaults.t < 1 ? key(CLAY.plain, 'Hidden in the photos') : ''}${vaults.times > 1 ? ` · differences drawn ${vaults.times} times bigger` : ''}`
     : hideTiles ? key('#ffc061', 'This step') + key('#c99a62', 'Already placed') + key('#ffffff', 'Points to check')
     : mapMode ? scaleKey() + key(CLAY.plain, 'Not checked')
-    : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Row to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
+    : key(studio.palette().laid, 'Laid') + key(studio.palette().row, 'Arch to lay now') + (studio.building ? '' : key(studio.palette().later, 'Still to lay'));
 }
 // thrust network in 3D: the line of thrust repeated across the width + cross ties
 function drawNetwork(line, col = 0xffd60a) {
@@ -764,7 +764,7 @@ function renderState() {
   $('sVoice').textContent = 'Voice: ' + (on ? (hs.voice === 'on' ? 'listening' + (hs.heard ? ' · heard: "' + hs.heard + '"' : '') : (hs.voiceStatus || 'off')) : '–');
   $('sMsg').textContent = on ? hs.msg : (connected() ? 'Connected – waiting for status…' : 'Waiting for the headset…');
   $('lockBtn').textContent = on && hs.locked ? 'Unlock' : 'Lock';
-  $('allBtn').textContent = fwNow() > 0 && fwNow() < OUT ? (on && hs.showAll ? 'Hide the tiles' : 'Show the tiles') : on && hs.showAll ? 'Hide later rows' : 'Show all rows';
+  $('allBtn').textContent = fwNow() > 0 && fwNow() < OUT ? (on && hs.showAll ? 'Hide the tiles' : 'Show the tiles') : on && hs.showAll ? 'Hide later arches' : 'Show all arches';
   $('recBtn').textContent = on && hs.recording ? 'Stop recording' : 'Record movement';
   document.querySelectorAll('[data-act=measure]').forEach(b => { b.textContent = placing(fwNow()) ? 'Check point' : 'Check tile'; });
   $('labelsBtn').textContent = 'Labels: ' + (on ? (hs.labels ? 'on' : 'off') : '–');
@@ -772,8 +772,8 @@ function renderState() {
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
   if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
   $('sHeight').textContent = on && hs.height != null ? (hs.height > 0 ? '+' : '') + hs.height + ' mm' : on ? 'update the Quest page' : '–';
-  const row = studio.demo === null ? hs?.row ?? localRow : Math.max(1, studio.demo);
-  const fw = fwNow(); $('rowLabel').textContent = placing(fw) || fw === OUT ? STEPS[fw].name : `Row ${row} / ${data.rows}`;
+  const row = studio.demo === null ? hs?.row ?? localRow : data.order[Math.max(1, studio.demo) - 1];
+  const fw = fwNow(); $('rowLabel').textContent = placing(fw) || fw === OUT ? STEPS[fw].name : archName(row);
   if (document.activeElement !== $('formPick')) $('formPick').value = fw;
   $('formSay').textContent = fw ? STEPS[fw].say : 'Shows the formwork here and in the headset, in the same place as the vault.'; renderForm();
   $('tipInfo').textContent = on ? 'Tip offset (mm): ' + ['left', 'right'].map(h => `${h} ${(hs.settings?.tip?.[h] || []).map(v => (v * 1000).toFixed(0)).join(', ')}`).join(' · ') : '';
@@ -790,8 +790,8 @@ document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => send({ type: 'nudge', rot: +b.dataset.rot * +$('rstep').value }));
 document.querySelectorAll('[data-hgt]').forEach(b => b.onclick = () => send({ type: 'nudge', dy: +b.dataset.hgt * +$('step').value }));
 $('scalePick').onchange = () => send({ type: 'setScale', scale: +$('scalePick').value });
-const setRow = r => { studio.demo = null; r = Math.max(1, Math.min(data.rows, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
-const go = d => { if (!fwNow()) return setRow((hs?.row ?? localRow) + d); if (connected() && hs) return send({ type: 'act', id: d > 0 ? 'rowNext' : 'rowPrev' }); const n = stepOn(localFw, localRow, d, data.rows); setForm(n.fw, n.row); };      // formwork steps, then rows
+const setRow = r => { studio.demo = null; r = Math.max(1, Math.min(data.order.length, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
+const go = d => { if (!fwNow()) return setRow(stepOn(0, hs?.row ?? localRow, d, data.order).row); if (connected() && hs) return send({ type: 'act', id: d > 0 ? 'rowNext' : 'rowPrev' }); const n = stepOn(localFw, localRow, d, data.order); setForm(n.fw, n.row); };      // formwork steps, then rows
 $('rowPrev').onclick = () => go(-1);
 $('rowNext').onclick = () => go(1);
 

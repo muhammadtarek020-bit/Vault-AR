@@ -25,11 +25,11 @@ export const TOOLS = [
   {
     name: 'app_action',
     description: 'Operate the AR guideline app on the headset. check_tile starts a tile check (the user then touches the lower and the upper top corner on one side of the laid tile, saying "check" at each). When the phone camera is watching, it answers at once and no touch is needed. ' +
-      'align starts the 4-mark placement (A, B, C, D). go_to_row needs "row". repeat_last_result reads out the last tile check. ' +
+      'align starts the 4-mark placement (A, B, C, D). The tiles are laid arch by arch, so next_row, previous_row and go_to_row change the arch: go_to_row needs "row" = the column number, in the order 8, 1, 7, 2, 6, 3, 5, 4 (from both sides to the middle). repeat_last_result reads out the last tile check. ' +
       'start_recording and stop_recording save the movement of the head and both hands while building, for the robot arm (not sound, not video). ' +
       'show_people and hide_people: three life-size figures beside the vault that show its size (an adult of 1.75 m, a child who reaches the top, a builder with a tile); they react when you come close and touch them. ' +
       'tile_holder_on and tile_holder_off: the corner piece (also called tile holder), a small printed part under the right controller. The user places the tile by hand and rests the corner piece on its top right corner (seen from outside), so the tile is measured all the time: its place is blue, then red when the tile is wrong and green when it is right, and it saves by itself (no check needed). tile_holder_setup is done once, and again if the controller moves in the corner piece: a 28 x 14 cm tile stands upright on its long side, and the piece rests on its two top corners in front, then behind, with a trigger pull each time (no pencil). ' +
-      'formwork_on and formwork_off show or hide the wooden formwork as build steps before the tile rows; formwork_step jumps to a step, with "row" as the step number: 1 foot blocks, 2 arches, 3 wide strips, 4 thin strips, 5 tiles, 6 take the frame out. While the formwork is on, next_row and previous_row go one step on or back, and check_tile checks one point of the current formwork piece. ' +
+      'formwork_on and formwork_off show or hide the cardboard formwork as build steps before the tiles; formwork_step jumps to a step, with "row" as the step number: 1 base, 2 two arches, 3 tiles, 4 take the arches out. While the formwork is on, next_row and previous_row go one step on or back, and check_tile checks one point of the current formwork piece. ' +
       'Only use this when the user asks for the action or clearly wants it.',
     eager_input_streaming: true,
     strict: true,
@@ -37,7 +37,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ACTIONS },
-        row: { type: 'integer', description: 'Row number for go_to_row, step number for formwork_step, otherwise 0.' },
+        row: { type: 'integer', description: 'Column number of the arch for go_to_row, step number for formwork_step, otherwise 0.' },
       },
       required: ['action', 'row'],
       additionalProperties: false,

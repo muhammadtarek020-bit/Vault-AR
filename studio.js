@@ -116,7 +116,7 @@ const FLOOR = {
       float beam = dark * exp(-bx * bx * 5.0 - p.y * p.y * 1.6) * (1.0 - sin(PI * clamp(uScan, 0.0, 1.0)) * 0.7);
       gl_FragColor = vec4(mix(vec3(1.0), uIce, min(1.0, ring * 2.0 + dark)), g * fade * mix(0.5, 1.0, uLight) + beam * 0.4 + ring * (0.12 + line(p * 10.0, 1.0) * 0.5));
     }` };
-// tile surface: ahead of the scan line only its glowing outline, behind it the material; light runs along the row to lay;
+// tile surface: ahead of the scan line only its glowing outline, behind it the material; light runs along the arch to lay;
 // rows not laid yet are a faint outline; the tile you point at or choose lights up
 function tileShader(own) {
   return s => {
@@ -212,12 +212,12 @@ export function makeStudio(renderer, camera, controls) {
   };
   st.fly = (pos, target, ms = 1500) => { const p = new THREE.Vector3(...pos), g = new THREE.Vector3(...target); if (calm) { camera.position.copy(p); controls.target.copy(g); } else flight = { p0: camera.position.clone(), g0: controls.target.clone(), p, g, t: 0, ms }; };
   // colours for a row, and which tiles are there: after a row change you see the vault as built so far
-  st.paint = row => {
+  st.paint = row => {                                              // row: its turn in the building order (tile.lay, formwork.js)
     const moved = shownRow !== null && row !== shownRow, on = moved && row > shownRow; if (moved) st.building = true;
     for (const m of st.tiles) {
-      const s = m.userData, r = s.tile.row, goal = !st.building || !st.solid || r <= row ? 1 : 0, redo = goal && on && r === row && s.p > 0;
+      const s = m.userData, r = s.tile.lay, goal = !st.building || !st.solid || r <= row ? 1 : 0, redo = goal && on && r === row && s.p > 0;
       s.k = r < row ? 'laid' : r === row ? 'row' : 'later'; s.uMap.value = 0; s.uHot.value = s.k === 'row' ? 1 : 0; m.material.opacity = 1; tint(m);
-      if (redo) s.redo = true; if (redo || goal !== s.goal) s.wait = goal ? s.tile.col * 0.11 : (r - row) * 0.04;
+      if (redo) s.redo = true; if (redo || goal !== s.goal) s.wait = goal ? s.tile.turn * 0.07 : (r - row) * 0.04;
       s.goal = goal;
     }
     shownRow = row; playBtn?.classList.toggle('on', st.demo !== null); playBtn?.setAttribute('aria-pressed', st.demo !== null);
@@ -228,7 +228,7 @@ export function makeStudio(renderer, camera, controls) {
   let fall = null;
   st.collapse = film => {
     if (film) st.whole(); fall = film;
-    for (const m of st.tiles) { const s = m.userData; s.redo = false; s.lift = s.v = 0; s.p = film || calm ? 1 : 0; s.wait = film ? 0 : (s.tile.row - 1) * 0.06 + s.tile.col * 0.015; }
+    for (const m of st.tiles) { const s = m.userData; s.redo = false; s.lift = s.v = 0; s.p = film || calm ? 1 : 0; s.wait = film ? 0 : (s.tile.lay - 1) * 0.06 + s.tile.turn * 0.015; }
   };
   if (playBtn) playBtn.onclick = st.play;
   // another material: a scan line passes and changes the tiles behind it
@@ -326,7 +326,7 @@ export function makeStudio(renderer, camera, controls) {
     overT = hover ? 0.35 : overT - dt;
     reveal += ((!stage && overT > 0 && !U.uHolo.value ? 1 : 0) - reveal) * (calm ? 1 : 1 - Math.exp(-dt * 5)); st.dims?.userData.reveal(reveal);
     // the build film
-    if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= st.tiles.at(-1).userData.tile.row) st.whole(); else { st.demo++; st.onRow(); } }
+    if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= Math.max(...st.tiles.map(t => t.userData.tile.lay))) st.whole(); else { st.demo++; st.onRow(); } }
     if (fall && !fall.done) { fall.step(dt); moving = true; }
     for (const t of st.tiles) {
       const s = t.userData; if (s.mat !== mat && (scanT < 0 || U.uScan.value > s.along)) dress(t, mat);
@@ -337,7 +337,7 @@ export function makeStudio(renderer, camera, controls) {
       const up = calm || !s.goal ? 0 : sel ? 0.055 : near ? 0.02 : 0, old = s.p;
       s.v += ((up - s.lift) * 110 - s.v * 19) * dt; s.lift += s.v * dt;
       if (s.wait > 0) s.wait -= dt;
-      else if (s.redo) { s.p = calm ? 1 : Math.max(0, s.p - dt * 3); if (s.p === 0 || calm) { s.redo = false; s.wait = s.tile.col * 0.11; } }
+      else if (s.redo) { s.p = calm ? 1 : Math.max(0, s.p - dt * 3); if (s.p === 0 || calm) { s.redo = false; s.wait = s.tile.turn * 0.07; } }
       else if (s.p !== s.goal) {
         s.p = calm ? s.goal : s.goal ? Math.min(1, s.p + dt / 0.95) : Math.max(0, s.p - dt / 0.6);
       }

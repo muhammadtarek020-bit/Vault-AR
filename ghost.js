@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { W, HAND } from './motion.js?v=3';
 import { BW, SEEN, rowAt } from './body.js?v=2';
-import { readPeople, contourFigure } from './people.js?v=3';
+import { readPeople, contourFigure } from './people.js?v=4';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); }, UP = V(0, 1, 0);
 // the standing figure as it was modelled, facing +z; its left is +x

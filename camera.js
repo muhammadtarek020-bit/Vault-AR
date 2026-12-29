@@ -1,15 +1,15 @@
 // The no-touch check: one phone that stands still reads the printed codes. Pure maths (phone.html uses it, tests/camera.test.mjs checks it).
-// The floor codes say where the camera is. A tile lies on the formwork, so its surface is known, and one picture shows how far it has slid and turned.
+// The floor codes say where the camera is. A tile is taken to lie in the designed surface (on the form, or held by its neighbours), and one picture shows how far it has slid and turned.
 import { square, poseOf, lensOf, inverse, rot, apply, mul, angleOf } from './vision.js?v=3';
 const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), len = a => Math.hypot(...a), unit = a => a.map(x => x / len(a)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const TILE_CODE = 0.08, FAR_MM = 60;                              // printed size of a tile code (m) · further off than this is not lying in its place
 
-// floor strips, vault axes (metres): 8 codes of 150 mm outside each foot, the strip's inner edge on the line A-B (or C-D)
-export const BASE = { edge: 1.116, y0: 0, y1: 1.19, size: 0.15, out: [0.1, 0.31], ys: [-0.05, 0.38, 0.81, 1.24], wide: 0.42, from: -0.155, long: 1.5 };
+// floor strips, vault axes (metres): 8 codes of 150 mm outside each foot, the strip's inner edge against the end of the cardboard base, on the floor
+export const BASE = { edge: 1.18, down: 0.007, y0: 0, y1: 1.19, size: 0.15, out: [0.1, 0.31], ys: [-0.05, 0.38, 0.81, 1.24], wide: 0.42, from: -0.155, long: 1.5 };
 export function strip(side) {                                             // side 0: A-B, 1: C-D. Codes 200-207 and 208-215
   const s = side ? 1 : -1, codes = new Map(); let id = side ? 208 : 200;
   for (const o of BASE.out) for (const y of BASE.ys) codes.set(id++, square(BASE.size).map(([a, b]) => [s * (BASE.edge + o) + s * b, y + s * a, 0]));      // paper up points to the vault
-  return { codes, z: 0 };
+  return { codes, z: -BASE.down };      // down: the board thickness of the base (tools/make-two-arches.mjs)
 }
 // the outer face of a tile in its place: middle, two directions along its edges, and out
 export function surfaceOf(tile) {
@@ -62,6 +62,6 @@ export function createWatch({ base, width, height }) {
 // one tile: null while it moves. With px (its corners in the latest picture) it is read while it moves: a little less exact
 export function readTile(w, id, f, size = TILE_CODE, px = w.still.get(id)) {
   if (!w.cam || !px) return null; const eye = inverse(w.cam).t; if (dot(unit(sub(eye, f.o)), f.n) < 0.25) return { state: 'side' };      // seen too much from the side
-  const r = onSurface(w.K, w.cam, f, size, px), m = moved(f, r); if (Math.abs(r.scale - 1) > 0.04) return { state: 'lifted', ...r };      // looks too big or too small: not lying on the wood
+  const r = onSurface(w.K, w.cam, f, size, px), m = moved(f, r); if (Math.abs(r.scale - 1) > 0.04) return { state: 'lifted', ...r };      // looks too big or too small: not in the surface
   return m.mm > FAR_MM ? { state: 'far', ...r, ...m } : { state: 'ok', ...r, ...m };
 }

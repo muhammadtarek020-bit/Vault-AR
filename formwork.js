@@ -1,30 +1,39 @@
-// The wooden formwork as AR build steps, in the same coordinates as the vault, so both are built from one placement.
-// formwork.json is written by tools/make-simple-formwork.mjs together with the cutting files: millimetres, Rhino axes, z = 0 on the floor.
+// The cardboard formwork as AR build steps, in the same coordinates as the vault, so both are built from one placement.
+// formwork.json is written by tools/make-two-arches.mjs together with the cutting files: millimetres, Rhino axes, z = 0 on top of the base.
 import * as THREE from 'three';
 import { toV, uncertainty } from './core.js?v=8';
 
 const SEE = 'Then touch any white dot to check it.';
 // step number = place in this list; 0 = the formwork is not shown
 export const STEPS = [null,
-  { name: 'Foot blocks', kinds: ['pad'], say: `Make 8 foot blocks, 14 mm high, from offcuts: foam board with two pieces of MDF. Tape them to the floor on their coloured places. ${SEE}` },
-  { name: 'Arches', kinds: ['arch', 'patch', 'tie', 'plate'], say: `Glue each arch flat on the floor, with a patch over every joint and the long bar between its feet. When the glue is dry, stand the 4 arches on the blocks and hold them until the wide strips are in. ${SEE}` },
-  { name: 'Wide strips', kinds: ['wide'], say: `Drop the 4 wide strips into the arches, with a little wood glue in every slot. They stop the frame from swaying. ${SEE}` },
-  { name: 'Thin strips', kinds: ['strip'], say: `Drop in the other 23 strips, S1 at the A–B foot to S27 at the C–D foot, with a little glue in every slot. Then put clear tape on all top edges, so the tiles do not stick. ${SEE}` },
-  { name: 'Tiles', kinds: [], say: 'The formwork stands. Lay the tiles on it gently, row by row. Do not lean on it.' },
-  { name: 'Take the frame out', kinds: ['pad'], say: 'Only when the joints are fully hard, both feet are blocked so they cannot slide outward, and someone qualified agrees: pull out the foot blocks, the frame drops 12 mm, then slide it out sideways.' },
+  { name: 'Base', kinds: ['base'], say: `Lay the flat cardboard base on a flat floor. Now align again, on the crosses A, B, C and D drawn on the base, not on the floor. ${SEE}` },
+  { name: 'Two arches', kinds: ['arch', 'hold'], say: `Each arch is two cardboard panels, one tile wide from outside to outside, held apart by 7 small holding pieces. For each arch: stand 2 holding pieces on the base, slots up, push the two panels into them, then push the other 5 in from the top edge until they are a little below the edge. Stand one arch on each side of the base, on the drawn lines, and fix the lower holding pieces to the base with tape, so the arch cannot fall over. Put clear tape on the top edges, so the tiles do not stick. ${SEE}` },
+  { name: 'Tiles', kinds: [], say: 'Build one whole arch at a time, from both sides to the middle: C08 and C01 lie on the two cardboard arches, then C07, C02, C06, C03 and C05 are each glued to the side of the arch before, and C04 closes the gap in the middle. Start every arch at both feet, glue the lowest tiles to the base as well, and meet at the top. Hold each tile until its glue is hard, and start beside an arch only when that arch is hard.' },
+  { name: 'Take the arches out', kinds: [], say: 'Only when all joints are fully hard and someone qualified agrees. Take off the tape at the base. Two people slide each cardboard arch slowly straight out to its own side, one after the other. If one is stuck, do not pull harder: cut the cardboard low down with a knife, so it comes down by itself. The base stays: the lowest tiles are glued to it.' },
 ];
-export const TILES = 5, OUT = 6;
+export const TILES = 3, OUT = 4;
 export const placing = fw => fw > 0 && fw < TILES;                          // building the formwork: the tiles wait
 export const stepTitle = fw => `Step ${fw} of ${TILES - 1}: ${STEPS[fw].name}`;
-// one line of work: formwork steps, then the tile rows, then taking the frame out
-export function stepOn(fw, row, d, rows) {
-  if (!fw) return { fw, row: Math.max(1, Math.min(rows, row + d)) };
-  if (fw === TILES) return d > 0 ? (row < rows ? { fw, row: row + 1 } : { fw: OUT, row }) : row > 1 ? { fw, row: row - 1 } : { fw: TILES - 1, row };
+// arch by arch, from both sides to the middle: C08 and C01 on the two cardboard arches, then C07, C02 ... and C04 closes, each from both feet to the crown (rows 1, 13, 2, 12 ... 7).
+// Each tile gets the turn of its arch (lay) and its own turn in the arch (turn); data.laying is every tile in building order, data.order the arches (column numbers)
+export function layOrder(data) {
+  const n = data.rows, cols = Math.max(...data.tiles.map(t => t.col)), climb = Array.from({ length: n }, (_, i) => i % 2 ? n - (i >> 1) : 1 + (i >> 1)); data.order = Array.from({ length: cols }, (_, i) => i % 2 ? 1 + (i >> 1) : cols - (i >> 1)); for (const t of data.tiles) { t.lay = data.order.indexOf(t.col) + 1; t.turn = climb.indexOf(t.row); }
+  data.laying = [...data.tiles].sort((a, b) => a.lay - b.lay || a.turn - b.turn); return data.order;
+}
+export const archName = col => 'Arch C' + String(col).padStart(2, '0');
+// what an arch is held by: the arches beside it that are already there
+export const heldBy = (order, col) => { const by = order.slice(0, order.indexOf(col)).filter(c => Math.abs(c - col) === 1).map(archName); return by.length ? 'glued to the side of ' + by.join(' and ') : 'on its cardboard arch'; };
+export const nextTile = (data, name, results) => { const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile)); return data.laying.slice(data.laying.findIndex(t => t.name === name) + 1).find(t => !done.has(t.name))?.name ?? null; };
+// one line of work: formwork steps, then the arches (row = column number) in building order, then taking the form out
+export function stepOn(fw, row, d, order) {
+  const i = order.indexOf(row) + d, to = order[Math.max(0, Math.min(order.length - 1, i))];
+  if (!fw) return { fw, row: to };
+  if (fw === TILES) return i >= order.length ? { fw: OUT, row } : i < 0 ? { fw: TILES - 1, row } : { fw, row: to };
   if (fw === OUT) return { fw: d < 0 ? TILES : OUT, row };
-  return fw + d === TILES ? { fw: TILES, row: 1 } : { fw: Math.max(1, fw + d), row };
+  return fw + d === TILES ? { fw: TILES, row: order[0] } : { fw: Math.max(1, fw + d), row };
 }
 
-export async function loadForm(url = 'formwork.json?v=3') {
+export async function loadForm(url = 'formwork.json?v=7') {
   const r = await fetch(url); if (!r.ok) throw new Error('formwork.json ' + r.status);
   return r.json();
 }
@@ -77,7 +86,7 @@ export function createForm(F, { rods, label, solid = false }) {
       now.add(body(parts, wood(NOW)), solid || !rods ? lines(parts, 0x3a2a1c, 0.7) : rods(edges(parts), 0.0012, NOW));
       if (solid) done.add(body(parts, wood(WOOD)), lines(parts, 0x3a2a1c, 0.45)); else done.add(rods ? rods(edges(parts), 0.0007, WOOD, 0.6) : lines(parts, WOOD, 0.6));
     }
-    if (fw === OUT) { const g = new THREE.Group(); g.add(lines(F.parts.filter(p => p.kind !== 'pad'), NOW, 0.9)); g.position.y = -F.drop / 1000; now.add(g); }
+    if (fw === OUT) now.add(lines(F.parts.filter(p => p.kind === 'arch').map(p => ({ ...p, o: [p.o[0], p.o[1] + (p.o[1] < 595 ? -400 : 400), p.o[2]] })), NOW, 0.9));      // slid out to their own sides
     const dots = pts.length ? new THREE.InstancedMesh(new THREE.SphereGeometry(solid ? 0.011 : 0.006, 12, 8), new THREE.MeshBasicMaterial({ depthTest: solid }), pts.length) : null;
     pts.forEach((p, i) => { dots.setMatrixAt(i, new THREE.Matrix4().setPosition(mm(p.at))); dots.setColorAt(i, new THREE.Color(0xffffff)); });
     if (dots) { dots.renderOrder = 29; dots.frustumCulled = false; now.add(dots); }
@@ -91,7 +100,7 @@ export function createForm(F, { rods, label, solid = false }) {
     group,
     show(fw, names = true) {
       for (let i = 1; i < STEPS.length; i++) {
-        const now = fw === i, done = i < TILES && (fw === TILES || (placing(fw) && i < fw) || (fw === OUT && i > 1)); if (!now && !done && !steps[i]) continue;
+        const now = fw === i, done = i < TILES && (fw === TILES || (placing(fw) && i < fw) || (fw === OUT && i === 1)); if (!now && !done && !steps[i]) continue;
         const st = build(i); st.now.visible = now; st.done.visible = done; st.names.visible = now && names; if (now) paint(st);
       }
       group.visible = fw > 0;

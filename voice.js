@@ -11,9 +11,9 @@ const WAKE = ['oculus', 'hey vault', 'vault'];
 const COMMANDS = {
   'check the tile': 'check', 'check tile': 'check', 'check': 'check',
   'mark': 'mark', 'finish': 'finish', 'drift check': 'drift', 'check drift': 'drift',
-  'next row': 'rowNext', 'previous row': 'rowPrev',
+  'next arch': 'rowNext', 'previous arch': 'rowPrev', 'next row': 'rowNext', 'previous row': 'rowPrev',
   'lock': 'lock', 'unlock': 'unlock',
-  'show all rows': 'showAll', 'show all': 'showAll', 'hide rows': 'hideRows',
+  'show all rows': 'showAll', 'show all': 'showAll', 'hide rows': 'hideRows', 'show all arches': 'showAll', 'hide arches': 'hideRows',
   'labels on': 'labelsOn', 'labels off': 'labelsOff',
   'repeat': 'repeat', 'what is next': 'next', "what's next": 'next',
   'cancel': 'cancel', 'align': 'align', 'stop': 'stop',
