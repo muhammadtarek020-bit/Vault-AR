@@ -950,7 +950,7 @@ function onCamera(m) {
   r.next = r.status === 'OK' ? nextTile(data, t.name, results) : null;
   r.by = 'phone'; r.uncNotes.push('read by the phone camera: slide and turn only, how far a tile is pushed in or out is not measured');
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
-  if (m.quiet || !idle) return;
+  if (m.quiet && !(CAM.last?.tile === r.tile && CAM.last.way) || !idle) return;      // a small correction made behind the user's back is too small to count as moving: still answer for the tile that was wrong
   const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
   drawFix(r, way); link?.send({ type: 'check', result: r });
   msg(way ? `${r.tile}: ${way}. Move it until it turns green.` : `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}).${r.next ? ' Next: ' + r.next + '.' : ''}`);
