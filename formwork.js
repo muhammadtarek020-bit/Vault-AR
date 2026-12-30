@@ -5,6 +5,13 @@ import { toV, uncertainty } from './core.js?v=8';
 
 // the test piece first: only the A–B half of arches C08 to C05, rows 1 to 6, on one cardboard arch (tools/make-quarter.mjs). false: the whole vault
 export const QUARTER = true;
+// the quarter has only corner A, so it is aligned on sharp points of known place: two corners of its base and two printed corners of the floor strip (camera.js, 7 mm lower). Metres, vault axes
+export const QUARTER_MARKS = {
+  'base corner': { at: [-1.18, 0, 0], say: 'Stand at the strip and look at the arch. Touch the RIGHT corner of the cardboard base, next to the strip (corner A side), on top of the cardboard.' },
+  'strip right': { at: [-1.555, 0.0925, -0.007], say: 'Now the strip: the black square nearest to you on the RIGHT. Touch its outer right corner, the one nearest to you.' },
+  'strip left': { at: [-1.555, 1.0975, -0.007], say: 'Now the black square nearest to you on the LEFT end of the strip. Touch its outer left corner, the one nearest to you.' },
+  'far base corner': { at: [-0.08, 0.65, 0], say: 'Last one: the FAR LEFT corner of the cardboard base, on top of the cardboard, away from the strip and from the arch.' },
+};
 
 const SEE = 'Then touch any white dot to check it.';
 // step number = place in this list; 0 = the formwork is not shown
@@ -14,7 +21,7 @@ export const STEPS = [null,
   { name: 'Tiles', kinds: [], say: 'The phone stands at the A–B foot first. Lay rows 1 to 6 of every arch, from the foot upwards: C08 and C01 lie on the two cardboard arches, then C07, C02, C06, C03, C05 and C04 are each glued to the side of the arch before. Then move the phone to the C–D foot and choose C–D on it. Lay rows 13 down to 8 of every arch in the same order, and close every arch with its top tile, row 7, last. Glue the lowest tiles to the base as well. Hold each tile until its glue is hard.' },
   { name: 'Take the arches out', kinds: [], say: 'Only when all joints are fully hard and someone qualified agrees. Take off the tape at the base. Two people slide each cardboard arch slowly straight out to its own side, one after the other. If one is stuck, do not pull harder: cut the cardboard low down with a knife, so it comes down by itself. The base stays: the lowest tiles are glued to it.' },
 ];
-if (QUARTER) Object.assign(STEPS, { 1: { ...STEPS[1], say: 'Quarter test. Lay the cardboard base on a flat floor. Only cross A is drawn on it. Put crosses B, C and D on the floor, each on a scrap of the same cardboard: A to B 1190 mm, A to C 2232 mm, C to D 1190 mm, both diagonals 2529 mm. Then align on the four crosses.' },
+if (QUARTER) Object.assign(STEPS, { 1: { ...STEPS[1], say: 'Quarter test. Lay the cardboard base on a flat floor. Lay the A–B floor strip against its short edge, starting 25 mm from the corner at A. Then align: touch two corners of the base and two corners of the printed squares, as the headset asks. No other crosses are needed.' },
   2: { ...STEPS[2], name: 'Cardboard arch', say: `One half arch, for C08. Each of its two panels is a lower and an upper piece: push their teeth together on a flat table and tape the joint. Stand 2 holding pieces on the base, slots up, push the two panels into them on the drawn lines, then push the other 3 in from the top edge. Fix the lower holding pieces to the base, so the arch cannot fall over. Put clear tape on the top edges, so the tiles do not stick. ${SEE}` },
   3: { ...STEPS[3], say: 'The phone stands at the A–B foot and never moves. Lay rows 1 to 6 of C08 on the cardboard arch, from the foot upwards. Then C07, C06 and C05, each glued to the side of the arch before and to the base. Hold each tile until its glue is hard. 24 tiles in all.' },
   4: { ...STEPS[4], name: 'Quarter finished', say: 'All 24 tiles are laid. Leave the cardboard arch in: half an arch cannot stand without it. Save the results on the laptop.' } });

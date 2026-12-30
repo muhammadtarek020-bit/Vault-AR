@@ -18,7 +18,7 @@ import { createPeople } from './people.js?v=4';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=3';
-import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, checkedCount, loadForm, progressText, formCSV, createForm } from './formwork.js?v=10';
+import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, checkedCount, loadForm, progressText, formCSV, createForm } from './formwork.js?v=11';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
