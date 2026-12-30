@@ -24,8 +24,10 @@ const BARGE_WAKE = /^(oculus|hey vault)\b/;           // the bare word "vault" i
 // live conversation: these words, said on their own, are handled here because they must work instantly and every time
 const QUIET = ['quiet', 'be quiet', 'go quiet', 'shut up', 'stop listening', 'go to sleep'];
 const TOUCH = ['mark', 'check', 'finish'];
-const LIVE_WAKE = /^(\[unk\] )?(oculus|hey vault)\b/;      // not the bare "vault": people building one say it all the time
-const GRAMMAR = [...new Set([...WAKE, ...Object.keys(COMMANDS), ...HUSH, ...QUIET, 'oculus quiet', '[unk]'])];
+const LIVE_WAKE = /^(\[unk\] )?(oculus|hey vault)\b/;
+// the only thing that wakes her, and only as a finished sentence: this small English model turns Arabic, laughing or noise into its nearest word, so "oculus" alone comes up by accident
+const WAKE_UP = /\boculus wake up\b/;
+const GRAMMAR = [...new Set([...WAKE, ...Object.keys(COMMANDS), ...HUSH, ...QUIET, 'oculus quiet', 'oculus wake up', '[unk]'])];
 const RATE = 16000;
 // hands the microphone over in 40 ms pieces from the audio thread, so drawing the vault cannot make it stutter
 const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor {
@@ -76,11 +78,15 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   let clipSrcs = [], clipsUntil = 0, sayGen = 0, bargeAt = -1e9;
   let model = null, rec = null, free = null, stream = null, node = null, micCtx = null, awakeUntil = 0, status = 'off';
   let extSpeaking = false, asking = false;
-  // "stop" / "Oculus stop": she goes quiet and ignores everything (no answers, no follow-ups) until she hears "Oculus" again
+  // "quiet" / "stop": she says nothing and ignores everything until she hears "Oculus, wake up" (or the voice button in the menu is pressed)
   let quiet = false;
   const STOP_RE = /^(hey )?(oculus |vault )?stop$/;
-  function goQuiet() { quiet = true; awakeUntil = 0; setStatus('quiet – say "Oculus" to wake her'); }
-  function wake() { if (!quiet) return; quiet = false; setStatus('listening – say "Oculus"'); }
+  function goQuiet() { quiet = true; awakeUntil = 0; setStatus('quiet – say "Oculus, wake up"'); }
+  function wake() {
+    quiet = false;
+    if (live?.usable) { live.wake(false); live.tell('Oculus'); return; }
+    setStatus('listening – say "Oculus"'); awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']);
+  }
   // full-vocabulary recogniser: its results make up the question text; its partial results show it is still hearing words
   const freeLog = [];
   let freePartial = '', freeActive = 0;
@@ -114,7 +120,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     clips = meta.clips; sprite = await ctx.decodeAudioData(buf);
   }
   function say(keys) {
-    if (!ctx || !sprite) return queue;
+    if (!ctx || !sprite || quiet) return queue;
     const myGen = sayGen;
     queue = queue.then(() => new Promise(res => {
       if (myGen !== sayGen) return res();               // cut off before it started
@@ -181,23 +187,22 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   }
   // ---------- live conversation: only the few words that must not depend on the internet ----------
   function livePartial(p) {
-    if (!live?.usable || !p) return;
-    if (!live.awake) { if (LIVE_WAKE.test(p)) { onHeard?.('oculus'); live.wake(); } }
-    else if (live.talking && (p === 'stop' || HUSH.includes(p) || QUIET.includes(p))) live.hush();
+    if (live?.usable && live.awake && live.talking && (p === 'stop' || HUSH.includes(p) || QUIET.includes(p))) live.hush();
   }
   function handleLive(text) {
     const t = text.replace(LIVE_WAKE, '').trim();
     if (!live.awake) {
-      if (LIVE_WAKE.test(text)) { live.wake(); return; }
       if (t === 'mark' || t === 'finish') { onHeard?.(t); onCommand(t); }      // only takes a measurement
       return;
     }
-    if (QUIET.includes(t)) { onHeard?.(t); live.sleep(); onCommand('liveQuiet'); }
-    else if (t === 'stop') { onHeard?.(t); if (live.talkedJustNow) live.hush(); else { live.sleep(); onCommand('liveQuiet'); onCommand('stopQuiet'); } }
+    if (QUIET.includes(t)) { onHeard?.(t); live.sleep(); goQuiet(); onCommand('liveQuiet'); }
+    else if (t === 'stop') { onHeard?.(t); if (live.talkedJustNow) live.hush(); else { live.sleep(); goQuiet(); onCommand('liveQuiet'); onCommand('stopQuiet'); } }
     else if (TOUCH.includes(t)) { onHeard?.(t); onCommand(t); }
   }
   function handle(text) {
     if (!text) return;
+    if (WAKE_UP.test(text) && !(live?.usable && live.awake)) { onHeard?.('oculus wake up'); wake(); return; }
+    if (quiet) return;
     if (live?.usable) return handleLive(text);
     const hasUnk = text.includes('[unk]');
     const clean = text.replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -205,7 +210,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     // interrupting her: "stop" / "wait" / "hold on" / "enough" while she talks cuts her off, and she keeps listening
     if (!hasUnk && talkingNow() && (STOP_RE.test(clean) || HUSH.includes(clean))) { interrupt(clean); return; }
     // "stop" or "Oculus stop" works at any time, with or without the wake word
-    if (!hasUnk && STOP_RE.test(clean)) { onHeard?.(clean); if (quiet) onCommand('stopQuiet'); else { goQuiet(); onCommand('stop'); } return; }
+    if (!hasUnk && STOP_RE.test(clean)) { onHeard?.(clean); goQuiet(); onCommand('stop'); return; }
     if (!hasUnk && HUSH.includes(clean)) return;          // "wait" etc. while she is silent: nothing to stop
     if (asking) return;                                  // already recording a question
     if (speaking()) {
@@ -220,11 +225,6 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     let t = ' ' + clean + ' ', woke = false;
     for (const w of WAKE) if (t.startsWith(' ' + w + ' ')) { t = t.slice(w.length + 1); woke = true; break; }
     t = t.trim();
-    if (quiet) {
-      // asleep: only "Oculus" wakes her. "mark" / "finish" still work during a tile check (they only take a measurement)
-      if (!woke) { if (!hasUnk && (COMMANDS[t] === 'mark' || COMMANDS[t] === 'finish')) { onHeard?.(clean); onCommand(COMMANDS[t]); } return; }
-      wake();
-    }
     const now = performance.now(), awake = now < awakeUntil;
     if (!hasUnk) {
       if (woke && !t) { onHeard?.(clean); awakeUntil = now + AWAKE_MS; say(['yes_sir']); return; }
@@ -239,6 +239,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   }
   function hear(d) {
     try {
+      if (live?.usable && live.awake) quiet = false;                        // woken by a question typed on the laptop
       const pieces = live?.usable ? live.mic(d) : [d];
       if (!live?.usable) free?.acceptWaveformFloat(d.slice(), RATE);      // the big vocabulary is only needed without the live model
       for (const p of pieces) rec?.acceptWaveformFloat(p.slice(), RATE);
@@ -285,7 +286,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
     interrupt,
     said,
     keepAwake(ms = AWAKE_MS) { if (!quiet) awakeUntil = performance.now() + ms; },
-    get quiet() { return live?.usable ? !live.awake : quiet; }, goQuiet, wake() { live?.usable ? live.wake(false) : wake(); }, hear,
+    get quiet() { return live?.usable ? !live.awake : quiet; }, get muted() { return quiet; }, goQuiet, wake, hear,
     get on() { return !!rec; }, get status() { return status; },
     // testing: feed audio straight into the recognizer
     feed: (f32, rate) => { rec?.acceptWaveformFloat(f32, rate); free?.acceptWaveformFloat(f32, rate); },

@@ -11,8 +11,8 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=7';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=18';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=6';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=19';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=7';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=28';
 import { createMedia } from './media.js?v=12';
@@ -183,7 +183,7 @@ const live = createLive({
   runTool: (name, input) => { inTool = true; try { return runTool(name, input); } finally { inTool = false; } },
   vocabulary: ['Oculus', 'Catalan vault', 'timbrel', 'thrust line', 'anchor points', 'mortar', 'plaster', 'Rhino', 'UPC', 'A B foot line', 'C D foot line'],
   onStatus: s => { S.live = s; setVoiceStatus(s); },
-  onAwake: b => { if (b) msg('Listening. Just talk – say "quiet" to pause.'); else if (!live.failed) msg('Quiet – nothing is heard until you say "Oculus".'); duck(); drawMenu(); },
+  onAwake: b => { if (b) msg('Listening. Just talk – say "quiet" to pause.'); else if (!live.failed) msg('Quiet – nothing answers until you say "Oculus, wake up".'); duck(); drawMenu(); },
   onTalking: b => { talking = b; duck(); },
   onTurn: ({ q, a, secs }) => { chatLog.push({ q, a }); showChat(); if (q) S.heard = q; link?.send({ type: 'chat', q: q || '(app)', a, secs }); dirty = true; },
   onFail: s => { msg('Live voice: ' + s); },
@@ -250,14 +250,14 @@ function voiceCommand(id) {
       return speak(name ? ['next_tile', ...tileKeys(name).slice(1)] : ['nothing_next']);
     }
     case 'cancel': act('cancel'); return speak(['cancelled']);
-    case 'stop': {                                 // stop talking (or the music) and go quiet until "Oculus"
+    case 'stop': {                                 // stop talking (or the music) and go quiet until "Oculus, wake up"
       const wasTalking = speaker.speaking || assistant.busy;
       assistant.abort(); speaker.stop();
       if (!wasTalking && media.state === 'playing') media.pause();
       if (!wasTalking && spotify.state === 'playing') spotify.pause();
       const bye = 'Okay sir, I will go quiet now.';      // (no wake word in it, so she cannot wake herself up)
       if (speaker.active === 'laptop') { voice.said(bye); speaker.say(bye); } else speak(['ok']);
-      msg('Voice is quiet – she will not answer until you say "Oculus".'); dirty = true;
+      msg('Voice is quiet – she will not answer until you say "Oculus, wake up".'); dirty = true;
       return;
     }
     case 'liveQuiet': dirty = true; return;         // she is already silent; onAwake has written it on the screen
@@ -469,7 +469,7 @@ function runTool(name, input) {
     if (!link?.connected) return 'Shown in the headset. The laptop is not connected, so there is no copy there.';
     link.send({ type: 'note', title, text }); return 'It is on the laptop with a Copy button, and in the headset.';
   }
-  if (name === 'go_quiet') return 'Quiet now.';
+  if (name === 'go_quiet') { live.sleep(); voice.goQuiet(); return 'Quiet now.'; }
   if (name === 'set_voice') { if (!LIVE_VOICES[input.voice] && !LIVE_ACCENTS[input.accent] && !LIVE_LANGS[input.language]) return 'No such voice, accent or language.'; setTimeout(() => changeLive(null, input.voice, input.accent, input.language || (input.accent && 'en'))); return 'Changing now.'; }
   if (name === 'get_app_state') return stateText() + '\n' + strengthText();
   if (name === 'get_weather') return weather(input.place).catch(e => 'Weather service not reachable: ' + (e.message || e));
@@ -929,7 +929,7 @@ function moveKeys(d) {
 function tileSay(way, keys, wait = 500) { CAM.say = { way, keys, at: performance.now() + wait }; }
 function tileTalk() {
   const s = CAM.say, t = performance.now(); if (talking) CAM.heard = true; if (!s || t < s.at) return;
-  if (!voice.on || voice.quiet && !live.usable || t - s.at > 8000) { CAM.say = null; return; }
+  if (!voice.on || voice.muted || t - s.at > 8000) { CAM.say = null; return; }
   if (talking || speaker.speaking || t - CAM.saidAt < 2500 || !CAM.heard && t - CAM.saidAt < 6000 || live.awake && live.hearing && t - s.at < 3000) return;      // heard: a sentence that was asked for has started
   CAM.say = null; CAM.saidAt = t; CAM.heard = true;
   const text = s.way.replace(/, \d+ mm off: /, '. ').split(' · ').map(p => p.replace(/\d+ mm turn (.*)/, 'turn it a little $1').replace(/ mm\b/g, ' millimetres')).join(', then ');
@@ -1244,7 +1244,7 @@ function menuAction(id) {
       msg('Opening the Spotify login – this leaves AR. Log in, press Agree, then press Enter AR again.');
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
       break;
-    case 'voice': if (voice.on && voice.quiet) { voice.wake(); if (live.usable) live.tell('Oculus'); else speak(['yes_sir']); } else toggleVoice(); break;
+    case 'voice': if (voice.on && voice.quiet) voice.wake(); else toggleVoice(); break;
     case 'tileVoice': CAM.voice = !CAM.voice; CAM.say = null; localStorage.setItem('vaultAR.tileVoice', CAM.voice ? '1' : '0'); msg(CAM.voice ? 'Tile voice on: one short sentence each time a tile rests.' : 'Tile voice off: only colours, arrow and text. Say "check" to hear the answer.'); break;
     case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
     case 'matPrev': case 'matNext': {

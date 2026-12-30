@@ -1,6 +1,6 @@
 // Catalan Vault AR – live conversation: one Google model (Gemini Live) hears the microphone and answers with its own voice.
 // There is no "speech to text, then think, then read aloud" chain, so it answers fast, hears tone, and can be cut off at any moment.
-// While she is quiet no sound leaves the headset: voice.js listens offline for "Oculus" and then calls wake().
+// While she is quiet no sound leaves the headset: voice.js listens offline for "Oculus, wake up" and then calls wake().
 // The API key stays on this device (localStorage), never in the website files.
 const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
 const MODEL = 'models/gemini-live-1';
@@ -33,7 +33,7 @@ export function speakRule() {
 const SLOW = new Set(['get_weather', 'media', 'spotify', 'open_website']);      // she may keep talking while these run
 const EXTRA = [
   { name: 'get_app_state', description: 'The live state of the AR app: time, battery, alignment, current row, latest tile checks, next tile, tolerances, music, and how much load each row of the vault can carry. Call it before answering anything about these.', input_schema: { type: 'object', properties: {} } },
-  { name: 'go_quiet', description: 'Stop listening until the user says "Oculus" again. Call it at once, without speaking, when the user asks for quiet, says to hold on because they are talking to somebody, or says goodbye.', input_schema: { type: 'object', properties: {} } },
+  { name: 'go_quiet', description: 'Stop listening until the user says "Oculus, wake up". Call it at once, without speaking, when the user asks for quiet in any language, says to hold on because they are talking to somebody, or says goodbye.', input_schema: { type: 'object', properties: {} } },
   { name: 'set_voice', description: 'Change your own voice, accent or language when the user asks for it. Give only what should change. Accents are for English only. Voices: ' + Object.values(LIVE_VOICES).join('; ') + '.', input_schema: { type: 'object', properties: { voice: { type: 'string', enum: Object.keys(LIVE_VOICES) }, accent: { type: 'string', enum: Object.keys(LIVE_ACCENTS), description: Object.entries(LIVE_ACCENTS).map(([k, v]) => k + ' ' + v).join(', ') }, language: { type: 'string', enum: Object.keys(LIVE_LANGS), description: Object.entries(LIVE_LANGS).map(([k, v]) => k + ' ' + v).join(', ') } } } },
 ];
 // the same tools Claude uses, written the way this API wants them
@@ -71,7 +71,7 @@ export function createLive(opts) {
   const status = s => onStatus?.(s);
   const send = m => { if (ready && ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
   const talking = () => !!ctx && ctx.currentTime < playUntil;
-  const say = () => status(!ready ? 'connecting…' : awake ? 'live – just talk, say "quiet" to pause' : 'quiet – say "Oculus" to talk');
+  const say = () => status(!ready ? 'connecting…' : awake ? 'live – just talk, say "quiet" to pause' : 'quiet – say "Oculus, wake up"');
 
   // ---------- connection ----------
   function fail(text) { failed = text; ready = false; awake = false; flush(); status(text); onAwake?.(false); onFail?.(text); }
