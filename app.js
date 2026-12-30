@@ -30,7 +30,7 @@ const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'va
             results: 'vaultAR.checks.v3', scale: 'vaultAR.scale', link: 'vaultAR.linkCode' };
 const STEPS_MM = [1, 5, 10];
 const SCALES = [1, 2, 5, 10];
-const PALETTE = [0x00ff78, 0x00c8ff, 0xff3cdc, 0xffe600];
+const PALETTE = [0x00c8ff, 0xff3cdc, 0x9b7bff, 0xffffff];      // never green, yellow or red: those are results
 const PROMPT = {
   A: 'Touch mark A – start of the FIRST foot line.',
   B: 'Touch mark B – other end of the first foot line (1190 mm from A).',
@@ -894,7 +894,7 @@ function holderSave(auto) {                                     // the tile rest
 // ---------- phone camera (phone.html): it reads the code on every tile, so nobody touches the tile ----------
 const CAM_ROW = [0, 2, 2, 2, 2, 2.5, 5, 9], CAM_BASE = 2;                 // mm: how well the phone reads each row, 1 at the foot to 7 at the top (from tests/camera.test.mjs, no real phone yet) · how well the floor strip lies (assumed)
 const CAM = { t: null, d: null, until: 0, M: null, arrow: null, seen: -1e9, ready: false, last: null, said: '', saidAt: -1e9, home: null };       // t: the tile that is moving now, d: how far it is (null: far away)
-const camOn = () => performance.now() - CAM.seen < 6000, camWay = d => advice(d, model.matrix, S.inXR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld) || `${d.mm.toFixed(0)} mm off`;
+const camOn = () => performance.now() - CAM.seen < 6000, VERDICT = { OK: 'Good', CHECK: 'Almost', FIX: 'Too far' }, camWay = d => { const way = advice(d, model.matrix, S.inXR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld); return `${VERDICT[d.status]}, ${d.mm.toFixed(0)} mm off${way && ': ' + way}`; };      // e.g. Too far, 14 mm off: 12 mm left · 7 mm up
 function camLive(t, c) {                                        // several times a second while a tile is moved
   if (S.mode !== 'idle' || SCALES[S.scaleIdx] !== 1) return;
   if (CAM.t !== t) {
@@ -912,7 +912,7 @@ function updateCamera(now) {                                    // every frame: 
   if (performance.now() > CAM.until || S.mode !== 'idle' || SCALES[S.scaleIdx] !== 1) { CAM.t = CAM.d = null; holderSlot(null); return false; }
   const d = CAM.d, dt = now - HOLD.last; HOLD.last = now; HOLD.group.visible = true;
   if (!d) { holderPaint(HOLD_BLUE, false); CAM.M = null; CAM.arrow.visible = false; holderSign(`${CAM.t.name} goes here`, HOLD_BLUE, now); return true; }
-  const colour = heatColor(d.mm, settings).getHex(); holderPaint(colour, true); holderSign(d.status === 'OK' ? `${CAM.t.name} · OK · ${d.mm.toFixed(0)} mm` : CAM.last.way, colour, now);
+  const colour = HOLD_COLOR[d.status]; holderPaint(colour, true); holderSign(d.status === 'OK' ? `${CAM.t.name} · GOOD · ${d.mm.toFixed(0)} mm` : CAM.last.way, colour, now);
   if (!CAM.M) CAM.M = d.M.clone(); else { const k = 1 - Math.exp(-Math.min(dt, 200) / 90); CAM.M.elements.forEach((v, i, e) => { e[i] = v + (d.M.elements[i] - v) * k; }); }            // glides between two readings
   HOLD.now.matrix.copy(TO_V).multiply(CAM.M).multiply(TO_R); HOLD.now.matrixWorldNeedsUpdate = true;
   const i = tileInfo(CAM.t), mid = i.c.slice(0, 4).reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25), from = mid.clone().applyMatrix4(CAM.M), go = mid.clone().sub(from), mm = go.length() * 1000;
@@ -922,15 +922,15 @@ function updateCamera(now) {                                    // every frame: 
 }
 // the same direction for the recorded voice, which only knows the two feet, the two sides, raise and lower
 function moveKeys(d) {
-  const o = tileInfo(d.tile).outC, v = o.clone().applyMatrix4(d.M).sub(o).multiplyScalar(1000), [x, y, z] = [v.x, v.y, v.z].map(Math.abs), n = numberKeys(Math.max(x, y, z));
-  if (Math.max(x, y, z) < 1.5) return ['worst', ...numberKeys(d.mm), 'mm_mid', 'off'];
-  return z >= x && z >= y ? [v.z > 0 ? 'lower' : 'raise', ...n, 'mm'] : ['move', ...n, 'mm_mid', x > y ? (v.x > 0 ? 'toward_ab' : 'toward_cd') : v.y > 0 ? 'toward_ac' : 'toward_bd'];
+  const st = d.status === 'CHECK' ? 'st_check' : 'st_fix', o = tileInfo(d.tile).outC, v = o.clone().applyMatrix4(d.M).sub(o).multiplyScalar(1000), [x, y, z] = [v.x, v.y, v.z].map(Math.abs), n = numberKeys(Math.max(x, y, z));
+  if (Math.max(x, y, z) < 1.5) return [st, 'worst', ...numberKeys(d.mm), 'mm_mid', 'off'];
+  return z >= x && z >= y ? [st, v.z > 0 ? 'lower' : 'raise', ...n, 'mm'] : [st, 'move', ...n, 'mm_mid', x > y ? (v.x > 0 ? 'toward_ab' : 'toward_cd') : v.y > 0 ? 'toward_ac' : 'toward_bd'];
 }
 // spoken directions while a tile is moved: Google's voice in a running conversation, else the laptop's, else the recorded one. Short, never two at a time, and not the same thing again and again
 function coach(way, keys, now) {
   const t = performance.now(); if (!voice.on || voice.quiet && !live.usable) return;
   if (!now && (talking || speaker.speaking || t - CAM.saidAt < 2500 || way === CAM.said && t - CAM.saidAt < 6000)) return;
-  CAM.said = way; CAM.saidAt = t; const text = way.split(' · ').map(p => p.replace(/^(\d+) mm turn (.*)/, 'turn it a little $2').replace(/ mm\b/, ' millimetres')).join(', then ');
+  CAM.said = way; CAM.saidAt = t; const text = way.split(' · ').map(p => p.replace(/\d+ mm turn (.*)/, 'turn it a little $1').replace(/ mm\b/g, ' millimetres')).join(', then ');
   if (live.usable && live.awake) live.tell(`[APP] Direction for the tile in the user's hands. Say only this, at once, nothing before or after: ${text}.`);
   else if (speaker.active === 'laptop' && getLiveLang() === 'en') { if (now) speaker.stop(); voice.said(text); speaker.say(text); } else voice.say(keys);
 }
@@ -948,16 +948,16 @@ function onCamera(m) {
   const idle = S.mode === 'idle', old = results.find(x => x.tile === t.name);
   if (m.state !== 'ok' || !good) {
     if (old?.by === 'phone') { results = results.filter(x => x !== old); if (fixTile === t.name) clearFix(); saveResults(); }                             // its last result is no longer true
-    if (idle && !m.quiet) msg(m.state === 'lifted' ? `${t.name} is not in the curved surface. Bring it to the guide and take your hands away.` : `${t.name} is far from its place. Is it the right tile?`); return;
+    if (idle && !m.quiet) msg(m.state === 'lifted' ? `${t.name} cannot be measured: ${m.looks > 0 ? `the phone sees its sticker ${+m.looks} mm wide instead of ${+m.size}. Measure the black square and type its width on the phone.` : 'it is not in the curved surface.'} If the size is right, bring the tile to the guide and take your hands away.` : `${t.name} is far from its place. Is it the right tile?`); return;
   }
   const r = evaluateCheck({ ...data, tiles: [t] }, m.c.map(p => new THREE.Vector3(...p)), settings, results, { touchMM: [CAM_ROW[Math.min(t.row, NROWS + 1 - t.row)]], tipMM: 0, alignMM: CAM_BASE, driftMM: 0 }); if (r.error) return;
   r.next = r.status === 'OK' ? nextTile(data, t.name, results) : null;
   r.by = 'phone'; r.uncNotes.push('read by the phone camera: slide and turn only, how far a tile is pushed in or out is not measured');
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
   if (m.quiet && !(CAM.last?.tile === r.tile && CAM.last.way) || !idle) return;      // a small correction made behind the user's back is too small to count as moving: still answer for the tile that was wrong
-  const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
+  const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM, status: r.status }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
   follow(r); drawFix(r, way); link?.send({ type: 'check', result: r });
-  msg(way ? `${r.tile}: ${way}. Move it until it turns green.` : `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}).${r.next ? (t.row < 7 && data.byName[r.next].row > 7 ? ' This side is done: move the phone to the C–D foot and choose C–D on it.' : '') + ' Next: ' + r.next + '.' : ''}`);
+  msg(way ? `${r.tile}: ${way}. Move it until it turns green (${settings.okMM} mm or less).` : `${r.tile} is GOOD (${r.maxMM} mm off, ±${r.uncMM}): leave it.${r.next ? (t.row < 7 && data.byName[r.next].row > 7 ? ' This side is done: move the phone to the C–D foot and choose C–D on it.' : '') + ' Next: ' + r.next + '.' : ''}`);
   if (way) coach(way, moveKeys(d), way !== CAM.said); else { speaker.stop(); speak(resultKeys(r)); }
 }
 function finishCheck() {

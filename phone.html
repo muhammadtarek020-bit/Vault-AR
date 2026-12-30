@@ -31,9 +31,10 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
   <button id="table" class="primary">Start the table test</button>
   <h3>2. Watch the vault</h3>
-  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge against the end of the cardboard base, its middle line at the middle of the base: 25 mm of the base stay free at both ends. Both strips are on one A0 sheet, cut them on the lines. Tape the strip down. Put the phone as high as the tripod goes, tilted down: at 1.7 m high, 2.4 m from the base; at 2.4 m or higher, 1.6 to 2 m from the base. It must see the whole strip and the tiles. Do not look straight down from above: that is far less exact. After moving to the other foot, press Stop, choose the other side and start again. The top row (row 7) is read only from high up: check it by touch as well.</p>
+  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge against the end of the cardboard base, starting 25 mm from the corner of the base at A (or D). Both strips are on one A0 sheet, cut them on the lines. Tape the strip down. Put the phone as high as the tripod goes, tilted down: at 1.7 m high, 2.4 m from the base; at 2.4 m or higher, 1.6 to 2 m from the base. It must see the whole strip and the tiles. Do not look straight down from above: that is far less exact. After moving to the other foot, press Stop, choose the other side and start again. The top row (row 7) is read only from high up: check it by touch as well.</p>
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
+  <p><label>Width of the black square on the tile stickers, measured with a ruler: <input id="sticker" type="number" inputmode="decimal" min="40" max="120" step="0.5" value="76.5"> mm</label></p>
   <button id="watch">Watch the vault</button>
   <div id="live" hidden><video muted playsinline></video><canvas></canvas></div>
   <div id="bar"><button id="stop">Stop</button><button id="zero" hidden>Clear the list</button></div>
@@ -106,9 +107,10 @@ async function vault() {
   const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) throw Error('type the 6 numbers shown on the laptop'); localStorage.setItem('vault-phone-code', code);
   const mine = run; join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while
   let act = null, was = new Map(), whole = 0, beat = 0;                              // act: the tile that is being moved. Only the part around it is searched, so it is read several times a second; the whole vault about once a second
-  const MM = [111, 220, 151, 255, 214, 10, 255, 96, 80], tone = id => { const m = state.get(id); if (m == null) return '#ffd36b'; const t = Math.min(1.999, m / 7.5), i = Math.floor(t) * 3, k = t % 1; return `rgb(${[0, 1, 2].map(j => Math.round(MM[i + j] + (MM[i + 3 + j] - MM[i + j]) * k))})`; };      // green, yellow, red
-  const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...more }); };
-  const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? 'not in the curved surface' : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
+  const tone = id => { const m = state.get(id); return m == null ? '#ffd36b' : m <= 5 ? '#2ee66b' : m <= 10 ? '#ffa51f' : '#ff3b30'; };      // good, almost, too far: the same colours as on the headset
+  const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...t.state === 'lifted' && { looks: looks(t), size: size * 1000 }, ...more }); };
+  const size = +$('#sticker').value / 1000; if (!(size >= 0.04 && size <= 0.12)) throw Error('type the measured width of the black square on a tile sticker, for example 80'); localStorage.setItem('vault-sticker', size * 1000); const looks = t => Math.round(t.scale * size * 1000);
+  const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? `its sticker looks ${looks(t)} mm wide, not ${size * 1000}. Measure the black square on the tile and type its width before you start. On the floor strip a black square must be 150 mm. If both are right, the tile is not in its place or it leans` : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
   return () => {
     const now = performance.now(); if (act && now > act.until) act = null; const near = act && !act.lost && now - whole < 1000 ? act : null;
     const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return;
@@ -122,9 +124,9 @@ async function vault() {
       if (id >= faces.length) continue; const old = was.get(id), moves = !first && (!old || Math.max(...px.map((q, i) => Math.hypot(q[0] - old[i][0], q[1] - old[i][1]))) > 2 * Math.max(p.w, p.h) / 1920); if (moves || !old) was.set(id, px);
       if (moves && (!act || act.id === id || !act.lost && now > act.until - 1500)) act = { id, until: now + 2500 }; if (act?.id !== id) continue;
       const x = px.map(q => q[0]), y = px.map(q => q[1]), m = 1.2 * Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y), 30); act.box = [Math.max(0, Math.floor(Math.min(...x) - m)), Math.max(0, Math.floor(Math.min(...y) - m)), Math.min(p.w, Math.ceil(Math.max(...x) + m)), Math.min(p.h, Math.ceil(Math.max(...y) + m))]; act.lost = false;
-      if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], TILE_CODE, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); line = words(id, t); last = [id, t];
+      if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], size, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); line = words(id, t); last = [id, t];
     }
-    const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id]); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
+    const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id], size); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
     if (net === 'connected') { for (const [id, t] of news) { send(id, t, { quiet: first || act?.id !== id }); sent.set(id, t); if (act?.id === id) act = null; } }
     if (news.length) { last = news.at(-1); line = words(...last); }
     say(`${where}. ${[...was.keys()].length} tile${was.size === 1 ? '' : 's'} seen.\n${line}`);
@@ -145,7 +147,7 @@ async function start(make) {
     }
   } catch (e) { stop(); say(e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser’s settings, then reload this page.' : `Stopped: ${e.message}.`); }
 }
-$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#table').onclick = () => start(tableTest); $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => askZero?.();
+$('#code').value = localStorage.getItem('vault-phone-code') || ''; $('#sticker').value = localStorage.getItem('vault-sticker') || 76.5; /* the stickers of the quarter were printed at 95.6 % */ $('#table').onclick = () => start(tableTest); $('#watch').onclick = () => start(vault); $('#stop').onclick = () => { stop(); say(''); }; $('#zero').onclick = () => askZero?.();
 window.__phone = { get say() { return $('#say').textContent; }, get last() { return last; } };
 </script>
 </body>
