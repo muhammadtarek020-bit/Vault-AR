@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalan Vault AR – split screen</title>
+<link rel="icon" href="icon-192.png?v=4">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="ui.css?v=8">
+<style>
+body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; background: #17110d; }
+section { position: relative; overflow: hidden; border-radius: 20px; background: #0c0907; }
+section video, section canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+section h2 { position: absolute; top: 12px; left: 12px; z-index: 2; margin: 0; padding: 8px 16px; border-radius: 20px; font-size: 16px; line-height: 24px; letter-spacing: 0; }
+section .ask { position: absolute; z-index: 2; left: 50%; top: 50%; width: min(400px, 88%); transform: translate(-50%, -50%); padding: 24px; border-radius: 24px; font-size: 16px; line-height: 24px; }
+.ask input { width: 128px; font-size: 20px; } .ask p { margin: 0 0 16px; } .ask p:last-child { margin: 0; }
+#full { position: fixed; z-index: 3; right: 20px; bottom: 20px; } :fullscreen #full { display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<section id="phone">
+  <h2 class="glass">Real room with the vault</h2>
+  <video muted playsinline autoplay></video><canvas></canvas>
+  <div class="ask glass">
+    <p><label>Code shown on the first laptop:<br><input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label> <button id="go" class="primary">Connect</button></p>
+    <p id="say" role="status">On the iPhone, tick "Also show this picture on the second laptop", then press "Watch the vault".</p>
+  </div>
+</section>
+<section id="cast">
+  <h2 class="glass">What the Oculus shows</h2>
+  <video muted playsinline autoplay></video>
+  <div class="ask glass">
+    <p>Start casting the Oculus to this laptop as usual. Then press the button and choose the casting tab or window.</p>
+    <p><button id="pick" class="primary">Choose the casting window</button></p>
+    <p id="say2" role="status"></p>
+  </div>
+</section>
+<button id="full">Full screen</button>
+<script type="module">
+import { host } from './sync.js?v=8';
+import { room } from './view.js?v=1';
+import { project, apply } from './vision.js?v=3';
+import { layOrder } from './formwork.js?v=11';
+const $ = q => document.querySelector(q), film = $('#phone video'), ink = $('#phone canvas'), cast = $('#cast video'), g = ink.getContext('2d');
+const data = await fetch('vault_guides.json?v=2').then(r => r.json()); layOrder(data);
+const COLOURS = ['0,200,255', '255,60,220', '155,123,255', '255,255,255'];        // the columns, as on the headset
+const tone = mm => mm <= 5 ? '46,230,107' : mm <= 10 ? '255,165,31' : '255,59,48';  // good, almost, too far
+let link = null, pose = null, heard = 0;
+
+function draw() {
+  const w = film.videoWidth, h = film.videoHeight; if (!w) return; if (ink.width !== w || ink.height !== h) { ink.width = w; ink.height = h; }
+  g.clearRect(0, 0, w, h); if (!pose?.ready || Math.abs(pose.w / pose.h - w / h) > 0.02) return;      // a turned phone: wait for the position that belongs to this picture
+  const k = w / pose.w, done = new Map(pose.tiles.map(t => [t[0], t])), faces = data.laying.map(t => { const d = done.get(t.name), c = (d?.[2] || t.c).slice(0, 4).map(p => apply(pose.cam, p)); return { d, col: t.col, c, far: c.reduce((s, p) => s + p[2], 0) }; });
+  frame(w / h, data.laying.flatMap(t => t.c.slice(0, 4)).map(p => project(pose.K, apply(pose.cam, p))[1] / pose.h)); g.lineJoin = 'round';
+  for (const { d, col, c } of faces.sort((a, b) => b.far - a.far)) {
+    if (c.some(p => p[2] < 0.1)) continue; const rgb = d ? tone(d[1]) : COLOURS[(col - 1) % 4];
+    g.beginPath(); c.forEach((p, i) => { const [u, v] = project(pose.K, p); g[i ? 'lineTo' : 'moveTo'](u * k, v * k); }); g.closePath();
+    g.fillStyle = `rgba(${rgb},${d ? 0.3 : 0.14})`; g.fill(); g.strokeStyle = `rgba(${rgb},.95)`; g.lineWidth = (d ? 3 : 2) * h / 1000; g.stroke();
+  }
+}
+// an upright picture fills its half when the vault fits in it with some room; otherwise all of it is shown
+function frame(shape, v) {
+  const box = film.parentElement, part = shape * box.clientHeight / box.clientWidth, a = Math.min(...v), b = Math.max(...v), fill = part < 1 && (b - a) * 1.3 < part;
+  for (const e of [film, ink]) { e.style.objectFit = fill ? 'cover' : 'contain'; e.style.objectPosition = fill ? `50% ${Math.round(Math.min(1, Math.max(0, ((a + b) / 2 - part / 2) / (1 - part))) * 100)}%` : '50% 50%'; }
+}
+function show() {                                                         // the box goes away once there is a picture, and comes back when the phone is gone
+  const live = !!film.srcObject && performance.now() - heard < 8000; $('#phone .ask').hidden = live; if (!live && link) { film.srcObject = null; g.clearRect(0, 0, ink.width, ink.height); }
+}
+async function connect() {
+  const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) { $('#say').textContent = 'Type the 6 numbers shown on the first laptop.'; return; }
+  localStorage.setItem('vault-view-code', code); link?.destroy(); link = null; $('#go').disabled = true;
+  const words = { waiting: 'Ready. Now start "Watch the vault" on the iPhone.', connected: 'The iPhone is connected. Its picture is on the way …', reconnecting: 'Connecting again …', 'code-in-use': 'This page is already open with this code. Close the other one.', error: 'No connection to the internet. Trying again …' };
+  try {
+    link = await host(room(code), { onStatus: s => { $('#say').textContent = words[s] || s; }, onMessage: m => { pose = m; heard = performance.now(); draw(); },
+      onCall: c => { c.on('stream', s => { heard = performance.now(); film.srcObject = s; film.play().catch(() => { }); show(); }); c.answer(); } });
+  } catch (e) { $('#say').textContent = 'No connection to the internet. Press Connect again.'; }
+  $('#go').disabled = false;
+}
+film.onresize = draw; setInterval(show, 1000);
+$('#code').value = localStorage.getItem('vault-view-code') || ''; $('#go').onclick = connect; $('#code').onkeydown = e => { if (e.key === 'Enter') connect(); };
+$('#pick').onclick = async () => {
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }); cast.srcObject = s; $('#cast .ask').hidden = true; $('#say2').textContent = '';
+    s.getVideoTracks()[0].onended = () => { cast.srcObject = null; $('#cast .ask').hidden = false; $('#say2').textContent = 'The casting window was closed. Choose it again.'; };
+  } catch (e) { $('#say2').textContent = 'Nothing was chosen. Press the button again.'; }
+};
+$('#full').onclick = () => document.documentElement.requestFullscreen();
+</script>
+</body>
+</html>

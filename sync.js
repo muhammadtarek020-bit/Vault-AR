@@ -9,7 +9,7 @@ async function peerClass() {
   return PeerCls;
 }
 
-export async function host(code, { onMessage, onStatus, onJoin }) {
+export async function host(code, { onMessage, onStatus, onJoin, onCall }) {
   const Peer = await peerClass();
   const conns = new Set(), heads = () => [...conns].filter(c => c.metadata !== 'phone');      // the phone camera uses the same code, but it is not the headset
   let peer, stopped = false, probe = null, probing = null;
@@ -29,6 +29,7 @@ export async function host(code, { onMessage, onStatus, onJoin }) {
     c.on('data', d => { if (d?.type === 'beat') c.seen = Date.now(); else onMessage(d, c); });
     c.on('close', () => { conns.delete(c); if (c.metadata !== 'phone') onStatus(heads().length ? 'connected' : 'waiting'); });
   });
+  peer.on('call', c => onCall?.(c));                         // a live picture (view.html)
   peer.on('disconnected', () => { if (taken) return; onStatus(heads().length ? 'connected' : 'reconnecting'); const p = peer; setTimeout(() => !p.destroyed && p.disconnected && p.reconnect(), 1000); });
   peer.on('error', e => {
     taken = e.type === 'unavailable-id'; onStatus(taken ? 'code-in-use' : 'error', e);
@@ -74,6 +75,7 @@ export async function join(code, { onMessage, onStatus }, role) {
   fresh();
   return {
     send: m => { if (conn?.open) conn.send(m); },
+    call: stream => peer.call(PREFIX + code, stream),
     get connected() { return !!conn?.open; },
     stop: () => { stopped = true; clearTimeout(timer); clearInterval(watch); peer.destroy(); },
   };

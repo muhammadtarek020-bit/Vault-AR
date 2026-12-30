@@ -10,7 +10,7 @@
 <style>
 html, body { height: auto; min-height: 100%; overflow: auto; }
 main { max-width: 640px; margin: 16px auto; padding: 24px; border-radius: 24px; position: relative; }
-main ol { font-size: 16px; line-height: 24px; padding-left: 24px; } main input { width: 88px; font-size: 16px; } main a { color: inherit; }
+main ol { font-size: 16px; line-height: 24px; padding-left: 24px; } main input { width: 88px; font-size: 16px; } main input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; margin: 0 8px 0 0; } main a { color: inherit; }
 main.on { display: flex; flex-direction: column; margin-top: 0; padding: 16px; } main.on > :not(#live, #say, #bar) { display: none; } main.on #say { order: -1; margin: 0 0 12px; } main:not(.on) #bar { display: none; }
 #say { font-size: 18px; line-height: 26px; margin: 16px 0 0; min-height: 78px; white-space: pre-line; } #report { white-space: pre-wrap; font: 400 13px/20px var(--mono); margin: 16px 0 0; user-select: all; }
 #live { position: relative; align-self: center; max-width: 100%; } #live video, #live canvas { display: block; width: 100%; border-radius: 16px; } #live canvas { position: absolute; inset: 0; height: 100%; } #live video { width: auto; max-width: 100%; max-height: calc(100vh - 170px); max-height: calc(100svh - 170px); }
@@ -35,6 +35,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <p><label>Width of the black square on the tile stickers, measured with a ruler: <input id="sticker" type="number" inputmode="decimal" min="40" max="120" step="0.5" value="76.5"> mm</label></p>
+  <p><label><input id="share" type="checkbox"> Also show this picture on the second laptop (open <b>view.html</b> there). The phone gets warmer: plug it in, and switch this off if the tile check becomes slow.</label></p>
   <button id="watch">Watch the vault</button>
   <div id="live" hidden><video muted playsinline></video><canvas></canvas></div>
   <div id="bar"><button id="stop">Stop</button><button id="zero" hidden>Clear the list</button></div>
@@ -43,7 +44,8 @@ main.on #say { font-size: 20px; line-height: 28px; }
 <script type="module">
 import { SHEET, square, sharpen, inverse, project, apply, poseOf } from './vision.js?v=3';
 import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=10';
-import { join } from './sync.js?v=7';
+import { join } from './sync.js?v=8';
+import { share } from './view.js?v=1';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });
 const reader = new AR.Detector({ dictionaryName: SHEET.dictionary, maxHammingDistance: 3 });
@@ -52,7 +54,7 @@ function around(r, w, h, pts) {
   const q = pts.map(p => project(r.K, apply(r.cam, p))), x = q.map(p => p[0]), y = q.map(p => p[1]), m = 0.05 * w, cut = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)));
   return [cut(Math.min(...x) - m, 0, w - 64), cut(Math.min(...y) - m, 0, h - 64), cut(Math.max(...x) + m, 64, w), cut(Math.max(...y) + m, 64, h)];
 }
-let on = false, run = 0, link = null, lock = null, askZero = null, last = null;
+let on = false, run = 0, link = null, view = null, lock = null, askZero = null, last = null;
 
 // one picture: the codes are found in a copy where even a tile code 3 m away is big enough for the reader (long side 3840), and their corners measured in the real one.
 // box: only this part is searched [x0, y0, x1, y1], which is several times faster
@@ -106,18 +108,21 @@ async function vault() {
   const half = +$('#side').value, all = [...[...base.codes.values()].flat().map(p => [p[0], p[1], base.z]), ...data.tiles.filter(t => half ? t.row >= 7 : t.row <= 7).flatMap(t => t.c.slice(0, 4))];
   const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) throw Error('type the 6 numbers shown on the laptop'); localStorage.setItem('vault-phone-code', code);
   const mine = run; join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while
+  if ($('#share').checked) share(code, video).then(v => { if (mine === run) view = v; else v.stop(); }, () => { });
+  const place = new Map();                                                          // where every tile was seen last, for the second laptop
   let act = null, was = new Map(), whole = 0, beat = 0;                              // act: the tile that is being moved. Only the part around it is searched, so it is read several times a second; the whole vault about once a second
   const tone = id => { const m = state.get(id); return m == null ? '#ffd36b' : m <= 5 ? '#2ee66b' : m <= 10 ? '#ffa51f' : '#ff3b30'; };      // good, almost, too far: the same colours as on the headset
   const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...t.state === 'lifted' && { looks: looks(t), size: size * 1000 }, ...more }); };
   const size = +$('#sticker').value / 1000; if (!(size >= 0.04 && size <= 0.12)) throw Error('type the measured width of the black square on a tile sticker, for example 80'); localStorage.setItem('vault-sticker', size * 1000); const looks = t => Math.round(t.scale * size * 1000);
   const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? `its sticker looks ${looks(t)} mm wide, not ${size * 1000}. Measure the black square on the tile and type its width before you start. On the floor strip a black square must be 150 mm. If both are right, the tile is not in its place or it leans` : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
+  const seen = (id, t) => t.state === 'ok' ? place.set(id, [data.tiles[id].name, t.mm, t.c]) : place.delete(id);
   const roomFor = (px, p) => { const x = px.map(q => q[0]), y = px.map(q => q[1]), m = 1.2 * Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y), 30); return [Math.max(0, Math.floor(Math.min(...x) - m)), Math.max(0, Math.floor(Math.min(...y) - m)), Math.min(p.w, Math.ceil(Math.max(...x) + m)), Math.min(p.h, Math.ceil(Math.max(...y) + m))]; };
   return () => {
     const now = performance.now(); if (act && now > act.until) act = null; const near = act && !act.lost && now - whole < 1000 ? act : null;
     const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return;
     const r = w(p, near?.id); if (!near) { whole = performance.now(); box = r.ready && r.count >= 4 ? around(r, p.w, p.h, all) : null; }
     if (net === 'connected' && now - beat > 2000) { beat = now; link.send({ type: 'camera', beat: true, ready: r.ready }); }
-    const where = net === 'connected' ? 'Connected' : net === 'error' ? 'No internet. Reload this page' : 'Not connected yet: open the laptop page and the headset'; if (!r.ready) { state.clear(); was.clear(); act = null; begun = 0; return say(`I can read ${r.count} of 8 floor codes (4 needed). Keep the phone still.\n${where}.`); }
+    const where = net === 'connected' ? 'Connected' : net === 'error' ? 'No internet. Reload this page' : 'Not connected yet: open the laptop page and the headset'; if (!r.ready) { view?.send(() => ({ ready: false })); place.clear(); state.clear(); was.clear(); act = null; begun = 0; return say(`I can read ${r.count} of 8 floor codes (4 needed). Keep the phone still.\n${where}.`); }
     begun ||= now; const first = now - begun < 3000;                                // tiles that are there from the start are not new
     if (near && !p.found.length) near.lost = true;
     let line = last ? words(...last) : '';
@@ -126,16 +131,17 @@ async function vault() {
       if (!moves && act?.held && act.id === id) { act.until = now + 20000; act.lost = false; continue; }      // it rests but is not good yet: stay with it, so that a small push is seen at once
       if (moves && (!act || act.held || act.id === id || !act.lost && now > act.until - 1500)) act = { id, until: now + 2500 }; if (act?.id !== id) continue;
       act.box = roomFor(px, p); act.lost = false;
-      if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], size, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); line = words(id, t); last = [id, t];
+      if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], size, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); seen(id, t); line = words(id, t); last = [id, t];
     }
-    const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id], size); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
+    const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id], size); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); seen(id, t); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
     if (net === 'connected') { for (const [id, t] of news) { send(id, t, { quiet: first || act?.id !== id }); sent.set(id, t); if (act ? act.id === id : !first) { if (t.state === 'ok' && t.mm > 5) { const px = r.still.get(id); act = { id, held: true, rest: now, until: now + 20000, box: roomFor(px, p) }; was.set(id, px); } else act = null; } } }
     if (news.length) { last = news.at(-1); line = words(...last); }
-    say(`${where}. ${[...was.keys()].length} tile${was.size === 1 ? '' : 's'} seen.\n${line}`);
+    view?.send(() => ({ ready: true, w: p.w, h: p.h, K: { f: r.K.f, cx: r.K.cx, cy: r.K.cy, k1: r.K.k1, k2: r.K.k2 }, cam: { R: r.cam.R, t: r.cam.t }, tiles: [...place.values()] }));
+    say(`${where}.${$('#share').checked ? view?.on ? ' Second laptop connected.' : ' Waiting for the second laptop.' : ''} ${[...was.keys()].length} tile${was.size === 1 ? '' : 's'} seen.\n${line}`);
   };
 }
 
-function stop() { on = false; run++; askZero = null; video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
+function stop() { on = false; run++; askZero = null; video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; link?.stop(); link = null; view?.stop(); view = null; lock?.release().catch(() => { }); lock = null; $('main').classList.remove('on'); $('#live').hidden = $('#zero').hidden = true; }
 async function openCamera() { const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); if (!on) return s.getTracks().forEach(t => t.stop()); video.srcObject = s; await video.play(); }
 async function start(make) {
   if (on) return; const mm = +$('#mm').value; if (!(mm >= 40 && mm <= 120)) return say('Type the measured width of one black square, for example 80.'); say('Starting …'); last = null;
