@@ -649,7 +649,7 @@ function act(id) {
   switch (id) {
     case 'align':
       if (blockedIfLocked()) break;
-      S.mode = 'align'; S.tmp = []; S.finger = false; dwell.reset(); msg('ALIGN (1/4): ' + MARK[MARKS[0]].say + (bare() ? ' Rest your right index fingertip on it for a second.' : ' Hold the tip still and pull the trigger.')); break;
+      clearFix(); S.mode = 'align'; S.tmp = []; S.finger = false; dwell.reset(); msg('ALIGN (1/4): ' + MARK[MARKS[0]].say + (bare() ? ' Rest your right index fingertip on it for a second.' : ' Hold the tip still and pull the trigger.')); break;
     case 'holderSetup':
       if (!S.inXR) { msg('Enter AR first.'); break; }
       if (!byHand('right') || isHand(byHand('right'))) { msg('Corner piece: pick up the right controller, with the corner piece on it.'); break; }
@@ -689,7 +689,7 @@ function act(id) {
       if (S.locked && recorder.on) { msg('Stop the recording first, then unlock.'); break; }
       if (!S.locked && !S.fit) { msg('Align first, then lock.'); break; }
       if (grab) grabEnd(); if (S.mode === 'move') S.mode = 'idle';
-      S.locked = !S.locked; localStorage.setItem(K.locked, S.locked ? '1' : '0');
+      S.locked = !S.locked; clearFix(); localStorage.setItem(K.locked, S.locked ? '1' : '0');
       msg(S.locked ? 'LOCKED. The vault stays exactly here, also when you look away; moving is disabled. ' + (QUARTER ? 'Tip: Drift check, touching one of the four align points again, shows if anything moved.' : 'Tip: stick a small piece of tape under one corner pole – touching it later (Drift check) shows if anything moved.') : 'Unlocked – you can align and nudge again.');
       break;
     case 'move':
@@ -802,6 +802,7 @@ function capture(p, spread = 0) {
     if (S.finger) S.alignErr = Math.max(S.alignErr, FINGER_MM);
     msg(`Aligned on 4 points. Fit error (mm): ${res}. Floor level ±${level.toFixed(0)} mm.` +
       (worst > 15 ? ' LARGE ERROR – ' + (QUARTER ? 'is the strip against the base, 25 mm from the corner? Were the right corners touched? Then align again.' : 'check the tape marks / which mark is which, and align again.') : (S.finger ? ' A fingertip is only good to about 1 cm: before real building, align once with the controller.' : '') + ' Saving 4 anchors…'));
+    showAlign(fit.residuals.map(r => r.xy), worst);
     speak(['aligned', 'largest_error', ...numberKeys(worst), 'mm', ...(worst > 15 ? ['check_marks'] : [])]);
     return;
   }
@@ -1009,6 +1010,12 @@ function drawHeat() {
 // ---------- visual fix guide: where the tile is (orange), where it must go (green), an arrow per corner ----------
 const fixGroup = new THREE.Group(); model.add(fixGroup);
 const FIX_GREEN = 0x2ee66b, FIX_ORANGE = 0xff9f1a;
+// the error of each touch, above the point itself, until the placement is locked or aligned again
+function showAlign(mm, worst) {
+  clearFix(); const put = (text, e, h, at, up) => { const sp = label(text, e <= 5 ? '#2ee66b' : e <= 15 ? '#ffb020' : '#ff6b60', h); sp.position.copy(at).y += up; fixGroup.add(sp); }, e = Math.round(worst);
+  mm.forEach((x, i) => put(`${i + 1} · ${Math.round(x)} mm`, Math.round(x), 0.06, markV[i], 0.1));
+  put(e <= 5 ? `GOOD, worst ${e} mm: lock it` : e <= 15 ? `Worst ${e} mm: align again, slowly` : `Worst ${e} mm: wrong corner, align again`, e, 0.07, markV[1].clone().add(markV[2]).multiplyScalar(0.5), 0.4);
+}
 function clearFix() {
   fixGroup.traverse(o => { o.geometry?.dispose?.(); o.material?.map?.dispose?.(); }); fixGroup.clear(); dirty = true;
   if (fixTile) { fixTile = null; drawHeat(); }
@@ -1702,7 +1709,7 @@ const sessionInit = { requiredFeatures: ['local-floor'], optionalFeatures: ['anc
 }
 renderer.xr.addEventListener('sessionstart', async () => {
   session = renderer.xr.getSession(); refSpace = renderer.xr.getReferenceSpace();
-  S.inXR = true; applyRows(); S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; pendingAnchors = grab = null; boundedSpace = null;
+  S.inXR = true; clearFix(); applyRows(); S.fit = null; S.alignErr = null; S.drift = null; S.world = {}; S.tracked = 0; S.mode = 'idle'; anchors = {}; pendingAnchors = grab = null; boundedSpace = null;
   session.requestReferenceSpace('bounded-floor').then(s => { boundedSpace = s; }).catch(() => { });
   msg('To set it exactly, press A on the controller, or Align in the menu (Place).');
   if (localStorage.getItem('vaultAR.voice') === '1' && !voice.on) voice.start().catch(() => { });
