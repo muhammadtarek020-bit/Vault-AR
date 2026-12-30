@@ -9,7 +9,7 @@ import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh,
 import { host } from './sync.js?v=7';
 import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
-import * as AN from './analysis.js?v=8';
+import * as AN from './analysis.js?v=9';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=15';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
@@ -18,7 +18,7 @@ import { createPeople } from './people.js?v=4';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=3';
-import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, loadForm, progressText, formCSV, createForm } from './formwork.js?v=8';
+import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, checkedCount, loadForm, progressText, formCSV, createForm } from './formwork.js?v=10';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
@@ -209,7 +209,7 @@ function colorTiles() {
   const structural = shown === 'strength', see = film ? 1 : 0.2, comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
   studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing && !hideTiles; studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
-    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing && !hideTiles;
+    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing && !hideTiles && (!wood || mesh.userData.tile.lay <= data.order.length);
     if (structural) mat.opacity = see;
     else if (mapMode && r) {
       mesh.userData.to.copy(heatColor(r.maxMM, settings)); mat.opacity = 1;
@@ -400,7 +400,7 @@ $('cmpCsv').onclick = () => hand && download('vault_comparison.csv', compareCSV(
 function renderCompare() {
   if (shown !== 'compare' || !hand) return; const st = compareStats(hand, exact()), mm = v => v == null ? '–' : v.toFixed(1) + ' mm', n = st.sameAR.n, a = st.sameHand.avg, b = st.sameAR.avg;
   dots = drawDots($('cmpDots'), st, settings, heatRGB, selected); dotNote(selected);
-  $('cmpStats').innerHTML = statHTML([['Hand-built, average', mm(st.hand.avg)], ['AR-built, average', mm(st.ar.avg)], ['AR tiles checked', `${exact().length} / ${data.tiles.length}`]]);
+  $('cmpStats').innerHTML = statHTML([['Hand-built, average', mm(st.hand.avg)], ['AR-built, average', mm(st.ar.avg)], ['AR tiles checked', `${checkedCount(data, exact())} / ${data.laying.length}`]]);
   const v = $('cmpVerdict'), early = n < 20 ? ` That is only ${n} tile${n > 1 ? 's' : ''} so far, so it is an early result.` : '';
   if (!n) { v.className = 'verdict'; v.innerHTML = `The hand-built vault is <b>${mm(st.hand.avg)}</b> away from the perfect one on average. ${exact().length ? 'The AR tiles checked so far are where the photos could not see the hand-built vault, so they cannot be compared yet.' : 'The AR-built vault appears here when you check its first tiles in the headset.'}`; return; }
   const better = b < a; v.className = 'verdict ' + (better ? 'good' : 'warn');
@@ -772,7 +772,7 @@ function renderState() {
   $('gridBtn').textContent = 'Floor grid: ' + (on ? (hs.grid ? 'on' : 'off') : '–');
   if (document.activeElement !== $('scalePick')) $('scalePick').value = String(on ? hs.scale : 1);
   $('sHeight').textContent = on && hs.height != null ? (hs.height > 0 ? '+' : '') + hs.height + ' mm' : on ? 'update the Quest page' : '–';
-  const row = studio.demo === null ? hs?.row ?? localRow : data.order[Math.max(1, studio.demo) - 1];
+  const row = studio.demo === null ? hs?.row ?? localRow : data.order[Math.max(1, Math.min(studio.demo, data.order.length)) - 1];
   const fw = fwNow(); $('rowLabel').textContent = placing(fw) || fw === OUT ? STEPS[fw].name : archName(row);
   if (document.activeElement !== $('formPick')) $('formPick').value = fw;
   $('formSay').textContent = fw ? STEPS[fw].say : 'Shows the formwork here and in the headset, in the same place as the vault.'; renderForm();
@@ -790,7 +790,7 @@ document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => send({ type: 'nudge', rot: +b.dataset.rot * +$('rstep').value }));
 document.querySelectorAll('[data-hgt]').forEach(b => b.onclick = () => send({ type: 'nudge', dy: +b.dataset.hgt * +$('step').value }));
 $('scalePick').onchange = () => send({ type: 'setScale', scale: +$('scalePick').value });
-const setRow = r => { studio.demo = null; r = Math.max(1, Math.min(data.order.length, r)); if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
+const setRow = r => { studio.demo = null; if (!data.order.includes(r)) r = data.order[0]; if (connected() && hs) send({ type: 'row', row: r }); else { localRow = r; renderState(); } };
 const go = d => { if (!fwNow()) return setRow(stepOn(0, hs?.row ?? localRow, d, data.order).row); if (connected() && hs) return send({ type: 'act', id: d > 0 ? 'rowNext' : 'rowPrev' }); const n = stepOn(localFw, localRow, d, data.order); setForm(n.fw, n.row); };      // formwork steps, then rows
 $('rowPrev').onclick = () => go(-1);
 $('rowNext').onclick = () => go(1);

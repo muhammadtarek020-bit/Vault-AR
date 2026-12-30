@@ -105,9 +105,10 @@ export function pickHit(hits, x, y) {
   return hits.find(h => inside(h.P))?.name ?? null;
 }
 export function mapStats(results, data) {
+  if (data.laying) results = results.filter(r => data.laying.some(t => t.name === r.tile));      // the quarter test: results of other tiles do not count
   const n = results.length, c = { OK: 0, CHECK: 0, FIX: 0 }; results.forEach(r => c[r.status]++);
   const all = results.flatMap(r => r.dev), worst = results.reduce((a, r) => (!a || r.maxMM > a.maxMM ? r : a), null);
-  return { checked: `${n} / ${data.tiles.length}`, ...c, meanDev: n ? (all.reduce((x, y) => x + y, 0) / all.length).toFixed(1) + ' mm' : '–', worst };
+  return { checked: `${n} / ${(data.laying ?? data.tiles).length}`, ...c, meanDev: n ? (all.reduce((x, y) => x + y, 0) / all.length).toFixed(1) + ' mm' : '–', worst };
 }
 
 // ---------------- materials ----------------

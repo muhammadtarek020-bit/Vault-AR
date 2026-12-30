@@ -14,16 +14,16 @@ import { join } from './sync.js?v=7';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=18';
 import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
 import { createSpeaker } from './tts.js?v=11';
-import { createAssistant, setKey, TOOLS } from './assistant.js?v=27';
+import { createAssistant, setKey, TOOLS } from './assistant.js?v=28';
 import { createMedia } from './media.js?v=12';
-import * as AN from './analysis.js?v=8';
+import * as AN from './analysis.js?v=9';
 import { ICONS, initRail, frameView, makeStudio, clayTiles, dimensions, rowGlow } from './studio.js?v=15';
 import { createSpotify, redirectUri } from './spotify.js?v=3';
 import { openStore, createRecorder } from './motion.js?v=3';
 import { createPeople } from './people.js?v=4';
 import { calm } from './fx.js?v=3';
 import { FINGER_MM, palmShown, createDwell, createPress } from './hands.js?v=1';
-import { STEPS, TILES, OUT, placing, stepTitle, stepOn, layOrder, archName, heldBy, nextTile, loadForm, nearestPoint, judge, progressText, createForm } from './formwork.js?v=8';
+import { QUARTER, STEPS, TILES, OUT, placing, stepTitle, stepOn, layOrder, archName, heldBy, nextTile, checkedCount, loadForm, nearestPoint, judge, progressText, createForm } from './formwork.js?v=10';
 import { SETUP_MAX_MM, solveHolder, nearest, advice, corners3, createStill, meanPose, judgeMove } from './holder.js?v=4';
 
 const K = { anchors: 'vaultAR.anchors.v3', adjust: 'vaultAR.adjust.v3', row: 'vaultAR.arch', locked: 'vaultAR.locked',
@@ -45,7 +45,7 @@ if (params.has('emulate')) {
   const dev = new XRDevice(metaQuest3); dev.installRuntime({ forceInstall: true }); window.__xrDevice = dev;
 }
 const data = await loadData('vault_guides.json?v=2');
-const NROWS = data.rows, ORDER = layOrder(data), NARCH = ORDER.length, layOf = r => ORDER.indexOf(r) + 1;
+const NROWS = data.rows, ORDER = layOrder(data), NARCH = ORDER.length, layOf = r => ORDER.indexOf(r) + 1, archOr = r => ORDER.includes(r) ? r : ORDER[0], LAID = { ...data, tiles: data.laying };      // LAID: only the tiles that are built (the quarter test)
 const mS = data.setoutV;                                   // model set-out marks (three space)
 const mMid = SETOUT_KEYS.reduce((a, k) => a.add(mS[k]), new THREE.Vector3()).multiplyScalar(0.25);
 const dist = (a, b) => (mS[a].distanceTo(mS[b]) * 1000).toFixed(1);
@@ -102,8 +102,8 @@ const v3 = p => new THREE.Vector3(p.x, p.y, p.z);
 
 // ---------- the arches of tiles, one guide step each (S.row is the column number) ----------
 const rows = [];
-for (let r = 1; r <= NARCH; r++) {
-  const tiles = data.tiles.filter(t => t.col === r);
+for (let r = 1; r <= Math.max(...ORDER); r++) {
+  const tiles = data.laying.filter(t => t.col === r);
   const segs = [], fillPos = [], labels = new THREE.Group();
   for (const t of tiles) {
     const p = t.c.map(toV);
@@ -159,7 +159,7 @@ for (const k of SETOUT_KEYS) {
 // ---------- state ----------
 let settings = loadSettings();
 const S = {
-  row: Math.min(NARCH, Math.max(1, +localStorage.getItem(K.row) || ORDER[0])),
+  row: archOr(+localStorage.getItem(K.row)),
   showAll: false, vault: true, labels: true, grid: true, stepIdx: 1,
   scaleIdx: Math.max(0, SCALES.indexOf(+localStorage.getItem(K.scale) || 1)),
   locked: localStorage.getItem(K.locked) === '1',
@@ -207,8 +207,10 @@ const speak = keys => {
 };
 function nextUnchecked() {
   const done = new Set(results.filter(r => r.status === 'OK').map(r => r.tile));
-  return data.laying.find(t => t.lay >= layOf(S.row) && !done.has(t.name))?.name ?? null;
+  return (data.laying.find(t => t.col === S.row && !done.has(t.name)) ?? data.laying.find(t => !done.has(t.name)))?.name ?? null;
 }
+// the guide goes on to the arch of the next tile by itself. Before the last line of a check, because setStep writes one too
+function follow(r) { const n = r.next && data.byName[r.next]; if (n && n.col !== S.row && !fwOn() && S.fw !== OUT) setStep(S.fw, n.col); }
 function startCap(c, skip) { S.cap = { c, samples: [], skip, still: S.mode === 'holder' && createStill() }; c.userData.ballMat.color.set(0xff3b30); if (S.cap.still) msg('Keep it pressed on and still…'); }      // the corner piece is measured once it rests
 function voiceMark() {
   const c = toucher();
@@ -218,7 +220,7 @@ function voiceMark() {
   startCap(c, 4);
 }
 // is a tip at a top corner of the design (within 6 cm)? Then "check" itself is the touch
-const nearCorner = w => { const p = toR(w.clone().applyMatrix4(model.matrix.clone().invert())); if (fwOn()) return nearestPoint(FORM, S.fw, p)?.mm < 60; return data.tiles.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06)); };
+const nearCorner = w => { const p = toR(w.clone().applyMatrix4(model.matrix.clone().invert())); if (fwOn()) return nearestPoint(FORM, S.fw, p)?.mm < 60; return data.laying.some(t => t.c.slice(0, 4).some(q => Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]) < 0.06)); };
 function tipAtTile() {
   if (!S.inXR) return false; const hs = seenHands(); if (hs.length) return hs.some(c => nearCorner(tipWorld(c)));
   const c = toucher(); return !!c && nearCorner(tipWorld(c));
@@ -330,7 +332,7 @@ How to answer – this is a live voice conversation, like talking to a person:
 - You can operate the app with app_action (start a tile check, start aligning, change row, lock, show all rows) and look up a tile with tile_info. Do it when asked, then say in one sentence what happens next.
 - It is one ongoing conversation: remember what was said and answer follow-ups naturally. If they say thanks or that's all, reply in a few words.
 The project:
-- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × ${data.tile_mm} mm with about 10 mm mortar joints, ${NROWS} rows, numbered from the A–B foot (row 1) over the crown (row 7) to the C–D foot (row 13). They are laid arch by arch: an arch is one column of tiles from foot to foot, 13 tiles. The first two are columns ${ORDER[0]} (A–C side) and ${ORDER[1]} (B–D side), each on its own cardboard arch, then the others from both sides to the middle, in this order: ${ORDER.slice(2).join(", ")}; the last one fits between its two neighbours. In every arch the tiles go up from both feet and meet at the crown, row 7. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
+- Catalan vault, ${data.size_mm.join(" × ")} mm (span × width × rise, ${data.profile ? data.profile.type + " arch" : "arch"}), ${data.tiles.length} flat tiles of 280 × 140 × ${data.tile_mm} mm with about 10 mm mortar joints, ${NROWS} rows, numbered from the A–B foot (row 1) over the crown (row 7) to the C–D foot (row 13). An arch is one column of tiles from foot to foot, 13 tiles. ${QUARTER ? 'RIGHT NOW ONLY A QUARTER IS BUILT, AS A TEST: rows 1 to 6 of columns 8, 7, 6 and 5, in this order, 24 tiles in all, on one cardboard half arch under column 8. The phone stays at the A–B foot. No tile of columns 1 to 4 and none of rows 7 to 13 is laid now, and the cardboard stays in, because half an arch cannot stand without it. This comes before everything else written here about the order. When the whole vault is built later: the' : 'The'} first two are columns 8 (A–C side) and 1 (B–D side), each on its own cardboard arch, then the others from both sides to the middle, in this order: 7, 2, 6, 3, 5, 4; the last one fits between its two neighbours. One phone watches one foot at a time, so first rows 1 to 6 of every arch are laid (phone at the A–B foot), then the phone moves to the C–D foot and rows 13 down to 8 of every arch are laid, and the top tiles, row 7, come last. Tile names are C<column>-R<row>, e.g. C04-R03 is column 4 of row 3.
 - Set-out: four tape crosses on a flat level floor. A and B are the ends of the first foot line, C and D the ends of the second foot line, C opposite A. ` +
 `A–B ${dist('A', 'B')} mm, C–D ${dist('C', 'D')} mm, A–C ${dist('A', 'C')} mm, B–D ${dist('B', 'D')} mm, diagonals ${dist('A', 'D')} mm (if both diagonals match, the rectangle is square).
 - Coordinates (mm, Rhino): X along A–B, Y from the A–B foot towards the C–D foot, Z up.
@@ -340,7 +342,7 @@ How the app works:
 - Placement: "align" asks the user to touch A, B, C, D in that order with the right controller tip (pull the trigger or say "mark"); the vault is fitted to the four marks and held by four anchors that are saved. Lock freezes the placement. A fit error under about 5 mm per mark is good; over 15 mm means a wrong or misread mark – re-tape and align again.
 - Guidelines: the current arch is shown in colour, laid arches in green, the next ones faintly. Right stick changes the arch. Left stick nudges the vault by 1, 5 or 10 mm (only when unlocked).
 - Tile check: after laying a tile, "check the tile", let go of the tile, then touch two top corners on the same side of it, the lower one and the upper one. With the tip already on a corner, saying "check" (or pressing B) takes that touch, so it is: tip on the lower corner, "check", tip on the upper corner, "check". Two are enough because the size of every tile is known. They give position and angle, not a tilt to the side. Every result has a precision (±mm) from the hand jitter, tip calibration, alignment and drift; "borderline" means the result is within that precision of a limit. "Drift check" (or "drift check" by voice): touch a taped mark to see how far tracking has drifted since aligning. The app fits the measured tile to the design tile's 10 mm point cloud and reports X, Y, Z offsets, the angle with the horizontal, the worst point, a heat map, a status (OK, CHECK, FIX by tolerance) and fix advice such as "move 4 mm toward the A–B foot", "raise it 3 mm", "make it steeper by 1.2°". OK means continue with the next tile.
-- Phone camera: a phone on a tripod can check the tiles without anyone touching them (page phone.html, same 6 numbers as the laptop). Every tile has a printed code and a strip of codes lies on the floor against the end of the base. While a tile is moved, its place changes colour (red, yellow, green), an arrow shows the way, and you say the direction. When it rests for a moment the result is saved by itself. If the user asks how the tile is or which way to move it, use the phone camera line of the app state (directions are from where the user stands) and do not ask for touches. It measures slide and turn, about 2 mm in the lower rows and less exact at the top (row 6 and 8 about 5 mm). The top row, row 7, can hardly be read: check it by touch. It cannot see how far a tile is pushed in or out of the curved surface. Only the arches C08 and C01 lie on the cardboard, so for the other tiles check that with a touch.
+- Phone camera: a phone on a tripod can check the tiles without anyone touching them (page phone.html, same 6 numbers as the laptop). Every tile has a printed code and a strip of codes lies on the floor against the end of the base. While a tile is moved, its place changes colour (red, yellow, green), an arrow shows the way, and you say the direction. When it rests for a moment the result is saved by itself. If the user asks how the tile is or which way to move it, use the phone camera line of the app state (directions are from where the user stands) and do not ask for touches. It measures slide and turn, about 2 mm in the lower rows and less exact at the top (row 6 and 8 about 5 mm). The top row, row 7, is read only when the phone stands high (about 2.6 m) at the C–D foot, to about 5 mm: check it by touch as well. It cannot see how far a tile is pushed in or out of the curved surface. Only the arches C08 and C01 lie on the cardboard, so for the other tiles check that with a touch.
 - Without controllers: everything also works with bare hands, the headset switches by itself. The menu opens beside the open left palm when it is held up to the face; press it with the right index finger. A touch is an index fingertip resting on the point for one second (no trigger, no pinch). To move the vault: menu, Move, Move with my hands, then pinch and hold. While both hands hold a tile, use your voice. A fingertip is only good to about one centimetre, so finger checks are a quick look: alignment and the final check of each tile need the controller.
 - Formwork: the cardboard formwork is built first, with the same guidelines and in the same placement as the vault. Steps (next arch and previous arch also step through them; formwork_step jumps): ${STEPS.map((x, i) => x && `${i} ${x.name}: ${x.say}`).filter(Boolean).join(' ')} Checking a piece is one touch: the tip on the real corner at a dot, then "check". Each dot gives its own distance and direction. Never call the formwork or the vault safe: someone qualified must decide that, above all before the frame comes out.
 - Tolerances are in the state (ok / warn in mm and degrees). Results can be exported to Rhino from the laptop app.
@@ -348,8 +350,8 @@ How the app works:
 
 Procedures you can walk the user through:
 - Setting out and aligning the four anchor points (when the formwork is used, the crosses A, B, C and D are drawn on its base: no tape needed, align on those): tape four crosses on a flat, level floor; A and B ${dist('A', 'B')} mm apart for the first foot line, then C opposite A and D opposite B, ${dist('A', 'C')} mm from A and B, with C to D also ${dist('C', 'D')} mm. Check both diagonals are ${dist('A', 'D')} mm; if they differ, slide C and D sideways until they match, then the rectangle is square. In the headset, say "Oculus, align" (or press align), then touch the centre of cross A with the tip of the right controller and pull the trigger or say "mark", then B, then C, then D, in that order, holding the controller still for a moment each time. The vault snaps onto the four marks and the four anchors are saved, so it stays in place next time. Look at the fit error: under about 5 mm per mark is good; over 15 mm means a cross was touched wrongly or a tape moved, so check the tape and align again. Then say "lock" so it cannot move by accident. Fine adjustment is possible with the left stick before locking (1, 5 or 10 mm steps).
-- Laying a tile: go to the arch (start with C08, then C01, on the cardboard arches, at both feet), wet the tile, put fast-setting plaster on the edges that touch the neighbours and the support, press it into the coloured guideline of its slot so its top face matches the guide, hold it a few seconds until the plaster grabs, then say "check the tile" and touch the lower and then the upper top corner on one side, saying "check" at each. Follow the advice (move, raise, lower, steeper, flatter) while the plaster is still soft, or carry on if it says OK.
-- Arch by arch: finish an arch, check it, let it get hard, then say "next arch". Work evenly from both feet towards the crown.
+- Laying a tile: go to the arch (start with C08, ${QUARTER ? 'on the cardboard arch, then C07' : 'then C01, on the cardboard arches'}, at the foot where the phone stands), wet the tile, put fast-setting plaster on the edges that touch the neighbours and the support, press it into the coloured guideline of its slot so its top face matches the guide, hold it a few seconds until the plaster grabs, then say "check the tile" and touch the lower and then the upper top corner on one side, saying "check" at each. Follow the advice (move, raise, lower, steeper, flatter) while the plaster is still soft, or carry on if it says OK.
+- The guide goes on to the next arch by itself when the last tile of this part is OK; "next arch" does it by hand. Let the glue of an arch get hard before gluing the next one to it.
 Catalan vault practice you can advise on: first layer laid with fast-setting gypsum (plaster) so each tile holds after a few seconds, pressing the tile against its neighbours along the guide; later layers with cement or lime mortar and staggered joints; wet the tiles before laying; keep joints about 10 mm; work symmetrically from both feet towards the crown; check each tile against the guideline before the plaster sets.`;
 })();
 
@@ -400,7 +402,7 @@ function stateText() {
     `on-screen message: ${S.msg}`,
     `movement recording: ${recorder.on ? 'running' : 'off'}; saved recordings: ${recorder.list.length}`,
     `tolerances: OK ≤ ${settings.okMM} mm and ${settings.okDeg}°, CHECK ≤ ${settings.warnMM} mm and ${settings.warnDeg}°, otherwise FIX`,
-    `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${new Set(results.filter(r => r.status === 'OK').map(r => r.tile)).size}/${data.tiles.length}`,
+    `tile checks: ${results.length} (OK ${counts.OK}, CHECK ${counts.CHECK}, FIX ${counts.FIX}); tiles OK: ${checkedCount(data, results, true)}/${data.laying.length}`,
     `latest checks:${last.length ? '\n  ' + last.join('\n  ') : ' none'}`,
     `next tile to lay/check: ${next ?? 'none'}`,
     `tile holder (corner piece): ${!holder ? "not set up" : S.holder ? "on" + (HOLD.d ? `, holding a tile at ${HOLD.d.tile.name}, ${HOLD.d.mm.toFixed(0)} mm off, ${HOLD.d.status}` : ", no tile near its place") : "set up, off"}`,
@@ -488,7 +490,7 @@ function runTool(name, input) {
     case 'align': if (S.locked) return 'Not possible: placement is locked. Unlock first.'; act('align'); break;
     case 'next_row': act('rowNext'); break;
     case 'previous_row': act('rowPrev'); break;
-    case 'go_to_row': setStep(S.fw && TILES, Math.min(NARCH, Math.max(1, input.row))); break;
+    case 'go_to_row': setStep(S.fw && TILES, archOr(input.row)); break;
     case 'formwork_on': if (!S.fw) act('form'); break;
     case 'formwork_off': if (S.fw) act('form'); break;
     case 'formwork_step': if (!(input.row >= 1 && input.row <= OUT)) return `Formwork steps go from 1 to ${OUT}.`; setStep(input.row); break;
@@ -623,7 +625,7 @@ function applyRows() {
   const fwSeen = S.inXR || (!opening && studio.demo === null) ? S.fw : 0; form?.show(fwSeen, S.labels && S.inXR); studio.group.visible = !S.inXR; preview.visible = !S.inXR && !placing(fwSeen); renderer.shadowMap.enabled = !S.inXR;
   if (S.inXR) studio.demo = null; studio.paint(studio.demo ?? layOf(S.row));
   localStorage.setItem(K.row, S.row);
-  document.getElementById('rowLabel').textContent = placing(fwSeen) || fwSeen === OUT ? STEPS[S.fw].name : archName(studio.demo ? ORDER[studio.demo - 1] : S.row);
+  document.getElementById('rowLabel').textContent = placing(fwSeen) || fwSeen === OUT ? STEPS[S.fw].name : archName(studio.demo ? ORDER[Math.min(studio.demo, NARCH) - 1] : S.row);
   document.getElementById('all').textContent = S.inXR && withForm() ? (S.vault ? 'Hide tiles' : 'Show tiles') : (S.inXR ? S.showAll : !studio.building) ? 'Hide later arches' : 'Show all';
   document.getElementById('scaleBtn').textContent = `Scale 1:${SCALES[S.scaleIdx]}`;
   drawMenu(); dirty = true;
@@ -636,7 +638,7 @@ function setStep(fw, row = S.row) {                              // 0 = no formw
   localStorage.setItem('vaultAR.fw', S.fw); if (S.fw) localStorage.setItem('vaultAR.fwLast', S.fw);
   if (was !== S.fw) { if (S.mode === 'check') { S.mode = 'idle'; S.tmp = []; S.cap = null; } clearFix(); }
   applyRows();
-  if (was === S.fw) { if (S.fw === TILES && from !== row) msg(`${archName(row).toUpperCase()}, ${heldBy(ORDER, row)}: start at both feet and meet at the top.`); return; }
+  if (was === S.fw) { if (S.fw === TILES && from !== row) msg(`${archName(row).toUpperCase()}, ${heldBy(ORDER, row)}. Go up from the foot where the phone stands${QUARTER ? ', rows 1 to 6' : '; the top tile, row 7, comes last'}.`); return; }
   if (!S.fw) msg('Formwork off. Only the tiles are shown.');
   else msg((S.fw < TILES ? stepTitle(S.fw).toUpperCase() : STEPS[S.fw].name.toUpperCase()) + ': ' + STEPS[S.fw].say);
 }
@@ -709,7 +711,7 @@ function act(id) {
       S.scaleIdx = (S.scaleIdx + 1) % SCALES.length; localStorage.setItem(K.scale, SCALES[S.scaleIdx]);
       msg(SCALES[S.scaleIdx] === 1 ? 'Scale 1:1 – real size, for building.' : `PREVIEW 1:${SCALES[S.scaleIdx]} – not for building or checking.`);
       applyRows(); break;
-    case 'rowPrev': case 'rowNext': { const n = stepOn(S.fw, S.row, id === 'rowNext' ? 1 : -1, ORDER); setStep(n.fw, n.row); break; }
+    case 'rowPrev': case 'rowNext': { let n = stepOn(S.fw, S.row, id === 'rowNext' ? 1 : -1, ORDER); if (S.fw === TILES && n.fw === OUT && checkedCount(data, results) < data.laying.length) n = { fw: TILES, row: ORDER[0] }; setStep(n.fw, n.row); break; }
     case 'form': setStep(S.fw ? 0 : +localStorage.getItem('vaultAR.fwLast') || 1); break;
     case 'all': if (S.inXR) { if (withForm()) S.vault = !S.vault; else S.showAll = !S.showAll; applyRows(); } else { S.showAll = studio.building; studio.whole(studio.building); } break;
     case 'labels': S.labels = !S.labels; applyRows(); break;
@@ -866,7 +868,7 @@ function updateHolder(now) {
   const H = model.matrix.clone().invert().multiply(c.matrixWorld).multiply(new THREE.Matrix4().fromArray(holder.M)), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1); H.decompose(p, q, new THREE.Vector3());
   if (!HOLD.P) { HOLD.P = p.clone(); HOLD.Q.copy(q); } else { const k = 1 - Math.exp(-dt / 120); HOLD.P.lerp(p, k); HOLD.Q.slerp(q, k); }              // takes the shake out, 0.1 s behind the hand
   H.compose(HOLD.P, HOLD.Q, s).premultiply(TO_R);
-  const d = nearest(data.tiles.filter(t => t.col === S.row), H, settings), near = d.mm < HOLD_NEAR;
+  const d = nearest(data.laying.filter(t => t.col === S.row), H, settings), near = d.mm < HOLD_NEAR;
   if (d.tile !== HOLD.slot) holderSlot(d.tile);
   HOLD.now.visible = near; HOLD.now.matrix.copy(TO_V).multiply(d.M).multiply(TO_R); HOLD.now.matrixWorldNeedsUpdate = true;
   const colour = near ? HOLD_COLOR[d.status] : HOLD_BLUE; holderPaint(colour, near);
@@ -878,12 +880,12 @@ function updateHolder(now) {
 function holderPaint(colour, near) { HOLD.edge.material.color.set(colour); HOLD.fill.material.color.set(colour); HOLD.now.visible = near; }
 function holderSave(auto) {                                     // the tile rested here: this is its result, until it rests somewhere else
   const d = HOLD.d; if (!d) return false;
-  const r = evaluateCheck(data, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, 3) });
+  const r = evaluateCheck(LAID, corners3(d), settings, results, { ...quality(), touchMM: [HOLD_TRACK], tipMM: Math.hypot(holder.rmsMM, 3) });
   if (r.error || r.tile !== d.tile.name) return false;
   const was = results.find(x => x.tile === r.tile)?.status; if (auto && was === 'OK' && r.status !== 'OK') return false; r.by = 'holder'; r.uncNotes.push('measured with the corner piece (controller tracking assumed ±3 mm), only right if it lay flat against the tile');
   if (r.status === 'OK') r.next = nextTile(data, r.tile, results);
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); link?.send({ type: 'check', result: r }); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
-  msg(r.status === 'OK' ? `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}). Lift the corner piece straight off.${r.next ? ' Next: ' + r.next + '.' : ''}` : `${r.tile} saved at ${r.maxMM} mm off. Move it until it turns green.`);
+  follow(r); msg(r.status === 'OK' ? `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}). Lift the corner piece straight off.${r.next ? ' Next: ' + r.next + '.' : ''}` : `${r.tile} saved at ${r.maxMM} mm off. Move it until it turns green.`);
   if (r.status === 'OK' && was !== 'OK') speak(resultKeys(r));
   return true;
 }
@@ -952,12 +954,12 @@ function onCamera(m) {
   results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); recorder.event('check', { tile: r.tile, status: r.status, M: r.M, from: checkFrom ?? recorder.now() });
   if (m.quiet && !(CAM.last?.tile === r.tile && CAM.last.way) || !idle) return;      // a small correction made behind the user's back is too small to count as moving: still answer for the tile that was wrong
   const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
-  drawFix(r, way); link?.send({ type: 'check', result: r });
-  msg(way ? `${r.tile}: ${way}. Move it until it turns green.` : `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}).${r.next ? ' Next: ' + r.next + '.' : ''}`);
+  follow(r); drawFix(r, way); link?.send({ type: 'check', result: r });
+  msg(way ? `${r.tile}: ${way}. Move it until it turns green.` : `${r.tile} is in place (${r.maxMM} mm, ±${r.uncMM}).${r.next ? (t.row < 7 && data.byName[r.next].row > 7 ? ' This side is done: move the phone to the C–D foot and choose C–D on it.' : '') + ' Next: ' + r.next + '.' : ''}`);
   if (way) coach(way, moveKeys(d), way !== CAM.said); else { speaker.stop(); speak(resultKeys(r)); }
 }
 function finishCheck() {
-  const r = evaluateCheck(data, S.tmp, settings, results, quality());
+  const r = evaluateCheck(LAID, S.tmp, settings, results, quality());
   S.mode = 'idle'; S.tmp = []; S.tmpSpread = [];
   if (r.error) { msg(r.error); speak(['no_tile']); return; }
   if (r.status === 'OK') r.next = nextTile(data, r.tile, results);
@@ -965,7 +967,7 @@ function finishCheck() {
   speak(resultKeys(r));
   const kept = r.by && results.some(x => x.tile === r.tile && x.by !== 'finger');                      // a quick look never replaces a real measurement
   if (!kept) { results = results.filter(x => x.tile !== r.tile); results.push(r); saveResults(); }
-  drawFix(r);
+  follow(r); drawFix(r);
   let t = r.status === 'OK' ? r.summary + ` No correction needed.${r.next ? ' Continue with ' + r.next + '.' : ''}`
     : `${r.tile} ${r.status}: FOLLOW THE ARROWS on the tile – move each corner to its arrow tip (number = mm; "press" = push that corner into the plaster, "lift" = raise it). Orange = where it is, green = where it must be. Then check again. (${r.advice})`;
   if (r.by) t += ` Finger check: good to about ±${r.uncMM} mm. ${kept ? 'The controller result of this tile is kept.' : 'For the real measurement, check it with the controller.'}`;
@@ -1639,7 +1641,7 @@ function onLinkMessage(m) {
     case 'formClear': formChecks = []; saveForm(); clearFix(); break;
     case 'act': act(m.id); break;
     case 'people': if (!!m.on !== people.on) act('people'); break;
-    case 'row': setStep(S.fw && TILES, Math.min(NARCH, Math.max(1, m.row))); break;
+    case 'row': setStep(S.fw && TILES, archOr(m.row)); break;
     case 'nudge': nudge((m.dx || 0) / 1000, (m.dz || 0) / 1000, m.rot || 0, (m.dy || 0) / 1000); break;
     case 'setScale': { const i = SCALES.indexOf(+m.scale); if (i >= 0 && i !== S.scaleIdx) { S.scaleIdx = (i - 1 + SCALES.length) % SCALES.length; act('scale'); } break; }
     case 'resetHeight': if (!blockedIfLocked()) { adjust.elements[13] = 0; saveAdjust(); msg('Back on the floor.'); dirty = true; } break;

@@ -31,7 +31,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
   <p><label>Thickness of that tile: <input id="thick" type="number" inputmode="decimal" min="0" max="60" step="0.5" value="10"> mm</label></p>
   <button id="table" class="primary">Start the table test</button>
   <h3>2. Watch the vault</h3>
-  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge against the end of the cardboard base, its two ticks at the two corners of the base. Tape it down. Put the phone 1.5 m high or more, about 2.4 m from the base. It must see the whole strip and the tiles. The top row (row 7) is hard to read: check it by touch.</p>
+  <p>Lay <a href="floor-strips.pdf">the floor strip</a> flat on the floor, its top edge against the end of the cardboard base, its middle line at the middle of the base: 25 mm of the base stay free at both ends. Both strips are on one A0 sheet, cut them on the lines. Tape the strip down. Put the phone as high as the tripod goes, tilted down: at 1.7 m high, 2.4 m from the base; at 2.4 m or higher, 1.6 to 2 m from the base. It must see the whole strip and the tiles. Do not look straight down from above: that is far less exact. After moving to the other foot, press Stop, choose the other side and start again. The top row (row 7) is read only from high up: check it by touch as well.</p>
   <p><label>Side: <select id="side"><option value="0">A–B</option><option value="1">C–D</option></select></label></p>
   <p><label>Code shown on the laptop: <input id="code" inputmode="numeric" maxlength="7" placeholder="000 000"></label></p>
   <button id="watch">Watch the vault</button>
@@ -41,7 +41,7 @@ main.on #say { font-size: 20px; line-height: 28px; }
 </main>
 <script type="module">
 import { SHEET, square, sharpen, inverse, project, apply, poseOf } from './vision.js?v=3';
-import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=9';
+import { createWatch, readTile, strip, surfaceOf, onSurface, TILE_CODE } from './camera.js?v=10';
 import { join } from './sync.js?v=7';
 const $ = q => document.querySelector(q), video = $('video'), ink = $('#live canvas'), say = t => { if ($('#say').textContent !== t) $('#say').textContent = t; };
 const full = document.createElement('canvas'), small = document.createElement('canvas'), pen = full.getContext('2d', { willReadFrequently: true }), pen2 = small.getContext('2d', { willReadFrequently: true });

@@ -5,7 +5,7 @@ const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a.reduce((s, x,
 export const TILE_CODE = 0.08, FAR_MM = 60;                              // printed size of a tile code (m) · further off than this is not lying in its place
 
 // floor strips, vault axes (metres): 8 codes of 150 mm outside each foot, the strip's inner edge against the end of the cardboard base, on the floor
-export const BASE = { edge: 1.18, down: 0.007, y0: 0, y1: 1.19, size: 0.15, out: [0.1, 0.31], ys: [-0.05, 0.38, 0.81, 1.24], wide: 0.42, from: -0.155, long: 1.5 };
+export const BASE = { edge: 1.18, down: 0.007, y0: 0, y1: 1.19, size: 0.15, out: [0.1, 0.3], ys: [0.1675, 0.4525, 0.7375, 1.0225], wide: 0.4, from: 0.025, long: 1.14 };      // both strips fit on one A0 sheet
 export function strip(side) {                                             // side 0: A-B, 1: C-D. Codes 200-207 and 208-215
   const s = side ? 1 : -1, codes = new Map(); let id = side ? 208 : 200;
   for (const o of BASE.out) for (const y of BASE.ys) codes.set(id++, square(BASE.size).map(([a, b]) => [s * (BASE.edge + o) + s * b, y + s * a, 0]));      // paper up points to the vault
