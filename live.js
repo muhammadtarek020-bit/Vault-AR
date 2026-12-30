@@ -66,7 +66,7 @@ export function createLive(opts) {
   let awake = false, lastActivity = 0, queue = [];
   let srcs = [], playUntil = 0, wasTalking = false, talkedAt = -1e9, dropping = 0;
   let ring = [], echo = 0.03, loud = 0, holdUntil = 0, openRms = 0, saidRecently = '';
-  let q = '', a = '', lastVoice = 0, secs = null;
+  let q = '', a = '', lastVoice = 0, secs = null, whole = 0;      // whole: until then she finishes her sentence, whatever the microphone hears
   const now = () => performance.now();
   const status = s => onStatus?.(s);
   const send = m => { if (ready && ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
@@ -153,8 +153,10 @@ export function createLive(opts) {
       opened = loud === 2 && t > holdUntil;
       if (loud >= 2) holdUntil = t + 700;
       open = t < holdUntil;
+      if (t < whole) whole = t + 300;
     }
-    if (rms > 0.02 && !her) lastVoice = t;
+    if (t < whole) { open = opened = false; loud = 0; holdUntil = 0; }
+    if (rms > 0.02 && !her && t >= whole) lastVoice = t;
     // when a cut-in is noticed its first word has already begun: hand over the last 0.3 s with it
     const piece = opened ? ring.slice(-CUT_IN_FRAMES) : [open ? f : new Float32Array(f.length)];
     if (awake) {
@@ -199,7 +201,8 @@ export function createLive(opts) {
     },
     stop() { stopped = true; clearTimeout(timer); awake = ready = false; flush(); queue = []; ws?.close(); ws = null; },
     mic, wake, sleep, hush,
-    tell: (text, answer = true) => { if (awake) push(textMessage(text, answer)); },
+    tell: (text, answer = true, finish) => { if (awake) { if (finish) whole = now() + 4000; push(textMessage(text, answer)); } },      // finish: a short sentence that a knock of a tile must not cut off
+    get hearing() { return now() - lastVoice < 1000; },
     get talkedJustNow() { return now() - talkedAt < 2500; },
     get talking() { return talking(); }, get awake() { return awake; }, get failed() { return failed; },
     // a short break in the line is bridged; after 6 s the older offline voice takes over until it is back

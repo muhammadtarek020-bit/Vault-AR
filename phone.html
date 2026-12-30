@@ -111,6 +111,7 @@ async function vault() {
   const send = (id, t, more) => { if (net === 'connected') link.send({ type: 'camera', tile: data.tiles[id].name, state: t.state, c: t.c && t.state !== 'lifted' && t.mm < 150 ? t.c.slice(0, 3) : null, ...t.state === 'lifted' && { looks: looks(t), size: size * 1000 }, ...more }); };
   const size = +$('#sticker').value / 1000; if (!(size >= 0.04 && size <= 0.12)) throw Error('type the measured width of the black square on a tile sticker, for example 80'); localStorage.setItem('vault-sticker', size * 1000); const looks = t => Math.round(t.scale * size * 1000);
   const words = (id, t) => `${data.tiles[id].name}: ${t.state === 'lifted' ? `its sticker looks ${looks(t)} mm wide, not ${size * 1000}. Measure the black square on the tile and type its width before you start. On the floor strip a black square must be 150 mm. If both are right, the tile is not in its place or it leans` : t.mm < 150 ? t.mm.toFixed(0) + ' mm off' : 'not in its place'}`;
+  const roomFor = (px, p) => { const x = px.map(q => q[0]), y = px.map(q => q[1]), m = 1.2 * Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y), 30); return [Math.max(0, Math.floor(Math.min(...x) - m)), Math.max(0, Math.floor(Math.min(...y) - m)), Math.min(p.w, Math.ceil(Math.max(...x) + m)), Math.min(p.h, Math.ceil(Math.max(...y) + m))]; };
   return () => {
     const now = performance.now(); if (act && now > act.until) act = null; const near = act && !act.lost && now - whole < 1000 ? act : null;
     const p = near ? picture(id => id === near.id, tone, near.box) : picture(id => base.codes.has(id) || id < faces.length, tone, box); if (!p) return;
@@ -121,13 +122,14 @@ async function vault() {
     if (near && !p.found.length) near.lost = true;
     let line = last ? words(...last) : '';
     for (const { id, px } of p.found) {                                             // tiles that are moving now
-      if (id >= faces.length) continue; const old = was.get(id), moves = !first && (!old || Math.max(...px.map((q, i) => Math.hypot(q[0] - old[i][0], q[1] - old[i][1]))) > 2 * Math.max(p.w, p.h) / 1920); if (moves || !old) was.set(id, px);
-      if (moves && (!act || act.id === id || !act.lost && now > act.until - 1500)) act = { id, until: now + 2500 }; if (act?.id !== id) continue;
-      const x = px.map(q => q[0]), y = px.map(q => q[1]), m = 1.2 * Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y), 30); act.box = [Math.max(0, Math.floor(Math.min(...x) - m)), Math.max(0, Math.floor(Math.min(...y) - m)), Math.min(p.w, Math.ceil(Math.max(...x) + m)), Math.min(p.h, Math.ceil(Math.max(...y) + m))]; act.lost = false;
+      if (id >= faces.length) continue; const old = was.get(id), moves = !first && (!old || Math.max(...px.map((q, i) => Math.hypot(q[0] - old[i][0], q[1] - old[i][1]))) > (act?.held && act.id === id ? 1 : 2) * Math.max(p.w, p.h) / 1920); if (moves || !old) was.set(id, px);
+      if (!moves && act?.held && act.id === id) { act.until = now + 20000; act.lost = false; continue; }      // it rests but is not good yet: stay with it, so that a small push is seen at once
+      if (moves && (!act || act.held || act.id === id || !act.lost && now > act.until - 1500)) act = { id, until: now + 2500 }; if (act?.id !== id) continue;
+      act.box = roomFor(px, p); act.lost = false;
       if (r.still.has(id)) act.rest ||= now; else act.rest = 0; const t = readTile(r, id, faces[id], size, px); if (!t || t.state === 'side') continue; send(id, t, { live: true }); sent.delete(id); state.set(id, t.state === 'lifted' ? 99 : t.mm); line = words(id, t); last = [id, t];
     }
     const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id], size); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
-    if (net === 'connected') { for (const [id, t] of news) { send(id, t, { quiet: first || act?.id !== id }); sent.set(id, t); if (act?.id === id) act = null; } }
+    if (net === 'connected') { for (const [id, t] of news) { send(id, t, { quiet: first || act?.id !== id }); sent.set(id, t); if (act ? act.id === id : !first) { if (t.state === 'ok' && t.mm > 5) { const px = r.still.get(id); act = { id, held: true, rest: now, until: now + 20000, box: roomFor(px, p) }; was.set(id, px); } else act = null; } } }
     if (news.length) { last = news.at(-1); line = words(...last); }
     say(`${where}. ${[...was.keys()].length} tile${was.size === 1 ? '' : 's'} seen.\n${line}`);
   };

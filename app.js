@@ -12,7 +12,7 @@ import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadDat
   solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=7';
 import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=18';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=5';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=6';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=28';
 import { createMedia } from './media.js?v=12';
@@ -230,7 +230,7 @@ function voiceCommand(id) {
   switch (id) {
     case 'check':
       if (!S.fit) return speak(['align_first']);
-      { const a = camAnswer(); if (a) { msg(a + '.'); return CAM.last.way ? coach(CAM.last.way, CAM.d ? moveKeys(CAM.d) : ['st_check'], true) : speak([...tileKeys(CAM.last.tile), 'st_ok']); } }
+      { const a = camAnswer(); if (a) { msg(a + '.'); return CAM.last.way ? tileSay(CAM.last.way, CAM.d ? moveKeys(CAM.d) : ['st_check'], 0) : speak([...tileKeys(CAM.last.tile), 'st_ok']); } }
       act('measure'); return S.cap ? undefined : speak(SCALES[S.scaleIdx] === 1 ? ['checking'] : ['sorry']);
     case 'align': act('align'); return speak(S.locked ? ['locked_first'] : [QUARTER ? 'ok' : 'aligning']);
     case 'mark': return voiceMark();
@@ -893,19 +893,18 @@ function holderSave(auto) {                                     // the tile rest
 }
 // ---------- phone camera (phone.html): it reads the code on every tile, so nobody touches the tile ----------
 const CAM_ROW = [0, 2, 2, 2, 2, 2.5, 5, 9], CAM_BASE = 2;                 // mm: how well the phone reads each row, 1 at the foot to 7 at the top (from tests/camera.test.mjs, no real phone yet) · how well the floor strip lies (assumed)
-const CAM = { t: null, d: null, until: 0, M: null, arrow: null, seen: -1e9, ready: false, last: null, said: '', saidAt: -1e9, home: null };       // t: the tile that is moving now, d: how far it is (null: far away)
+const CAM = { t: null, d: null, until: 0, M: null, arrow: null, seen: -1e9, ready: false, last: null, say: null, saidAt: -1e9, heard: true, voice: localStorage.getItem('vaultAR.tileVoice') !== '0', c: null };       // t: the tile that is moving now, d: how far it is (null: far away)
 const camOn = () => performance.now() - CAM.seen < 6000, VERDICT = { OK: 'Good', CHECK: 'Almost', FIX: 'Too far' }, camWay = d => { const way = advice(d, model.matrix, S.inXR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld); return `${VERDICT[d.status]}, ${d.mm.toFixed(0)} mm off${way && ': ' + way}`; };      // e.g. Too far, 14 mm off: 12 mm left · 7 mm up
 function camLive(t, c) {                                        // several times a second while a tile is moved
   if (S.mode !== 'idle' || SCALES[S.scaleIdx] !== 1) return;
   if (CAM.t !== t) {
-    clearFix(); if (results.some(r => r.tile === t.name && r.by === 'phone')) { results = results.filter(r => r.tile !== t.name); saveResults(); } holderSlot(t); CAM.t = t; CAM.M = null;
+    clearFix(); if (results.some(r => r.tile === t.name && r.by === 'phone')) { results = results.filter(r => r.tile !== t.name); saveResults(); } holderSlot(t); CAM.t = t; CAM.M = CAM.c = null;
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false }), shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.07, 12), mat), head = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.03, 20), mat);
     shaft.position.y = 0.035; head.position.y = 0.085; shaft.renderOrder = head.renderOrder = 31; CAM.arrow = new THREE.Group(); CAM.arrow.add(shaft, head); CAM.arrow.visible = false; HOLD.group.add(CAM.arrow);
   }
-  CAM.until = performance.now() + 1500; CAM.d = c && judgeMove(t, rigidFit(tileInfo(t).c.slice(0, 3), c.map(p => new THREE.Vector3(...p))).M, settings);
+  if (c && CAM.c) { const k = THREE.MathUtils.clamp(Math.max(...c.map((p, i) => Math.hypot(...p.map((v, j) => v - CAM.c[i][j])))) / 0.008, 0.4, 1); c = c.map((p, i) => p.map((v, j) => CAM.c[i][j] + (v - CAM.c[i][j]) * k)); }      // a small shake is smoothed, a real move is followed at once
+  CAM.c = c; CAM.say = null; CAM.until = performance.now() + 1500; CAM.d = c && judgeMove(t, rigidFit(tileInfo(t).c.slice(0, 3), c.map(p => new THREE.Vector3(...p))).M, settings);
   if (CAM.d) CAM.last = { tile: t.name, way: CAM.d.status === 'OK' ? '' : camWay(CAM.d), mm: CAM.d.mm, at: performance.now() };
-  if (!CAM.d) { if (CAM.home !== t.name) { CAM.home = t.name; coach(`${t.name} goes in row ${t.row}, column ${t.col}`, tileKeys(t.name)); } }
-  else if (CAM.d.status !== 'OK') coach(CAM.last.way, moveKeys(CAM.d));                   // on green she waits until the tile rests, then says it once
 }
 function updateCamera(now) {                                    // every frame: the place of the moving tile in colour, its outline, and one arrow. True: the corner piece has to wait
   if (!CAM.t) return false;
@@ -926,13 +925,16 @@ function moveKeys(d) {
   if (Math.max(x, y, z) < 1.5) return [st, 'worst', ...numberKeys(d.mm), 'mm_mid', 'off'];
   return z >= x && z >= y ? [st, v.z > 0 ? 'lower' : 'raise', ...n, 'mm'] : [st, 'move', ...n, 'mm_mid', x > y ? (v.x > 0 ? 'toward_ab' : 'toward_cd') : v.y > 0 ? 'toward_ac' : 'toward_bd'];
 }
-// spoken directions while a tile is moved: Google's voice in a running conversation, else the laptop's, else the recorded one. Short, never two at a time, and not the same thing again and again
-function coach(way, keys, now) {
-  const t = performance.now(); if (!voice.on || voice.quiet && !live.usable) return;
-  if (!now && (talking || speaker.speaking || t - CAM.saidAt < 2500 || way === CAM.said && t - CAM.saidAt < 6000)) return;
-  CAM.said = way; CAM.saidAt = t; const text = way.split(' · ').map(p => p.replace(/\d+ mm turn (.*)/, 'turn it a little $1').replace(/ mm\b/g, ' millimetres')).join(', then ');
-  if (live.usable && live.awake) live.tell(`[APP] Direction for the tile in the user's hands. Say only this, at once, nothing before or after: ${text}.`);
-  else if (speaker.active === 'laptop' && getLiveLang() === 'en') { if (now) speaker.stop(); voice.said(text); speaker.say(text); } else voice.say(keys);
+// the voice for a tile: silent while it moves, one short sentence once it rests, never over another sentence. Only the newest one waits; a new move cancels it
+function tileSay(way, keys, wait = 500) { CAM.say = { way, keys, at: performance.now() + wait }; }
+function tileTalk() {
+  const s = CAM.say, t = performance.now(); if (talking) CAM.heard = true; if (!s || t < s.at) return;
+  if (!voice.on || voice.quiet && !live.usable || t - s.at > 8000) { CAM.say = null; return; }
+  if (talking || speaker.speaking || t - CAM.saidAt < 2500 || !CAM.heard && t - CAM.saidAt < 6000 || live.awake && live.hearing && t - s.at < 3000) return;      // heard: a sentence that was asked for has started
+  CAM.say = null; CAM.saidAt = t; CAM.heard = true;
+  const text = s.way.replace(/, \d+ mm off: /, '. ').split(' · ').map(p => p.replace(/\d+ mm turn (.*)/, 'turn it a little $1').replace(/ mm\b/g, ' millimetres')).join(', then ');
+  if (live.usable && live.awake) { CAM.heard = false; live.tell(`[APP] Direction for the tile in the user's hands. Say only this, at once, nothing before or after: ${text}`, true, true); }
+  else if (speaker.active === 'laptop' && getLiveLang() === 'en') { voice.said(text); speaker.say(text); } else voice.say(s.keys);
 }
 // "check" while the phone is watching: the answer is already there. False: nothing fresh from the phone, so the tile is checked by touch
 function camAnswer() {
@@ -944,7 +946,7 @@ function onCamera(m) {
   if (m.hello) { msg('The phone camera is connected. It follows every tile you move.'); return; }
   const t = data.byName[m.tile]; if (!t) return; const good = Array.isArray(m.c) && m.c.length === 3 && m.c.every(p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite));
   if (m.live) { camLive(t, good ? m.c : null); return; }
-  if (CAM.t === t) { CAM.t = CAM.d = CAM.home = null; holderSlot(null); }                      // it rests: the result below replaces the live colours
+  if (CAM.t === t) { CAM.t = CAM.d = null; holderSlot(null); }                      // it rests: the result below replaces the live colours
   const idle = S.mode === 'idle', old = results.find(x => x.tile === t.name);
   if (m.state !== 'ok' || !good) {
     if (old?.by === 'phone') { results = results.filter(x => x !== old); if (fixTile === t.name) clearFix(); saveResults(); }                             // its last result is no longer true
@@ -958,7 +960,8 @@ function onCamera(m) {
   const d = { tile: t, M: new THREE.Matrix4().fromArray(r.M), mm: r.maxMM, status: r.status }, way = r.status === 'OK' ? '' : camWay(d); CAM.last = { tile: r.tile, way, mm: r.maxMM, at: performance.now() };
   follow(r); drawFix(r, way); link?.send({ type: 'check', result: r });
   msg(way ? `${r.tile}: ${way}. Move it until it turns green (${settings.okMM} mm or less).` : `${r.tile} is GOOD (${r.maxMM} mm off, ±${r.uncMM}): leave it.${r.next ? (t.row < 7 && data.byName[r.next].row > 7 ? ' This side is done: move the phone to the C–D foot and choose C–D on it.' : '') + ' Next: ' + r.next + '.' : ''}`);
-  if (way) coach(way, moveKeys(d), way !== CAM.said); else { speaker.stop(); speak(resultKeys(r)); }
+  if (r.next) { const n = tileInfo(data.byName[r.next]), sp = label('Next: ' + r.next, '#4aa8ff', 0.03); sp.position.copy(toV(n.outC.clone().addScaledVector(n.n, 0.06).toArray())); fixGroup.add(outline(n.c.slice(0, 4), HOLD_BLUE, 0.0024), sp); }
+  if (CAM.voice) tileSay(way || `Good.${r.next ? ` Next: column ${data.byName[r.next].col}, row ${data.byName[r.next].row}.` : ''}`, way ? moveKeys(d) : resultKeys(r));
 }
 function finishCheck() {
   const r = evaluateCheck(LAID, S.tmp, settings, results, quality());
@@ -1093,7 +1096,7 @@ const TABS = [['build', 'Build'], ['place', 'Place'], ['move', 'Move'], ['materi
 let tab = localStorage.getItem('vaultAR.menuTab') || 'build';
 if (!TABS.some(t => t[0] === tab)) tab = 'build';
 const btn = (id, label, wide = false) => ({ id, label, wide });
-const MENU_ICON = { form: 'layers', record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', holderThick: 'layers', spotify: 'music',
+const MENU_ICON = { form: 'layers', record: 'target', measure: 'check', cancel: 'x', undo: 'undo', rowPrev: 'left', rowNext: 'right', all: 'eye', labels: 'tag', heat: 'drop', grid: 'grid', people: 'people', drift: 'target', voice: 'mic', tileVoice: 'mic', tip: 'pencil', holder: 'target', holderSetup: 'sliders', holderThick: 'layers', spotify: 'music',
   auto: 'headset', place: 'target', up: 'up', down: 'down', floor: 'floor', height0: 'home', step: 'sliders', scale: 'scale', align: 'move', resetNudge: 'undo', matPrev: 'left', matNext: 'right', layersDown: 'minus', layersUp: 'plus', jointPrev: 'left', jointNext: 'right', thrust: 'arch', loadRowPrev: 'left', loadRowNext: 'right', loadDown: 'minus', loadUp: 'plus', tolDown: 'minus', tolUp: 'plus',
   move: 'move', toAB: 'left', toCD: 'right', toBD: 'up', toAC: 'down', turnL: 'ccw', turnR: 'cw' };
 const menuIcon = id => id === 'lock' ? (S.locked ? 'unlock' : 'lock') : MENU_ICON[id], PATHS = {};
@@ -1106,7 +1109,7 @@ const PAGES = {
     [btn('all', withForm() ? (S.vault ? 'Tiles: shown' : 'Tiles: hidden') : S.showAll ? 'Hide later arches' : 'Show all arches'), btn('labels', S.labels ? 'Labels: on' : 'Labels: off')],
     [btn('heat', heatGroup.visible ? 'Check colours: on' : 'Check colours: off'), btn('grid', S.grid ? 'Floor grid: on' : 'Floor grid: off')],
     [btn('drift', 'Drift check'), btn('voice', !voice.on ? 'Voice: off' : voice.quiet ? 'Voice: quiet' : 'Voice: on')],
-    [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tip', 'Real tip setup')],
+    [btn('lock', S.locked ? 'Unlock' : 'Lock placement'), btn('tileVoice', CAM.voice ? 'Tile voice: on' : 'Tile voice: off')],
     [S.mode === 'holder' ? btn('holderThick', `Tile: ${S.setupMM} mm thick`) : btn('holder', S.holder ? 'Corner piece: on' : 'Corner piece: off'), btn('holderSetup', S.mode === 'holder' ? `Corner setup (${S.tmp.length}/4)` : 'Corner setup')],
     [btn('record', recorder.on ? 'Stop recording' : 'Record movement'), btn('people', people.on ? 'People: on' : 'People: off')],
     [btn('form', S.fw ? 'Formwork: on' : 'Formwork: off'), btn('spotify', !spotify.clientId ? 'Spotify: not set up' : spotify.signedIn ? 'Spotify: connected' : 'Connect Spotify')],
@@ -1242,6 +1245,7 @@ function menuAction(id) {
       setTimeout(() => { session?.end?.().catch(() => { }); spotify.login().catch(e => msg('Spotify: ' + e.message)); }, 600);
       break;
     case 'voice': if (voice.on && voice.quiet) { voice.wake(); if (live.usable) live.tell('Oculus'); else speak(['yes_sir']); } else toggleVoice(); break;
+    case 'tileVoice': CAM.voice = !CAM.voice; CAM.say = null; localStorage.setItem('vaultAR.tileVoice', CAM.voice ? '1' : '0'); msg(CAM.voice ? 'Tile voice on: one short sentence each time a tile rests.' : 'Tile voice off: only colours, arrow and text. Say "check" to hear the answer.'); break;
     case 'thrust': S.thrust = !S.thrust; localStorage.setItem('vaultAR.thrust', S.thrust ? '1' : '0'); if (S.thrust && !AR) scheduleAnalysis(); drawThrust(); break;
     case 'matPrev': case 'matNext': {
       const k = cyc(keys, ST.material, id === 'matNext' ? 1 : -1);
@@ -1730,7 +1734,7 @@ renderer.setAnimationLoop((t, frame) => {
       if (pose && !pose.emulatedPosition) c.userData.tells = true;                             // a browser that never says "seen" cannot be asked: then only a missing pose counts
       c.userData.lost = !pose || (pose.emulatedPosition && !!c.userData.tells);
     }
-    pollInput(); updateHandMenu(t); updatePointer(); updateTouch(t); updateCapture();
+    tileTalk(); pollInput(); updateHandMenu(t); updatePointer(); updateTouch(t); updateCapture();
     let tracked = 0;
     for (const k of SETOUT_KEYS) {
       const a = anchors[k]; if (!a) continue;
@@ -1756,5 +1760,5 @@ studio.intro([2.6, 2.0, 2.2], [0, 0.5, -0.6]); if (calm) { opening = false; appl
 if (localStorage.getItem(K.link)) connectLaptop(localStorage.getItem(K.link));
 // back from the Spotify sign-in page? finish it, then make this page a Spotify player
 spotify.finishLogin().then(m => { if (m) msg(m); spotifyStatus(); if (spotify.signedIn) spotify.startPlayer().then(spotifyStatus); });
-window.__vault = { CAM, camAnswer, voice, HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
+window.__vault = { CAM, camAnswer, tileTalk, voice, HOLD, people, recorder, motion, live, spotify, runTool, fixGroup, drawFix, camera, orbit, data, model, mS, act, capture, nudge, controllers, grabStart, grabUpdate, grabEnd, get S() { return S; }, menuAction, drawMenu, menuCanvas, get menuRects() { return menuRects; }, get ST() { return ST; }, get AR() { return AR; }, thrustGroup, get settings() { return settings; }, onLinkMessage, connectLaptop, voice, voiceCommand, speaker, assistant, askClaude, stateText, SYSTEM, media,
   get results() { return results; }, get settings() { return settings; }, get S() { return S; }, get link() { return link; } };
