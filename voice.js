@@ -84,7 +84,7 @@ export function createVoice({ onCommand, onStatus, onHeard, onQuestion, onListen
   function goQuiet() { quiet = true; awakeUntil = 0; setStatus('quiet – say "Oculus, wake up"'); }
   function wake() {
     quiet = false;
-    if (live?.usable) { live.wake(false); live.tell('Oculus'); return; }
+    if (live?.usable) { live.wake(false); live.tell('[APP] The user has just woken you up. Say exactly: "Yes, sir. I\'m getting everything ready for you."'); return; }
     setStatus('listening – say "Oculus"'); awakeUntil = performance.now() + AWAKE_MS; say(['yes_sir']);
   }
   // full-vocabulary recogniser: its results make up the question text; its partial results show it is still hearing words

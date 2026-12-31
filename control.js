@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
 import { host } from './sync.js?v=7';
-import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=5';
+import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=8';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=9';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=15';
@@ -93,7 +93,7 @@ $('voiceTest').onclick = () => { if (!link?.connected) { toast('Connect the head
 // live voice: the key and the chosen voice go to the headset, which talks to Google itself
 const LIVESTORE = 'vaultAR.desk.geminiKey';
 $('livePick').innerHTML = Object.entries(LIVE_VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-$('livePick').value = localStorage.getItem('vaultAR.desk.liveVoice') || 'Charon';
+$('livePick').value = localStorage.getItem('vaultAR.desk.liveVoice2') || 'Butler';
 $('accentPick').innerHTML = Object.entries(LIVE_ACCENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('accentPick').value = localStorage.getItem('vaultAR.desk.liveAccent') || 'en-GB';
 $('accentPick').onchange = () => { localStorage.setItem('vaultAR.desk.liveAccent', $('accentPick').value); send({ type: 'liveKey', accent: $('accentPick').value }); };
@@ -101,7 +101,7 @@ $('langPick').innerHTML = Object.entries(LIVE_LANGS).map(([k, v]) => `<option va
 $('langPick').value = localStorage.getItem('vaultAR.desk.liveLang') || 'en';
 const accentFits = () => { $('accentPick').disabled = $('langPick').value !== 'en'; }; accentFits();      // accents exist for English only
 $('langPick').onchange = () => { localStorage.setItem('vaultAR.desk.liveLang', $('langPick').value); accentFits(); send({ type: 'liveKey', lang: $('langPick').value }); };
-$('livePick').onchange = () => { localStorage.setItem('vaultAR.desk.liveVoice', $('livePick').value); send({ type: 'liveKey', voice: $('livePick').value }); };
+$('livePick').onchange = () => { localStorage.setItem('vaultAR.desk.liveVoice2', $('livePick').value); send({ type: 'liveKey', voice: $('livePick').value }); };
 $('liveKey').value = localStorage.getItem(LIVESTORE) || '';
 $('sendLive').onclick = () => {
   const key = $('liveKey').value.trim(); if (!key) { toast('Paste the Google key first.'); return; }

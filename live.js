@@ -8,26 +8,27 @@ export const RATE = 16000;                             // microphone rate the mo
 const OUT_RATE = 24000, FRAME_MS = 40;
 const WAKE_FRAMES = 50, CUT_IN_FRAMES = 8;             // sound kept from before "Oculus" was recognised (2 s) / before a cut-in (0.3 s)
 const IDLE_MS = 3 * 60e3;                              // nobody spoke for 3 minutes: go quiet by herself
-export const LIVE_VOICES = Object.fromEntries(['Charon calm, informative', 'Algieba smooth', 'Sadaltager knowledgeable', 'Achird friendly', 'Sulafat warm', 'Kore firm', 'Aoede breezy', 'Algenib gravelly', 'Gacrux mature', 'Orus firm', 'Alnilam firm', 'Schedar even', 'Iapetus clear', 'Rasalgethi informative', 'Umbriel easy-going', 'Enceladus breathy', 'Zubenelgenubi casual', 'Puck upbeat', 'Fenrir excitable', 'Sadachbia lively', 'Zephyr bright', 'Leda youthful', 'Callirrhoe easy-going', 'Autonoe bright', 'Despina smooth', 'Erinome clear', 'Laomedeia upbeat', 'Achernar soft', 'Pulcherrima forward', 'Vindemiatrix gentle']
-  .map(s => { const [name, ...style] = s.split(' '); return [name, name + ' – ' + style.join(' ')]; }));      // all voices this model has, with Google's own words for them
+export const LIVE_VOICES = Object.fromEntries(['Butler calm, dry, very British', 'Charon calm, informative', 'Algieba smooth', 'Sadaltager knowledgeable', 'Achird friendly', 'Sulafat warm', 'Kore firm', 'Aoede breezy', 'Algenib gravelly', 'Gacrux mature', 'Orus firm', 'Alnilam firm', 'Schedar even', 'Iapetus clear', 'Rasalgethi informative', 'Umbriel easy-going', 'Enceladus breathy', 'Zubenelgenubi casual', 'Puck upbeat', 'Fenrir excitable', 'Sadachbia lively', 'Zephyr bright', 'Leda youthful', 'Callirrhoe easy-going', 'Autonoe bright', 'Despina smooth', 'Erinome clear', 'Laomedeia upbeat', 'Achernar soft', 'Pulcherrima forward', 'Vindemiatrix gentle']
+  .map(s => { const [name, ...style] = s.split(' '); return [name, name + ' – ' + style.join(' ')]; }));      // all voices this model has, with Google's own words for them; Butler is ours: one of them with a way of speaking
 export const LIVE_ACCENTS = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-SG': 'Singaporean' };
 export const LIVE_LANGS = { en: 'English', ar: 'Arabic – العربية', tr: 'Turkish – Türkçe', fr: 'French – Français', es: 'Spanish – Español' };      // accents exist for English only
 const SPOKEN = { ar: 'Egyptian Arabic, the everyday spoken kind', tr: 'Turkish', fr: 'French', es: 'Spanish' };
-const KEY = 'vaultAR.geminiKey', VOICE = 'vaultAR.liveVoice', ACCENT = 'vaultAR.liveAccent', LANG = 'vaultAR.liveLang';
+const KEY = 'vaultAR.geminiKey', VOICE = 'vaultAR.liveVoice2', ACCENT = 'vaultAR.liveAccent', LANG = 'vaultAR.liveLang';
 export const getLiveKey = () => localStorage.getItem(KEY) || '';
 export const setLiveKey = k => { k = (k || '').trim(); if (k) localStorage.setItem(KEY, k); else localStorage.removeItem(KEY); };
-export const getLiveVoice = () => LIVE_VOICES[localStorage.getItem(VOICE)] ? localStorage.getItem(VOICE) : 'Charon';
+export const getLiveVoice = () => LIVE_VOICES[localStorage.getItem(VOICE)] ? localStorage.getItem(VOICE) : 'Butler';      // liveVoice2: everybody starts once with the new default
 export const setLiveVoice = v => { if (LIVE_VOICES[v]) localStorage.setItem(VOICE, v); };
 export const getLiveAccent = () => LIVE_ACCENTS[localStorage.getItem(ACCENT)] ? localStorage.getItem(ACCENT) : 'en-GB';
 export const setLiveAccent = v => { if (LIVE_ACCENTS[v]) localStorage.setItem(ACCENT, v); };
 export const getLiveLang = () => LIVE_LANGS[localStorage.getItem(LANG)] ? localStorage.getItem(LANG) : 'en';
 export const setLiveLang = v => { if (LIVE_LANGS[v]) localStorage.setItem(LANG, v); };
+const BUTLER = { base: 'Algieba', how: ' Your voice is that of a refined English butler who runs a brilliant machine: a mature man, medium-low and smooth, crisp consonants, level and unhurried, almost no rise at the end of a sentence, a trace of dry amusement, never excited, never loud. This is only how you sound; what you say stays as described below.' };
 const speechCode = () => getLiveLang() === 'en' ? getLiveAccent() : getLiveLang();
 // how to speak, for the instructions
 export function speakRule() {
   const how = SPOKEN[getLiveLang()], accent = LIVE_ACCENTS[getLiveAccent()];
-  return how ? `Speak ${how}, and say everything in it: also [APP] messages, tool results and the example phrases below, which are written in English. Use the natural word for "sir". Keep tile names like C04-R03 as they are. If the user speaks to you in another language, answer in that language.`
-    : `Speak English with an unmistakably ${accent} accent; if you are spoken to in another language, answer in that language.`;
+  return (how ? `Speak ${how}, and say everything in it: also [APP] messages, tool results and the example phrases below, which are written in English. Use the natural word for "sir". Keep tile names like C04-R03 as they are. If the user speaks to you in another language, answer in that language.`
+    : `Speak English with an unmistakably ${accent} accent; if you are spoken to in another language, answer in that language.`) + (getLiveVoice() === 'Butler' ? BUTLER.how : '');
 }
 
 const SLOW = new Set(['get_weather', 'media', 'spotify', 'open_website']);      // she may keep talking while these run
@@ -81,7 +82,7 @@ export function createLive(opts) {
     downSince ||= now(); say();
     let chain = Promise.resolve();                     // messages may arrive as Blobs: keep their order while they are read
     sock.onopen = () => {
-      const m = setupMessage({ system: opts.system, tools, vocabulary, voice: getLiveVoice(), accent: speechCode(), handle });
+      const m = setupMessage({ system: opts.system, tools, vocabulary, voice: getLiveVoice() === 'Butler' ? BUTLER.base : getLiveVoice(), accent: speechCode(), handle });
       if (plain) delete m.setup.generationConfig.speechConfig;
       sock.send(JSON.stringify(m));
     };

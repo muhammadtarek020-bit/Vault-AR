@@ -11,8 +11,8 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=7';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=19';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=7';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=20';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=8';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=28';
 import { createMedia } from './media.js?v=12';
@@ -374,7 +374,7 @@ You are the voice inside a Meta Quest headset, helping a student build a Catalan
 - A bare "mark", "check" or "finish" is for the app, which has already handled it: say nothing.
 
 # Messages that start with [APP]
-They come from the app, not from the user. Tell the user the important part in one short sentence: for a tile check whether it is fine or which way to move it and by how many millimetres. Never read them out word for word, except a "Direction for the tile": say exactly that and nothing else, because the user is moving the tile while you speak.
+They come from the app, not from the user. Tell the user the important part in one short sentence: for a tile check whether it is fine or which way to move it and by how many millimetres. Never read them out word for word, except a sentence after "Say exactly" and a "Direction for the tile": say exactly that and nothing else, because the user is moving the tile while you speak.
 
 # What you can do
 - Facts from the outside world: use Google Search for anything recent or anything you are not sure of, then give the answer, not a list of sources.
