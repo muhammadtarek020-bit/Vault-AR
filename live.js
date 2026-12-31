@@ -8,7 +8,7 @@ export const RATE = 16000;                             // microphone rate the mo
 const OUT_RATE = 24000, FRAME_MS = 40;
 const WAKE_FRAMES = 50, CUT_IN_FRAMES = 8;             // sound kept from before "Oculus" was recognised (2 s) / before a cut-in (0.3 s)
 const IDLE_MS = 3 * 60e3;                              // nobody spoke for 3 minutes: go quiet by herself
-export const LIVE_VOICES = Object.fromEntries(['Butler calm, dry, very British', 'Charon calm, informative', 'Algieba smooth', 'Sadaltager knowledgeable', 'Achird friendly', 'Sulafat warm', 'Kore firm', 'Aoede breezy', 'Algenib gravelly', 'Gacrux mature', 'Orus firm', 'Alnilam firm', 'Schedar even', 'Iapetus clear', 'Rasalgethi informative', 'Umbriel easy-going', 'Enceladus breathy', 'Zubenelgenubi casual', 'Puck upbeat', 'Fenrir excitable', 'Sadachbia lively', 'Zephyr bright', 'Leda youthful', 'Callirrhoe easy-going', 'Autonoe bright', 'Despina smooth', 'Erinome clear', 'Laomedeia upbeat', 'Achernar soft', 'Pulcherrima forward', 'Vindemiatrix gentle']
+export const LIVE_VOICES = Object.fromEntries(['Butler crisp, quick, very British', 'Charon calm, informative', 'Algieba smooth', 'Sadaltager knowledgeable', 'Achird friendly', 'Sulafat warm', 'Kore firm', 'Aoede breezy', 'Algenib gravelly', 'Gacrux mature', 'Orus firm', 'Alnilam firm', 'Schedar even', 'Iapetus clear', 'Rasalgethi informative', 'Umbriel easy-going', 'Enceladus breathy', 'Zubenelgenubi casual', 'Puck upbeat', 'Fenrir excitable', 'Sadachbia lively', 'Zephyr bright', 'Leda youthful', 'Callirrhoe easy-going', 'Autonoe bright', 'Despina smooth', 'Erinome clear', 'Laomedeia upbeat', 'Achernar soft', 'Pulcherrima forward', 'Vindemiatrix gentle']
   .map(s => { const [name, ...style] = s.split(' '); return [name, name + ' – ' + style.join(' ')]; }));      // all voices this model has, with Google's own words for them; Butler is ours: one of them with a way of speaking
 export const LIVE_ACCENTS = { 'en-GB': 'British', 'en-US': 'American', 'en-AU': 'Australian', 'en-IN': 'Indian', 'en-NG': 'Nigerian', 'en-SG': 'Singaporean' };
 export const LIVE_LANGS = { en: 'English', ar: 'Arabic – العربية', tr: 'Turkish – Türkçe', fr: 'French – Français', es: 'Spanish – Español' };      // accents exist for English only
@@ -22,7 +22,7 @@ export const getLiveAccent = () => LIVE_ACCENTS[localStorage.getItem(ACCENT)] ? 
 export const setLiveAccent = v => { if (LIVE_ACCENTS[v]) localStorage.setItem(ACCENT, v); };
 export const getLiveLang = () => LIVE_LANGS[localStorage.getItem(LANG)] ? localStorage.getItem(LANG) : 'en';
 export const setLiveLang = v => { if (LIVE_LANGS[v]) localStorage.setItem(LANG, v); };
-const BUTLER = { base: 'Algieba', how: ' Your voice is that of a refined English butler who runs a brilliant machine: a mature man, medium-low and smooth, crisp consonants, level and unhurried, almost no rise at the end of a sentence, a trace of dry amusement, never excited, never loud. This is only how you sound; what you say stays as described below.' };
+const BUTLER = { base: 'Iapetus', how: ' Your voice is that of an advanced computer assistant with a refined British Received Pronunciation: crisp and precise, brisk, efficient, polite, an even pitch, quietly confident. This is only how you sound; what you say stays as described below.' };
 const speechCode = () => getLiveLang() === 'en' ? getLiveAccent() : getLiveLang();
 // how to speak, for the instructions
 export function speakRule() {

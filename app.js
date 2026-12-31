@@ -11,8 +11,8 @@ import { ARButton } from 'three/addons/webxr/ARButton.js';
 import { VERSION, toV, toR, UP, SETOUT_KEYS, loadSettings, saveSettings, loadData, fitFloor,
   solvePivot, rigidFit, evaluateCheck, heatMesh, checksJSON, checksCSV, download, tileInfo, faceTilt, heatColor } from './core.js?v=8';
 import { join } from './sync.js?v=7';
-import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=20';
-import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=8';
+import { createVoice, resultKeys, numberKeys, tileKeys } from './voice.js?v=21';
+import { createLive, getLiveKey, setLiveKey, getLiveVoice, setLiveVoice, LIVE_VOICES, getLiveAccent, setLiveAccent, LIVE_ACCENTS, getLiveLang, setLiveLang, LIVE_LANGS, speakRule } from './live.js?v=9';
 import { createSpeaker } from './tts.js?v=11';
 import { createAssistant, setKey, TOOLS } from './assistant.js?v=28';
 import { createMedia } from './media.js?v=12';

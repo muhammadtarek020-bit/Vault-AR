@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VERSION, toV, loadSettings, saveSettings, loadData, tileInfo, heatMesh, heatRGB, heatColor,
   checksJSON, checksCSV, download } from './core.js?v=8';
 import { host } from './sync.js?v=7';
-import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=8';
+import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=9';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=9';
 import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=15';
