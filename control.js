@@ -10,7 +10,7 @@ import { host } from './sync.js?v=7';
 import { LIVE_VOICES, LIVE_ACCENTS, LIVE_LANGS } from './live.js?v=9';
 import { createLaptopVoice, VOICES } from './laptopvoice.js?v=13';
 import * as AN from './analysis.js?v=9';
-import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=15';
+import { icon, initRail, frameView, makeStudio, clayTiles, dimensions, CLAY } from './studio.js?v=16';
 import { createCompare, compareStats, compareCSV, drawDots } from './compare.js?v=1';
 import { simulate, makePlayer, ASSUMED } from './collapse.js?v=2';
 import { calm } from './fx.js?v=3';
@@ -18,11 +18,11 @@ import { createPeople } from './people.js?v=4';
 import { openStore, tilePaths, pathsCSV, motionJSON, createReplay } from './motion.js?v=3';
 import { createCamera, createBodyRecorder, placeBody, bodyJSON } from './body.js?v=2';
 import { createGhost } from './ghost.js?v=3';
-import { STEPS, TILES, OUT, placing, stepOn, layOrder, archName, checkedCount, loadForm, progressText, formCSV, createForm } from './formwork.js?v=11';
+import { SIZE, SIZES, setSize, STEPS, TILES, OUT, placing, stepOn, layOrder, archName, checkedCount, loadForm, progressText, formCSV, createForm } from './formwork.js?v=12';
 const MODELS = { sonnet: { label: 'Sonnet 5.5 – fast (default)' }, haiku: { label: 'Haiku 5.5 – fastest, simpler answers' }, opus: { label: 'Opus 5.5 – deepest, slowest' } };   // same keys as assistant.js
 
 const $ = id => document.getElementById(id);
-const data = await loadData('vault_guides.json?v=2'), FORM = await loadForm().catch(e => { console.warn(e); return null; });      // both before the link: nothing below may wait, or a message from the headset finds the page half ready
+const data = await loadData('vault_guides.json?v=2'); let FORM = await loadForm().catch(e => { console.warn(e); return null; });      // both before the link: nothing below may wait, or a message from the headset finds the page half ready
 let settings = loadSettings();
 let results = JSON.parse(localStorage.getItem('vaultAR.desk.checks') || '[]');
 layOrder(data); let hs = null, selected = null, localRow = 8, gotSettings = false;
@@ -40,7 +40,7 @@ $('newCode').onclick = () => {
   if (!confirm('Make a new code? The Quest will need the new code to connect.')) return;
   localStorage.removeItem('vaultAR.desk.code'); location.reload();
 };
-let link = null, lv = null;
+let link = null, lv = null, phone = null;                         // phone: the phone camera, it only has to know the vault size
 function linkStatus(s) {
   const p = $('linkPill');
   const txt = { waiting: 'Waiting for headset', connected: 'Headset connected', reconnecting: 'Reconnecting…',
@@ -54,9 +54,9 @@ try {
   link = await host(code, {
     onStatus: linkStatus,
     onJoin: c => { c.send({ type: 'hello' }); setTimeout(() => { lv?.announce(); c.send({ type: 'claudeModel', model: localStorage.getItem('vaultAR.desk.model') || 'sonnet' }); try { c.send({ type: 'struct', struct: STRUCT }); } catch (e) { } }, 300); },
-    onMessage: m => {
-      if (m.type === 'camera') { link.send(m); if (m.hello) toast('The phone camera is connected.'); return; }                       // the phone camera talks to the headset through this page
-      if (m.type === 'state') { hs = m.state; if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } if (!hs.recording) bodyRec?.stop(); renderState(); }
+    onMessage: (m, from) => {
+      if (m.type === 'camera') { link.send(m); if (m.hello) { from?.send({ type: 'vaultSize', size: SIZE }); phone = from; toast('The phone camera is connected.'); } return; }                       // the phone camera talks to the headset through this page
+      if (m.type === 'state') { hs = m.state; if (hs.size) resize(hs.size); if (!gotSettings && hs.settings) { settings = { ...settings, ...hs.settings }; saveSettings(settings); fillSettings(); gotSettings = true; setTimeout(() => applyTolerances(false), 0); } if (!hs.recording) bodyRec?.stop(); renderState(); }
       if (m.type === 'formChecks') { formChecks = m.checks; saveForm(); }
       if (m.type === 'recClock') bodyRec?.clock(m.id, m.t);
       if (m.type === 'results') { results = m.results; saveLocal(); if (selected && !results.find(r => r.tile === selected)) selected = null; refreshAll(); }
@@ -178,7 +178,7 @@ studio.onRow = () => renderState(); studio.pick = name => { if (people.hover) re
 const heatGroup = new THREE.Group(); scene.add(heatGroup);
 
 // the cardboard formwork, in the same place as the vault (formwork.js)
-const form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
+let form = FORM && createForm(FORM, { label: sprite, solid: true }); if (form) scene.add(form.group);
 let formChecks = JSON.parse(localStorage.getItem('vaultAR.desk.form6') || '[]'), localFw = FORM ? Math.min(OUT, +localStorage.getItem('vaultAR.desk.fw') || 0) : 0;
 let opening = true; addEventListener('opening-over', () => { opening = false; colorTiles(); });      // the opening shows the vault alone
 const fwNow = () => FORM && studio.demo === null ? hs?.fw ?? localFw : 0;
@@ -191,7 +191,23 @@ function renderForm() {
   $('formNow').textContent = placing(fwNow()) ? `${STEPS[fwNow()].name}: ${progressText(FORM, fwNow(), formChecks) || 'nothing to check in this step'}` : 'Off = distance from the design in mm.';
   $('formBody').innerHTML = formChecks.length ? formChecks.slice().reverse().map(c => `<tr title="${c.advice}"><td>${c.id}</td><td><span class="badge ${c.status}">${c.status}</span>${c.by || !c.sure ? ' ?' : ''}</td><td>${c.maxMM} ±${c.uncMM}</td><td>${fmt(c.dx, 0)}</td><td>${fmt(c.dy, 0)}</td><td>${fmt(c.dz, 0)}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No formwork checks yet.</td></tr>';
 }
-$('formPick').innerHTML = '<option value="0">Not shown</option>' + STEPS.map((s, i) => s && `<option value="${i}">${i}. ${s.name}</option>`).filter(Boolean).join(''); $('formPick').disabled = !FORM;
+function renderSize() {
+  $('size').value = SIZE; $('sizeNow').textContent = `${SIZES[SIZE]}, ${data.laying.length} tiles`; $('size').setAttribute('aria-valuetext', $('sizeNow').textContent);
+  $('formPick').innerHTML = '<option value="0">Not shown</option>' + STEPS.map((s, i) => s && `<option value="${i}">${i}. ${s.name}</option>`).filter(Boolean).join(''); $('formPick').disabled = !FORM;
+}
+// quarter, half, three quarters, full. With the headset connected it decides, and this page follows
+let sizing = 0;
+async function resize(n) {
+  if (!SIZES[n] || n === (sizing || SIZE)) return;
+  sizing = n; let F; try { F = await loadForm(n); } catch (e) { if (sizing === n) { sizing = 0; renderSize(); toast('The vault size could not be changed. Check the internet and try again.'); } return; }
+  if (sizing !== n) return; sizing = 0;
+  setSize(n); layOrder(data); if (form) { wipe(form.group); scene.remove(form.group); } FORM = F; form = createForm(F, { label: sprite, solid: true }); scene.add(form.group);
+  if (!data.order.includes(localRow)) localRow = data.order[0]; if (selected && !data.laying.some(t => t.name === selected)) selected = null;
+  if (phone?.open) phone.send({ type: 'vaultSize', size: n }); studio.whole(); renderSize(); refreshAll();
+}
+renderSize();
+$('size').oninput = () => { $('sizeNow').textContent = SIZES[$('size').value]; };
+$('size').onchange = () => { const n = +$('size').value; if (connected() && hs?.size) { send({ type: 'size', size: n }); setTimeout(renderSize, 3000); } else { if (connected() && hs) toast('Refresh the page in the Oculus too: it does not know the vault size yet.'); if (n === SIZE) renderSize(); else resize(n); } };
 $('formPick').onchange = () => setForm(+$('formPick').value);
 $('formCsv').onclick = () => download('formwork_checks.csv', formCSV(formChecks), 'text/csv');
 $('formClear').onclick = () => { if (!confirm('Delete all formwork checks here' + (connected() ? ' and on the headset' : '') + '?')) return; formChecks = []; saveForm(); send({ type: 'formClear' }); };
@@ -205,11 +221,11 @@ function colorTiles() {
   const row = studio.demo ?? data.order.indexOf(hs?.row ?? localRow) + 1;      // its turn in the building order
   const byTile = Object.fromEntries(results.map(r => [r.tile, r]));
   const mapMode = tintTiles && results.length && shown === 'accuracy';
-  const wood = shown === 'accuracy' && !replay && !opening ? fwNow() : 0, hideTiles = placing(wood); form?.show(wood);
+  const wood = shown === 'accuracy' && !replay && !opening ? fwNow() : 0, hideTiles = placing(wood), part = shown === 'accuracy' && !replay && !opening; form?.show(wood);      // part: only the tiles of the chosen size; Strength and Compare show the whole vault
   const structural = shown === 'strength', see = film ? 1 : 0.2, comparing = shown === 'compare' && !!vaults; if (vaults) vaults.group.visible = comparing;
-  studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing && !hideTiles; studio.selected = structural ? null : selected; studio.paint(row);
+  studio.solid = !structural && !replay; studio.dims.visible = studio.solid && !comparing && !hideTiles && (SIZE === 4 || !part); studio.selected = structural ? null : selected; studio.paint(row);
   for (const [name, mesh] of tileMeshes) {
-    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing && !hideTiles && (!wood || mesh.userData.tile.lay <= data.order.length);
+    const r = byTile[name], mat = mesh.material, em = mesh.userData.edges.material; mesh.visible = !comparing && !hideTiles && (!part || mesh.userData.tile.lay <= data.order.length);
     if (structural) mat.opacity = see;
     else if (mapMode && r) {
       mesh.userData.to.copy(heatColor(r.maxMM, settings)); mat.opacity = 1;

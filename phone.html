@@ -54,7 +54,7 @@ function around(r, w, h, pts) {
   const q = pts.map(p => project(r.K, apply(r.cam, p))), x = q.map(p => p[0]), y = q.map(p => p[1]), m = 0.05 * w, cut = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)));
   return [cut(Math.min(...x) - m, 0, w - 64), cut(Math.min(...y) - m, 0, h - 64), cut(Math.max(...x) + m, 64, w), cut(Math.max(...y) + m, 64, h)];
 }
-let on = false, run = 0, link = null, view = null, lock = null, askZero = null, last = null;
+let vaultSize = 1, on = false, run = 0, link = null, view = null, lock = null, askZero = null, last = null;
 
 // one picture: the codes are found in a copy where even a tile code 3 m away is big enough for the reader (long side 3840), and their corners measured in the real one.
 // box: only this part is searched [x0, y0, x1, y1], which is several times faster
@@ -107,7 +107,7 @@ async function vault() {
   const base = strip(+$('#side').value), w = watcher(base), faces = data.tiles.map(surfaceOf), sent = new Map(), state = new Map(); let net = 'connecting', begun = 0, box = null;
   const half = +$('#side').value, all = [...[...base.codes.values()].flat().map(p => [p[0], p[1], base.z]), ...data.tiles.filter(t => half ? t.row >= 7 : t.row <= 7).flatMap(t => t.c.slice(0, 4))];
   const code = $('#code').value.replace(/\D/g, ''); if (!/^\d{6}$/.test(code)) throw Error('type the 6 numbers shown on the laptop'); localStorage.setItem('vault-phone-code', code);
-  const mine = run; join(code, { onMessage() { }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while
+  const mine = run; join(code, { onMessage(m) { if (m.type === 'vaultSize') vaultSize = m.size; }, onStatus: s => { net = s; if (s === 'connected') { sent.clear(); link?.send({ type: 'camera', hello: true }); } } }, 'phone').then(l => { if (mine === run) link = l; else l.stop(); }, () => { net = 'error'; });      // the camera starts at once, the link may need a while
   if ($('#share').checked) share(code, video).then(v => { if (mine === run) view = v; else v.stop(); }, () => { });
   const place = new Map();                                                          // where every tile was seen last, for the second laptop
   let act = null, was = new Map(), whole = 0, beat = 0;                              // act: the tile that is being moved. Only the part around it is searched, so it is read several times a second; the whole vault about once a second
@@ -136,7 +136,7 @@ async function vault() {
     const news = []; for (const id of r.still.keys()) { if (id >= faces.length || act?.id === id && now - (act.rest || now) < 700) continue; const t = readTile(r, id, faces[id], size); if (!t || t.state === 'side') continue; state.set(id, t.state === 'lifted' ? 99 : t.mm); seen(id, t); const o = sent.get(id); if (!o || o.state !== t.state || Math.abs(o.x - t.x) + Math.abs(o.y - t.y) + 0.14 * Math.abs(o.turn - t.turn) > 0.0015) news.push([id, t]); }
     if (net === 'connected') { for (const [id, t] of news) { send(id, t, { quiet: first || act?.id !== id }); sent.set(id, t); if (act ? act.id === id : !first) { if (t.state === 'ok' && t.mm > 5) { const px = r.still.get(id); act = { id, held: true, rest: now, until: now + 20000, box: roomFor(px, p) }; was.set(id, px); } else act = null; } } }
     if (news.length) { last = news.at(-1); line = words(...last); }
-    view?.send(() => ({ ready: true, w: p.w, h: p.h, K: { f: r.K.f, cx: r.K.cx, cy: r.K.cy, k1: r.K.k1, k2: r.K.k2 }, cam: { R: r.cam.R, t: r.cam.t }, tiles: [...place.values()] }));
+    view?.send(() => ({ ready: true, size: vaultSize, w: p.w, h: p.h, K: { f: r.K.f, cx: r.K.cx, cy: r.K.cy, k1: r.K.k1, k2: r.K.k2 }, cam: { R: r.cam.R, t: r.cam.t }, tiles: [...place.values()] }));
     say(`${where}.${$('#share').checked ? view?.on ? ' Second laptop connected.' : ' Waiting for the second laptop.' : ''} ${[...was.keys()].length} tile${was.size === 1 ? '' : 's'} seen.\n${line}`);
   };
 }

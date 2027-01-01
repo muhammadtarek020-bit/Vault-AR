@@ -132,6 +132,9 @@
           <button class="r" data-act="all" id="allBtn">Show all arches</button>
           <button class="r" data-act="labels" id="labelsBtn">Labels</button>
         </div>
+        <label class="f" style="margin-top:8px">Vault size: <b id="sizeNow">Quarter</b><input type="range" id="size" min="1" max="4" step="1" value="1" list="sizes" style="width:100%"></label>
+        <datalist id="sizes"><option value="1"></option><option value="2"></option><option value="3"></option><option value="4"></option></datalist>
+        <div style="display:flex;justify-content:space-between" class="hint" aria-hidden="true"><span>¼</span><span>½</span><span>¾</span><span>Full</span></div>
         <label class="f" style="margin-top:8px">Cardboard formwork<select id="formPick"></select></label>
         <div class="hint" id="formSay"></div>
         <div class="hint">Check tile: in the headset, put the tip on the lower corner of the tile and say "check", then on the upper corner of the same side and say "check". The result, with its precision (±mm), appears in the maps.</div>
@@ -337,6 +340,6 @@
   <button class="icon on" id="viewMap" data-i="drop" title="Colour the tiles with their result" aria-label="Colour tiles"></button>
 </div>
 <div id="toast" class="glass" role="status"></div>
-<script type="module" src="control.js?v=69"></script>
+<script type="module" src="control.js?v=70"></script>
 </body>
 </html>

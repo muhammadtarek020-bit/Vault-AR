@@ -43,9 +43,9 @@ section .ask { position: absolute; z-index: 2; left: 50%; top: 50%; width: min(4
 import { host } from './sync.js?v=8';
 import { room } from './view.js?v=1';
 import { project, apply } from './vision.js?v=3';
-import { layOrder } from './formwork.js?v=11';
+import { layOrder } from './formwork.js?v=12';
 const $ = q => document.querySelector(q), film = $('#phone video'), ink = $('#phone canvas'), cast = $('#cast video'), g = ink.getContext('2d');
-const data = await fetch('vault_guides.json?v=2').then(r => r.json()); layOrder(data);
+const data = await fetch('vault_guides.json?v=2').then(r => r.json()); let size = 1; layOrder(data, size);      // how much of the vault is built: the phone tells it
 const COLOURS = ['0,200,255', '255,60,220', '155,123,255', '255,255,255'];        // the columns, as on the headset
 const tone = mm => mm <= 5 ? '46,230,107' : mm <= 10 ? '255,165,31' : '255,59,48';  // good, almost, too far
 let link = null, pose = null, heard = 0;
@@ -74,7 +74,7 @@ async function connect() {
   localStorage.setItem('vault-view-code', code); link?.destroy(); link = null; $('#go').disabled = true;
   const words = { waiting: 'Ready. Now start "Watch the vault" on the iPhone.', connected: 'The iPhone is connected. Its picture is on the way …', reconnecting: 'Connecting again …', 'code-in-use': 'This page is already open with this code. Close the other one.', error: 'No connection to the internet. Trying again …' };
   try {
-    link = await host(room(code), { onStatus: s => { $('#say').textContent = words[s] || s; }, onMessage: m => { pose = m; heard = performance.now(); draw(); },
+    link = await host(room(code), { onStatus: s => { $('#say').textContent = words[s] || s; }, onMessage: m => { if (m.size && m.size !== size) layOrder(data, size = m.size); pose = m; heard = performance.now(); draw(); },
       onCall: c => { c.on('stream', s => { heard = performance.now(); film.srcObject = s; film.play().catch(() => { }); show(); }); c.answer(); } });
   } catch (e) { $('#say').textContent = 'No connection to the internet. Press Connect again.'; }
   $('#go').disabled = false;

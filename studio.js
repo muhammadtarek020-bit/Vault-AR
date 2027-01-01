@@ -186,7 +186,7 @@ export function makeStudio(renderer, camera, controls) {
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(9, 9), page = document.documentElement, playBtn = document.getElementById('rowPlay');
   let last = 0, frame = 0, slow = 16, light = null, scanT = -1, scanLen = SCAN, intro = false, rush = 1, stage = '', startT = 0, ready = false, steady = 0, filmT = 0, drew = 0, film = null, flight = null, hover = null, look = false, down = null, overT = 0, reveal = 0;
   let shownRow = null, demoT = 0, mat = 'tile';
-  const el = renderer.domElement, aim = () => { ray.setFromCamera(mouse, camera); return ray.intersectObjects(st.tiles, false)[0]?.object || null; };
+  const el = renderer.domElement, aim = () => { ray.setFromCamera(mouse, camera); return ray.intersectObjects(st.tiles.filter(t => t.visible), false)[0]?.object || null; };
   const place = e => mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
   addEventListener('pointermove', e => { place(e); if (!e.buttons) look = e.target === el; }, { passive: true });
   page.addEventListener('pointerleave', () => { look = false; });
@@ -326,7 +326,7 @@ export function makeStudio(renderer, camera, controls) {
     overT = hover ? 0.35 : overT - dt;
     reveal += ((!stage && overT > 0 && !U.uHolo.value ? 1 : 0) - reveal) * (calm ? 1 : 1 - Math.exp(-dt * 5)); st.dims?.userData.reveal(reveal);
     // the build film
-    if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= Math.max(...st.tiles.map(t => t.userData.tile.lay))) st.whole(); else { st.demo++; st.onRow(); } }
+    if (st.demo !== null && (demoT += dt) > ROW_TIME) { demoT = 0; if (st.demo >= Math.max(...st.tiles.filter(t => t.visible).map(t => t.userData.tile.lay))) st.whole(); else { st.demo++; st.onRow(); } }
     if (fall && !fall.done) { fall.step(dt); moving = true; }
     for (const t of st.tiles) {
       const s = t.userData; if (s.mat !== mat && (scanT < 0 || U.uScan.value > s.along)) dress(t, mat);
